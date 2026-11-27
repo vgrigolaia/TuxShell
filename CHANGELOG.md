@@ -5,6 +5,13 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+
+- When the login to a jump host fails, the tab now says why under *Jump host:* (for example
+  "Permission denied" or a changed host key), instead of only "Connection closed by UNKNOWN port 65535".
+- Moving between the panes of a split tab no longer makes the pane headers and terminals jump: a
+  header now stays one line high in narrow panes.
+
 ## [1.7.0] - 2026-11-20
 
 ### Added
