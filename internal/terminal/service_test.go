@@ -443,3 +443,24 @@ func TestNewSessionWaitsForItsConnectionToClose(t *testing.T) {
 	}
 	rec.waitExit(t)
 }
+
+func TestJumpErrors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "jl")
+	if jumpErrors(path) != nil {
+		t.Error("missing file gave output")
+	}
+	if err := os.WriteFile(path, []byte("\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if jumpErrors(path) != nil {
+		t.Error("empty file gave output")
+	}
+	if err := os.WriteFile(path, []byte("Host key verification failed.\nv@jump: Permission denied (publickey).\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := string(jumpErrors(path))
+	want := "\r\n\x1b[2mJump host:\x1b[0m\r\nHost key verification failed.\r\nv@jump: Permission denied (publickey).\r\n"
+	if got != want {
+		t.Errorf("jumpErrors = %q, want %q", got, want)
+	}
+}

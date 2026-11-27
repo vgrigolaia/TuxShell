@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -399,17 +400,45 @@ func (r Resolver) session(h hosts.Host) (*exec.Cmd, error) {
 		return nil, err
 	}
 	args := sessionOptions(r.ControlDir)
+	log := ""
+	if h.ProxyJump != "" {
+		log = newJumpLog(r.ControlDir)
+	}
 	command := ""
 	if r.RemoteCommand != nil {
 		command = r.RemoteCommand(h)
 	}
+	dest, logged := sessionArgs(h, log)
 	if command == "" {
-		return r.command(ssh, append(args, Args(h)...)...), nil
+		args = append(args, dest...)
+	} else {
+		// A remote command gets no terminal unless asked for. It goes after
+		// the destination as one argument; the server's shell runs it.
+		args = append(append(append(args, "-t"), dest...), command)
 	}
-	// A remote command gets no terminal unless asked for. It goes after the
-	// destination as one argument; the server's shell runs it.
-	args = append(append(args, "-t"), Args(h)...)
-	return r.command(ssh, append(args, command)...), nil
+	cmd := r.command(ssh, args...)
+	if logged {
+		if cmd.Env == nil {
+			cmd.Env = os.Environ()
+		}
+		// ssh runs the ProxyCommand with $SHELL; the user's could be one
+		// that doesn't understand 2>> (nushell, xonsh).
+		cmd.Env = append(cmd.Env, EnvJumpLog+"="+log, "SHELL=/bin/sh")
+	} else if log != "" {
+		_ = os.Remove(log)
+	}
+	return cmd, nil
+}
+
+// JumpLog returns the jump host error file of a session command from
+// HostCommand, HostCommandAs or TargetCommand, or "".
+func JumpLog(cmd *exec.Cmd) string {
+	for _, kv := range slices.Backward(cmd.Env) {
+		if v, ok := strings.CutPrefix(kv, EnvJumpLog+"="); ok {
+			return v
+		}
+	}
+	return ""
 }
 
 func (r Resolver) remote(h hosts.Host) (Remote, error) {
