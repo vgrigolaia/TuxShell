@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/vgrigolaia/tuxshell/internal/platform"
 	"github.com/vgrigolaia/tuxshell/internal/recordings"
+	"github.com/vgrigolaia/tuxshell/internal/sshcmd"
 )
 
 // Event names emitted to the frontend.
@@ -279,6 +281,9 @@ func (s *Service) start(cmd *exec.Cmd, cols, rows int, v visit) (string, error) 
 	ptmx, err := pty.StartWithSize(cmd, winsize(cols, rows))
 	if err != nil {
 		end()
+		if log := sshcmd.JumpLog(cmd); log != "" {
+			_ = os.Remove(log)
+		}
 		return "", fmt.Errorf("start %s: %w", cmd.Path, err)
 	}
 	started(cmd.Process.Pid)
@@ -319,10 +324,6 @@ func (s *Service) pump(id string, cmd *exec.Cmd, ptmx *os.File, echo *echoTimer,
 			break
 		}
 	}
-	// All output reaches the frontend before the exit event.
-	out.close()
-	<-sent
-
 	code := 0
 	if err := cmd.Wait(); err != nil {
 		var exitErr *exec.ExitError
@@ -332,6 +333,19 @@ func (s *Service) pump(id string, cmd *exec.Cmd, ptmx *os.File, echo *echoTimer,
 			code = -1
 		}
 	}
+	if log := sshcmd.JumpLog(cmd); log != "" {
+		// 255 is ssh's own failure; other codes are the remote shell's.
+		if code == 255 {
+			if msg := jumpErrors(log); len(msg) > 0 {
+				out.write(msg)
+				s.record(id, msg)
+			}
+		}
+		_ = os.Remove(log)
+	}
+	// All output reaches the frontend before the exit event.
+	out.close()
+	<-sent
 
 	s.mu.Lock()
 	sess := s.sessions[id]
@@ -530,4 +544,32 @@ func (s *Service) get(id string) (*session, error) {
 
 func winsize(cols, rows int) *pty.Winsize {
 	return &pty.Winsize{Cols: uint16(max(cols, 1)), Rows: uint16(max(rows, 1))}
+}
+
+// jumpErrors returns what a session's jump host ssh wrote to its error file,
+// ready for the terminal (ssh hides it behind "Connection closed by UNKNOWN
+// port 65535"). nil when there is nothing to show.
+func jumpErrors(path string) []byte {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	// The last lines are the ones that explain the failure.
+	const max = 8 << 10
+	if info, err := f.Stat(); err == nil && info.Size() > max {
+		_, _ = f.Seek(-max, io.SeekEnd)
+	}
+	b, _ := io.ReadAll(io.LimitReader(f, max))
+	text := strings.TrimSpace(strings.ToValidUTF8(string(b), "?"))
+	if text == "" {
+		return nil
+	}
+	var sb strings.Builder
+	sb.WriteString("\r\n\x1b[2mJump host:\x1b[0m\r\n")
+	for line := range strings.Lines(text) {
+		sb.WriteString(strings.TrimRight(line, "\r\n"))
+		sb.WriteString("\r\n")
+	}
+	return []byte(sb.String())
 }
