@@ -655,10 +655,29 @@
             <input type="checkbox" class="mt-0.5 accent-accent" checked={g.confirmPaste} onchange={(e) => prefs.update({ confirmPaste: e.currentTarget.checked })} />
             <span>Ask before pasting several lines<span class={hint}>Shows the text first, so a paste can’t run commands you didn’t mean to.</span></span>
           </label>
-          <label class={check}>
-            <input type="checkbox" class="mt-0.5 accent-accent" checked={g.serverCopy} onchange={(e) => prefs.update({ serverCopy: e.currentTarget.checked })} />
-            <span>Let programs on the server copy to your clipboard<span class={hint}>For copy in Claude Code, vim or tmux over SSH (OSC 52). They can only copy, never read your clipboard.</span></span>
-          </label>
+          <fieldset class="flex flex-col gap-3 rounded-xl border border-line px-3.5 pt-1 pb-3.5">
+            <legend class="px-1 text-xs font-medium text-muted">Copy from the server</legend>
+            <div class="rounded-lg bg-ground/60 px-3 py-2.5 text-xs text-subtle">
+              <p>When you copy inside Claude Code, vim or tmux on a server, the server sends the text to your clipboard (OSC 52). A server can only copy, never read your clipboard.</p>
+              <ul class="mt-1.5 list-disc space-y-1 pl-4">
+                <li><span class="text-muted">Let programs on the server copy</span>: turns this on or off.</li>
+                <li><span class="text-muted">Only from the pane you’re using</span>: a server in another pane, tab or a background window can’t change your clipboard behind your back.</li>
+                <li><span class="text-muted">Ask before pasting what a server copied</span>: shows the text and the server first, even one line, so a server can’t slip in a command for you to paste.</li>
+              </ul>
+            </div>
+            <label class={check}>
+              <input type="checkbox" class="mt-0.5 accent-accent" checked={g.serverCopy} onchange={(e) => prefs.update({ serverCopy: e.currentTarget.checked })} />
+              <span>Let programs on the server copy to your clipboard<span class={hint}>For copy in Claude Code, vim or tmux over SSH.</span></span>
+            </label>
+            <label class="{check} pl-6 {g.serverCopy ? '' : 'opacity-50'}">
+              <input type="checkbox" class="mt-0.5 accent-accent" checked={g.serverCopyFocusedOnly} disabled={!g.serverCopy} onchange={(e) => prefs.update({ serverCopyFocusedOnly: e.currentTarget.checked })} />
+              <span>Only from the pane you’re using<span class={hint}>Copies from other panes, tabs or when TuxShell isn’t the active window are ignored.</span></span>
+            </label>
+            <label class="{check} pl-6 {g.serverCopy ? '' : 'opacity-50'}">
+              <input type="checkbox" class="mt-0.5 accent-accent" checked={g.serverCopyConfirm} disabled={!g.serverCopy} onchange={(e) => prefs.update({ serverCopyConfirm: e.currentTarget.checked })} />
+              <span>Ask before pasting what a server copied<span class={hint}>Once you paste it, the same text won’t ask again.</span></span>
+            </label>
+          </fieldset>
           <label class={check}>
             <input type="checkbox" class="mt-0.5 accent-accent" checked={g.ctrlWheelZoom} onchange={(e) => prefs.update({ ctrlWheelZoom: e.currentTarget.checked })} />
             <span>{keys('Ctrl+mouse wheel')} zooms text</span>

@@ -100,6 +100,20 @@ func TestHandEditedFile(t *testing.T) {
 	}
 }
 
+func TestServerCopyGuardsDefaultOn(t *testing.T) {
+	s := newTestService(t)
+	os.MkdirAll(filepath.Dir(s.path), 0o700)
+	// Settings saved before the guards existed get them turned on.
+	os.WriteFile(s.path, []byte(`{"terminal":{"serverCopy":true}}`), 0o600)
+	got, _, err := load(s.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tt := got.Terminal; !tt.ServerCopy || !tt.ServerCopyFocusedOnly || !tt.ServerCopyConfirm {
+		t.Fatalf("server copy settings = %v %v %v, want all on", tt.ServerCopy, tt.ServerCopyFocusedOnly, tt.ServerCopyConfirm)
+	}
+}
+
 func TestParseFonts(t *testing.T) {
 	out := "Source Code Pro\nAdwaita Mono\nSource Code Pro\nJetBrains Mono\nSimSun\\-ExtB\nbad\"name\n\n"
 	want := []string{"Adwaita Mono", "SimSun-ExtB", "Source Code Pro"}
