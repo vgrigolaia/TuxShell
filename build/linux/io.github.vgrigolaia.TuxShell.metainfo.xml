@@ -92,6 +92,11 @@
   </branding>
 
   <releases>
+    <release version="1.8.1" date="2026-12-02">
+      <description>
+        <p>For hosts behind a jump host, the Files panel works again and closing the last tab ends the connection. Copy from the server gets two safeguards, both on by default: only the pane you are using can copy, and pasting text a server copied shows it and names the server first.</p>
+      </description>
+    </release>
     <release version="1.8.0" date="2026-12-02">
       <description>
         <p>Programs on the server can copy to your clipboard, so copying in Claude Code, vim or tmux over SSH works; they can only copy, never read it. When a jump host login fails, the tab shows the reason. Pane headers in a split tab no longer jump when you move between panes, and after typing a password the terminal takes the keyboard back without a click.</p>

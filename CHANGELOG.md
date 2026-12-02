@@ -5,6 +5,8 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-02
+
 ### Added
 
 - Two guards for copy from the server, both on by default (Preferences → General → *Copy from the server*,
@@ -510,6 +512,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.8.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.1
 [1.8.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.0
 [1.7.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.7.0
 [1.6.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.6.0
