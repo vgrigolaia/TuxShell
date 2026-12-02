@@ -83,6 +83,8 @@
   const profile = $derived(paneProfile(source))
 
   let bell = $state(false)
+  // Shown briefly when a program on the server copies to the clipboard (OSC 52).
+  let serverCopied = $state(false)
   // The running session's recording (the file name), and why one stopped by itself.
   let recording = $state('')
   let recordError = $state('')
@@ -316,6 +318,21 @@
         }
         return true
       })
+      // OSC 52: a program on the server (Claude Code, vim, tmux…) copies text to
+      // the clipboard. Write only: a request to read the clipboard ("?") is
+      // ignored, so a server can never see what you copied.
+      let copiedTimer: ReturnType<typeof setTimeout> | undefined
+      const serverCopy = term.parser.registerOscHandler(52, (data) => {
+        const text = prefs.value.terminal.serverCopy ? textFromOsc52(data) : ''
+        if (text) {
+          void Clipboard.SetText(text)
+          clipboardHistory.record(text, clipSource)
+          serverCopied = true
+          clearTimeout(copiedTimer)
+          copiedTimer = setTimeout(() => (serverCopied = false), 1500)
+        }
+        return true
+      })
       const title = term.onTitleChange((t) => {
         onTitle?.(t)
         const p = osc7 ? '' : cwdFromTitle(t)
@@ -375,6 +392,8 @@
         resize.dispose()
         title.dispose()
         cwdReport.dispose()
+        serverCopy.dispose()
+        clearTimeout(copiedTimer)
         ring.dispose()
         clearTimeout(bellTimer)
         host.removeEventListener('paste', onPaste, { capture: true })
@@ -630,6 +649,19 @@
     }
   }
 
+  /** The text of an OSC 52 "targets;base64" copy; "" for a read request ("?"),
+   *  bad data, or more than about 1 MB. */
+  function textFromOsc52(data: string): string {
+    const b64 = data.slice(data.indexOf(';') + 1)
+    if (!b64 || b64 === '?' || b64.length > 1_400_000 || !data.includes(';')) return ''
+    try {
+      const bin = atob(b64)
+      return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)))
+    } catch {
+      return ''
+    }
+  }
+
   /** The folder in titles like "user@host: ~/app" or "user@host:/etc" (bash's defaults). */
   function cwdFromTitle(t: string): string {
     const m = /^[^\s@]+@[^\s:]+: ?([~/].*)$/.exec(t.trim())
@@ -761,6 +793,9 @@
     >
       {#if recordError}recording stopped{:else}<span class="size-1.5 animate-pulse rounded-full bg-danger" aria-hidden="true"></span>REC{/if}
     </span>
+  {/if}
+  {#if serverCopied}
+    <span class="pointer-events-none absolute top-1.5 left-1/2 z-10 -translate-x-1/2 rounded-md bg-accent/15 px-2 py-0.5 font-mono text-[10px] text-accent" role="status">copied from the server</span>
   {/if}
   {#if readOnly}
     <span class="pointer-events-none absolute top-1.5 right-3 z-10 rounded-md bg-warning/15 px-2 py-0.5 font-mono text-[10px] text-warning">read only</span>

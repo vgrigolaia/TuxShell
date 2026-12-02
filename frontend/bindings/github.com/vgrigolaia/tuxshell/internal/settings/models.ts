@@ -471,6 +471,12 @@ export interface Terminal {
     "confirmPaste": boolean;
 
     /**
+     * ServerCopy lets programs on the server copy text to the clipboard with
+     * OSC 52 (write only; reading the clipboard is never allowed).
+     */
+    "serverCopy": boolean;
+
+    /**
      * CtrlWheelZoom zooms terminal text with Ctrl+mouse wheel.
      */
     "ctrlWheelZoom": boolean;

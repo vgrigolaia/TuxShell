@@ -87,6 +87,7 @@ const defaults = (): Settings => ({
     copyOnSelect: true,
     rightClickPaste: false,
     confirmPaste: true,
+    serverCopy: true,
     ctrlWheelZoom: true,
     shell: '',
   },

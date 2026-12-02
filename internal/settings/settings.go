@@ -97,6 +97,9 @@ type Terminal struct {
 	// ConfirmPaste asks before pasting text with line breaks, which a shell
 	// without bracketed paste would run line by line.
 	ConfirmPaste bool `json:"confirmPaste"`
+	// ServerCopy lets programs on the server copy text to the clipboard with
+	// OSC 52 (write only; reading the clipboard is never allowed).
+	ServerCopy bool `json:"serverCopy"`
 	// CtrlWheelZoom zooms terminal text with Ctrl+mouse wheel.
 	CtrlWheelZoom bool `json:"ctrlWheelZoom"`
 	// ConfirmClose asks before closing tabs or the window with live sessions.
@@ -232,6 +235,7 @@ func Defaults() Settings {
 			CloseOnExit:   true,
 			CtrlWheelZoom: true,
 			ConfirmPaste:  true,
+			ServerCopy:    true,
 		},
 		Profiles:             []NamedProfile{},
 		GroupOrder:           []string{},
