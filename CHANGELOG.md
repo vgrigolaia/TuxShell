@@ -5,6 +5,23 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-02
+
+### Added
+
+- Programs on the server can copy to your clipboard (OSC 52), so copying in Claude Code, vim or tmux over
+  SSH works. They can only copy, never read your clipboard. Preferences → General →
+  *Let programs on the server copy to your clipboard* (on by default).
+
+### Fixed
+
+- After typing a password in the password box, the terminal takes the keyboard back by itself; no
+  click needed.
+- When the login to a jump host fails, the tab now says why under *Jump host:* (for example
+  "Permission denied" or a changed host key), instead of only "Connection closed by UNKNOWN port 65535".
+- Moving between the panes of a split tab no longer makes the pane headers and terminals jump: a
+  header now stays one line high in narrow panes.
+
 ## [1.7.0] - 2026-11-20
 
 ### Added
@@ -478,6 +495,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.8.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.0
 [1.7.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.7.0
 [1.6.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.6.0
 [1.5.5]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.5.5

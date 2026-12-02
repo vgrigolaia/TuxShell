@@ -656,6 +656,10 @@
             <span>Ask before pasting several lines<span class={hint}>Shows the text first, so a paste can’t run commands you didn’t mean to.</span></span>
           </label>
           <label class={check}>
+            <input type="checkbox" class="mt-0.5 accent-accent" checked={g.serverCopy} onchange={(e) => prefs.update({ serverCopy: e.currentTarget.checked })} />
+            <span>Let programs on the server copy to your clipboard<span class={hint}>For copy in Claude Code, vim or tmux over SSH (OSC 52). They can only copy, never read your clipboard.</span></span>
+          </label>
+          <label class={check}>
             <input type="checkbox" class="mt-0.5 accent-accent" checked={g.ctrlWheelZoom} onchange={(e) => prefs.update({ ctrlWheelZoom: e.currentTarget.checked })} />
             <span>{keys('Ctrl+mouse wheel')} zooms text</span>
           </label>

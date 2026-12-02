@@ -22,7 +22,7 @@
   let { refs = $bindable(), actions }: Props = $props()
 
   let area: HTMLDivElement
-  const tileBtn = 'grid size-6 place-items-center rounded-md text-subtle hover:bg-hop hover:text-fg aria-pressed:text-accent-text'
+  const tileBtn = 'grid size-6 shrink-0 place-items-center rounded-md text-subtle hover:bg-hop hover:text-fg aria-pressed:text-accent-text'
   // The bell icon clears once the pane is looked at.
   $effect(() => {
     for (const pane of workspace.panes) {
@@ -168,20 +168,20 @@
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <header
             onpointerdown={(e) => onHeaderDown(e, pane.id)}
-            class="flex min-h-9 shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-1.5 text-xs {at.split && !at.maximized ? 'cursor-grab' : ''} {dragging === pane.id ? 'cursor-grabbing' : ''}"
+            class="flex h-9 shrink-0 items-center gap-2 overflow-hidden border-b border-line px-3 py-1.5 text-xs {at.split && !at.maximized ? 'cursor-grab' : ''} {dragging === pane.id ? 'cursor-grabbing' : ''}"
             style:background={profile.headerColor ? `color-mix(in srgb, ${profile.headerColor} 18%, transparent)` : undefined}
             style:box-shadow={profile.headerColor ? `inset 3px 0 0 ${profile.headerColor}` : undefined}
           >
             <span class="size-2 shrink-0 rounded-full {pane.exited ? 'border-2 border-warning' : 'bg-success'}" aria-hidden="true"></span>
-            <span class="truncate font-semibold {at.focused ? 'text-fg' : 'text-text'}">
+            <span class="min-w-0 shrink truncate font-semibold {at.focused ? 'text-fg' : 'text-text'}">
               {#if at.maximized}<span class="font-normal text-accent-text">{at.tab.paneIds.length - 1} hidden · </span>{/if}{pane.source.kind === 'shell' && !pane.customTitle ? 'Local shell' : pane.title}
             </span>
             {#if pane.source.kind === 'host'}
               <!-- The route the connection takes: you → jump host(s) → this host. -->
-              <span class="ml-1.5 flex min-w-0 items-center gap-1" aria-label="Route: {['you', ...jumps, pane.title].join(' to ')}">
-                {#if at.focused}<span class="hop">{pane.loginUser || host?.user || 'you'}</span><span class="text-subtle" aria-hidden="true">→</span>{/if}
+              <span class="ml-1.5 flex min-w-0 shrink items-center gap-1 overflow-hidden" aria-label="Route: {['you', ...jumps, pane.title].join(' to ')}">
+                <span class="hop shrink-0">{pane.loginUser || host?.user || 'you'}</span><span class="text-subtle" aria-hidden="true">→</span>
                 {#each jumps as j (j)}
-                  <span class="hop tint-lime">{j}</span><span class="text-subtle" aria-hidden="true">→</span>
+                  <span class="hop tint-lime min-w-0 shrink truncate">{j}</span><span class="text-subtle" aria-hidden="true">→</span>
                 {/each}
                 <span class="hop truncate {at.focused ? 'hop-active' : ''}">{host?.hostname || pane.title}</span>
               </span>
@@ -192,7 +192,7 @@
             <span class="flex-1"></span>
             {#if at.broadcasting || at.excluded}
               <button
-                class="hop {at.broadcasting ? 'hop-active' : ''} hover:brightness-125"
+                class="hop shrink-0 {at.broadcasting ? 'hop-active' : ''} hover:brightness-125"
                 aria-pressed={at.broadcasting}
                 aria-label="{at.broadcasting ? 'Exclude' : 'Include'} {pane.title} {at.broadcasting ? 'from' : 'in'} multi-exec"
                 title={at.broadcasting ? 'Receiving typing — click to exclude' : 'Excluded — click to include'}
@@ -208,7 +208,7 @@
               </button>
             {/if}
             <!-- Tile actions show on hover/focus to keep headers calm, as in the design. -->
-            <span class="hidden items-center gap-0.5 group-focus-within/tile:flex group-hover/tile:flex">
+            <span class="hidden shrink-0 items-center gap-0.5 group-focus-within/tile:flex group-hover/tile:flex">
               {#if !pane.readOnly && pane.source.kind !== 'rdp'}
                 <button class={tileBtn} aria-pressed="false" aria-label="Make {pane.title} read only" title="Read only: ignore typing in this pane" onclick={() => workspace.updatePane(pane.id, { readOnly: true })}>
                   <Icon name="lock" size={13} />
