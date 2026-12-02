@@ -5,8 +5,16 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- Programs on the server can copy to your clipboard (OSC 52), so copying in Claude Code, vim or tmux over
+  SSH works. They can only copy, never read your clipboard. Preferences → General →
+  *Let programs on the server copy to your clipboard* (on by default).
+
 ### Fixed
 
+- After typing a password in the password box, the terminal takes the keyboard back by itself; no
+  click needed.
 - When the login to a jump host fails, the tab now says why under *Jump host:* (for example
   "Permission denied" or a changed host key), instead of only "Connection closed by UNKNOWN port 65535".
 - Moving between the panes of a split tab no longer makes the pane headers and terminals jump: a
