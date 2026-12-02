@@ -5,6 +5,15 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- Two guards for copy from the server, both on by default (Preferences → General → *Copy from the server*,
+  with a short explanation of each option):
+  - *Only from the pane you're using*: a server in another pane, tab or a background window can't change
+    your clipboard.
+  - *Ask before pasting what a server copied*: shows the text and which server copied it before it's
+    pasted, even a single line.
+
 ## [1.8.0] - 2026-12-02
 
 ### Added

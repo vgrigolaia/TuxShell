@@ -100,6 +100,12 @@ type Terminal struct {
 	// ServerCopy lets programs on the server copy text to the clipboard with
 	// OSC 52 (write only; reading the clipboard is never allowed).
 	ServerCopy bool `json:"serverCopy"`
+	// ServerCopyFocusedOnly takes a server copy only from the pane being used
+	// (focused pane, visible tab, active window), so a server in the background
+	// can't change the clipboard.
+	ServerCopyFocusedOnly bool `json:"serverCopyFocusedOnly"`
+	// ServerCopyConfirm asks before pasting text that a server copied, even one line.
+	ServerCopyConfirm bool `json:"serverCopyConfirm"`
 	// CtrlWheelZoom zooms terminal text with Ctrl+mouse wheel.
 	CtrlWheelZoom bool `json:"ctrlWheelZoom"`
 	// ConfirmClose asks before closing tabs or the window with live sessions.
@@ -236,6 +242,9 @@ func Defaults() Settings {
 			CtrlWheelZoom: true,
 			ConfirmPaste:  true,
 			ServerCopy:    true,
+			// Server copy guards (2026-12-02): on by default, saved settings without them get them on too.
+			ServerCopyFocusedOnly: true,
+			ServerCopyConfirm:     true,
 		},
 		Profiles:             []NamedProfile{},
 		GroupOrder:           []string{},

@@ -20,6 +20,7 @@
   import { logins } from '../logins.svelte'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import { clipboardHistory } from '../clipboard.svelte'
+  import { forgetServerCopy, rememberServerCopy, serverCopySource, textFromOsc52 } from '../serverCopy'
   import { theme } from '../theme.svelte'
   import { prefs } from '../settings.svelte'
   import { profileTheme } from '../schemes'
@@ -139,15 +140,17 @@
 
   // Text with line breaks runs line by line in a shell without bracketed
   // paste, so every paste route asks first (Preferences → General can turn it off).
-  let pasteAsk = $state<{ text: string; lines: number; preview: string } | null>(null)
+  // Text a server copied (OSC 52) asks too, even one line: `from` names that server.
+  let pasteAsk = $state<{ text: string; lines: number; preview: string; from?: string } | null>(null)
   let pasteDontAsk = $state(false)
   const lineBreak = /\r\n|\r|\n/
 
   function pasteText(text: string) {
     if (!text || asking || exited !== null || readOnly) return
-    if (prefs.value.terminal.confirmPaste && lineBreak.test(text)) {
+    const from = copiedByServer(text)
+    if (from !== undefined || (prefs.value.terminal.confirmPaste && lineBreak.test(text))) {
       const lines = text.replace(/(\r\n|\r|\n)$/, '').split(lineBreak)
-      pasteAsk = { text, lines: lines.length, preview: lines.slice(0, 4).join('\n') }
+      pasteAsk = { text, lines: lines.length, preview: lines.slice(0, 4).join('\n'), from }
       pasteDontAsk = false
       return
     }
@@ -158,10 +161,17 @@
     const ask = pasteAsk
     pasteAsk = null
     if (ok && ask && !asking && exited === null && !readOnly) {
-      if (pasteDontAsk) prefs.update({ confirmPaste: false })
+      if (pasteDontAsk && ask.from === undefined) prefs.update({ confirmPaste: false })
+      // Checked once; the same text pastes without asking from now on.
+      if (ask.from !== undefined) forgetServerCopy(ask.text)
       term?.paste(ask.text)
     }
     term?.focus()
+  }
+
+  /** The server that copied `text`, when pastes of server copies should ask. */
+  function copiedByServer(text: string): string | undefined {
+    return prefs.value.terminal.serverCopyConfirm ? serverCopySource(text) : undefined
   }
 
   // The running session, for password boxes ssh asks for.
@@ -320,11 +330,15 @@
       })
       // OSC 52: a program on the server (Claude Code, vim, tmux…) copies text to
       // the clipboard. Write only: a request to read the clipboard ("?") is
-      // ignored, so a server can never see what you copied.
+      // ignored, so a server can never see what you copied. With "only from the
+      // pane you're using", copies from background panes, tabs or windows are dropped.
       let copiedTimer: ReturnType<typeof setTimeout> | undefined
       const serverCopy = term.parser.registerOscHandler(52, (data) => {
-        const text = prefs.value.terminal.serverCopy ? textFromOsc52(data) : ''
+        const t = prefs.value.terminal
+        const inUse = visible && focused && document.hasFocus()
+        const text = t.serverCopy && (inUse || !t.serverCopyFocusedOnly) ? textFromOsc52(data) : ''
         if (text) {
+          rememberServerCopy(text, clipSource)
           void Clipboard.SetText(text)
           clipboardHistory.record(text, clipSource)
           serverCopied = true
@@ -377,7 +391,7 @@
       // menu on macOS) reach xterm's textarea; catch them first so they ask too.
       const onPaste = (e: ClipboardEvent) => {
         const text = e.clipboardData?.getData('text/plain') ?? ''
-        if (!prefs.value.terminal.confirmPaste || !lineBreak.test(text)) return
+        if (copiedByServer(text) === undefined && (!prefs.value.terminal.confirmPaste || !lineBreak.test(text))) return
         e.preventDefault()
         e.stopPropagation()
         pasteText(text)
@@ -649,19 +663,6 @@
     }
   }
 
-  /** The text of an OSC 52 "targets;base64" copy; "" for a read request ("?"),
-   *  bad data, or more than about 1 MB. */
-  function textFromOsc52(data: string): string {
-    const b64 = data.slice(data.indexOf(';') + 1)
-    if (!b64 || b64 === '?' || b64.length > 1_400_000 || !data.includes(';')) return ''
-    try {
-      const bin = atob(b64)
-      return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)))
-    } catch {
-      return ''
-    }
-  }
-
   /** The folder in titles like "user@host: ~/app" or "user@host:/etc" (bash's defaults). */
   function cwdFromTitle(t: string): string {
     const m = /^[^\s@]+@[^\s:]+: ?([~/].*)$/.exec(t.trim())
@@ -834,13 +835,21 @@
       <p id="paste-ask-title" class="text-[13px] font-medium text-fg">
         Paste {pasteAsk.lines} {pasteAsk.lines === 1 ? 'line' : 'lines'}{hostName ? ` into ${hostName}` : ''}?
       </p>
-      <p class="text-muted">The text has line breaks; some shells run each line as soon as it arrives.</p>
+      {#if pasteAsk.from !== undefined}
+        <p class="text-warning">A program on {pasteAsk.from || 'a server'} copied this text, not you. Check it before you paste.</p>
+      {:else}
+        <p class="text-muted">The text has line breaks; some shells run each line as soon as it arrives.</p>
+      {/if}
       <pre class="max-h-24 overflow-hidden rounded-lg border border-line bg-field px-2.5 py-2 font-mono text-[11.5px] whitespace-pre-wrap text-text">{pasteAsk.preview}{pasteAsk.lines > 4 ? `\n… ${pasteAsk.lines - 4} more` : ''}</pre>
       <div class="flex items-center gap-2">
-        <label class="mr-auto flex items-center gap-1.5 text-muted">
-          <input type="checkbox" class="accent-accent" bind:checked={pasteDontAsk} />
-          Don’t ask again
-        </label>
+        {#if pasteAsk.from === undefined}
+          <label class="mr-auto flex items-center gap-1.5 text-muted">
+            <input type="checkbox" class="accent-accent" bind:checked={pasteDontAsk} />
+            Don’t ask again
+          </label>
+        {:else}
+          <span class="mr-auto"></span>
+        {/if}
         <button class="rounded-md px-2.5 py-1 text-text hover:bg-fg/10" onclick={() => answerPaste(false)}>Cancel</button>
         <!-- svelte-ignore a11y_autofocus -->
         <button class="rounded-md bg-accent px-2.5 py-1 font-medium text-on-accent hover:bg-accent/90" autofocus onclick={() => answerPaste(true)}>Paste</button>
