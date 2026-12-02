@@ -105,8 +105,9 @@ Website: [tuxshell.io](https://tuxshell.io)
   Skips password- and token-looking text. Pin and edit clips, choose how long they're kept.
   Each clip shows which host it was copied from.
 - **Copy from the server**: copying in Claude Code, vim or tmux over SSH reaches your clipboard
-  (OSC 52). Programs on the server can only copy, never read your clipboard; turn it off in
-  Preferences → General.
+  (OSC 52). Programs on the server can only copy, never read your clipboard. Two guards are on by
+  default: only the pane you're using can copy, and pasting text a server copied asks first and
+  names the server. All three options are in Preferences → General → *Copy from the server*.
 - **Preferences** (Ctrl+,): font (bundled or any installed monospace font), size, spacing,
   weights, cursor, colour schemes (Solarized, Dracula, Nord, Gruvbox, One Dark, Tango…),
   scrollback, copy on select, right-click paste, bell, local shell, how the window opens
