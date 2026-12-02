@@ -2,6 +2,7 @@ package sshcmd
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,7 +15,9 @@ func fakeSSH(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir()
 	fake := filepath.Join(bin, "ssh")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755); err != nil {
+	// Like ssh -G, it prints a ControlPath (session asks for one with a jump host).
+	script := "#!/bin/sh\n[ \"$1\" = -G ] && echo 'controlpath /run/cm-fake'\nexit 0\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
@@ -96,6 +99,9 @@ func TestSessionJumpLog(t *testing.T) {
 	if !slices.Contains(cmd.Env, "SHELL=/bin/sh") {
 		t.Error("ProxyCommand would run with the user's shell")
 	}
+	if got := cmd.Args[1:3]; got[0] != "-o" || got[1] != "ControlPath=/run/cm-fake" {
+		t.Errorf("first option = %q, want the -J ControlPath", got)
+	}
 
 	// A hop that falls back to -J leaves no log behind.
 	cmd, err = r.session(hosts.Host{Hostname: "172.16.0.5", Port: 22, ProxyJump: "a,b c"})
@@ -107,5 +113,33 @@ func TestSessionJumpLog(t *testing.T) {
 	}
 	if names, _ := filepath.Glob(filepath.Join(dir, "jl-*")); len(names) != 1 {
 		t.Errorf("log files = %q, want only the first session's", names)
+	}
+}
+
+// The session's master must use the socket every -J caller (file panel,
+// -O exit, OS detect) looks for, though the session itself has no -J.
+func TestSessionControlPathMatchesJump(t *testing.T) {
+	ssh, err := exec.LookPath("ssh")
+	if err != nil {
+		t.Skip("no ssh")
+	}
+	dir := t.TempDir()
+	r := Resolver{ControlDir: dir}
+	h := hosts.Host{Hostname: "172.16.0.5", Port: 22, User: "root", ProxyJump: "ops@bastion.example"}
+	cmd, err := r.session(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if JumpLog(cmd) == "" {
+		t.Fatal("session doesn't use the ProxyCommand")
+	}
+	remote, err := r.remote(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := controlPath(ssh, cmd.Args[1:])
+	batch := controlPath(ssh, remote.args)
+	if session == "" || session != batch || !strings.HasPrefix(session, dir) {
+		t.Fatalf("session socket %q, file panel socket %q", session, batch)
 	}
 }

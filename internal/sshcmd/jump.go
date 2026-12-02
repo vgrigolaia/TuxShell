@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -43,6 +44,22 @@ func sessionArgs(h hosts.Host, log string) (args []string, logged bool) {
 	}
 	h.ProxyJump = ""
 	return append([]string{"-o", "ProxyCommand=" + proxy + ` 2>>"$` + EnvJumpLog + `"`}, Args(h)...), true
+}
+
+// controlPath asks ssh (-G: print the settings, connect to nothing) for the
+// ControlPath args give, with tokens such as %C filled in; "" if it can't say.
+// The result has % escaped, ready to pass back to ssh.
+func controlPath(ssh string, args []string) string {
+	out, err := exec.Command(ssh, append([]string{"-G"}, args...)...).Output()
+	if err != nil {
+		return ""
+	}
+	for line := range strings.Lines(string(out)) {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "controlpath "); ok && filepath.IsAbs(v) {
+			return strings.ReplaceAll(v, "%", "%%")
+		}
+	}
+	return ""
 }
 
 // newJumpLog creates an empty private file in dir for a session's jump host

@@ -5,6 +5,23 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-02
+
+### Added
+
+- Two guards for copy from the server, both on by default (Preferences → General → *Copy from the server*,
+  with a short explanation of each option):
+  - *Only from the pane you're using*: a server in another pane, tab or a background window can't change
+    your clipboard.
+  - *Ask before pasting what a server copied*: shows the text and which server copied it before it's
+    pasted, even a single line.
+
+### Fixed
+
+- Hosts behind a jump host: the Files panel said "not connected" and closing the last tab didn't end the
+  connection (since 1.8.0, with OpenSSH 9.6 or newer). The terminal's shared connection now uses the same
+  socket as everything else.
+
 ## [1.8.0] - 2026-12-02
 
 ### Added
@@ -495,6 +512,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.8.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.1
 [1.8.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.0
 [1.7.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.7.0
 [1.6.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.6.0

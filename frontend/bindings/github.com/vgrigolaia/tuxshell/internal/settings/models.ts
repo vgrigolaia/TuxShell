@@ -477,6 +477,18 @@ export interface Terminal {
     "serverCopy": boolean;
 
     /**
+     * ServerCopyFocusedOnly takes a server copy only from the pane being used
+     * (focused pane, visible tab, active window), so a server in the background
+     * can't change the clipboard.
+     */
+    "serverCopyFocusedOnly": boolean;
+
+    /**
+     * ServerCopyConfirm asks before pasting text that a server copied, even one line.
+     */
+    "serverCopyConfirm": boolean;
+
+    /**
      * CtrlWheelZoom zooms terminal text with Ctrl+mouse wheel.
      */
     "ctrlWheelZoom": boolean;

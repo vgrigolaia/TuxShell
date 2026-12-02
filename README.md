@@ -105,8 +105,9 @@ Website: [tuxshell.io](https://tuxshell.io)
   Skips password- and token-looking text. Pin and edit clips, choose how long they're kept.
   Each clip shows which host it was copied from.
 - **Copy from the server**: copying in Claude Code, vim or tmux over SSH reaches your clipboard
-  (OSC 52). Programs on the server can only copy, never read your clipboard; turn it off in
-  Preferences → General.
+  (OSC 52). Programs on the server can only copy, never read your clipboard. Two guards are on by
+  default: only the pane you're using can copy, and pasting text a server copied asks first and
+  names the server. All three options are in Preferences → General → *Copy from the server*.
 - **Preferences** (Ctrl+,): font (bundled or any installed monospace font), size, spacing,
   weights, cursor, colour schemes (Solarized, Dracula, Nord, Gruvbox, One Dark, Tango…),
   scrollback, copy on select, right-click paste, bell, local shell, how the window opens
@@ -160,24 +161,24 @@ Or download a package from the releases page and install it:
 
 ```sh
 # Fedora, RHEL, AlmaLinux, Rocky Linux
-sudo dnf install ./tuxshell-1.8.0-1.x86_64.rpm
+sudo dnf install ./tuxshell-1.8.1-1.x86_64.rpm
 
 # Debian, Ubuntu
-sudo apt install ./tuxshell_1.8.0-1_amd64.deb
+sudo apt install ./tuxshell_1.8.1-1_amd64.deb
 ```
 
 Or run the AppImage on any distribution:
 
 ```sh
-chmod +x TuxShell-1.8.0-x86_64.AppImage
-./TuxShell-1.8.0-x86_64.AppImage
+chmod +x TuxShell-1.8.1-x86_64.AppImage
+./TuxShell-1.8.1-x86_64.AppImage
 ```
 
 Or install the Flatpak on any distribution with [Flatpak and Flathub set up](https://flathub.org/setup).
 The GNOME runtime it needs is installed from Flathub along with it:
 
 ```sh
-flatpak install --user TuxShell-1.8.0-x86_64.flatpak
+flatpak install --user TuxShell-1.8.1-x86_64.flatpak
 flatpak run io.github.vgrigolaia.TuxShell
 ```
 

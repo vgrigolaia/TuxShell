@@ -88,6 +88,8 @@ const defaults = (): Settings => ({
     rightClickPaste: false,
     confirmPaste: true,
     serverCopy: true,
+    serverCopyFocusedOnly: true,
+    serverCopyConfirm: true,
     ctrlWheelZoom: true,
     shell: '',
   },
