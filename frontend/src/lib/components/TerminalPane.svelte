@@ -737,8 +737,10 @@
     })
   })
 
+  // Also runs when the password box closes, so typing goes straight to the
+  // terminal without a click (the box's field had the focus).
   $effect(() => {
-    if (visible && focused && term && !asking) {
+    if (visible && focused && term && !asking && !passwordRequest) {
       requestAnimationFrame(() => {
         fit?.fit()
         term?.focus()
