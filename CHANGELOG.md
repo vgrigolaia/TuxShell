@@ -5,6 +5,8 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-02
+
 ### Added
 
 - Programs on the server can copy to your clipboard (OSC 52), so copying in Claude Code, vim or tmux over
@@ -493,6 +495,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.8.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.0
 [1.7.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.7.0
 [1.6.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.6.0
 [1.5.5]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.5.5
