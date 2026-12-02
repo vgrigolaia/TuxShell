@@ -409,6 +409,16 @@ func (r Resolver) session(h hosts.Host) (*exec.Cmd, error) {
 		command = r.RemoteCommand(h)
 	}
 	dest, logged := sessionArgs(h, log)
+	if logged && r.ControlDir != "" {
+		// OpenSSH 9.6+ puts the jump host into %C, so without -J this session's
+		// master would get another socket than the file panel, -O exit and
+		// other callers look for (they pass -J). Use the socket -J would get.
+		if cp := controlPath(ssh, append(sessionOptions(r.ControlDir), Args(h)...)); cp != "" {
+			args = append([]string{"-o", "ControlPath=" + cp}, args...) // ssh: the first value wins
+		} else {
+			dest, logged = Args(h), false
+		}
+	}
 	if command == "" {
 		args = append(args, dest...)
 	} else {
