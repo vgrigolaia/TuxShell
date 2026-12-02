@@ -14,6 +14,12 @@ All notable changes to TuxShell are listed here. Versions follow
   - *Ask before pasting what a server copied*: shows the text and which server copied it before it's
     pasted, even a single line.
 
+### Fixed
+
+- Hosts behind a jump host: the Files panel said "not connected" and closing the last tab didn't end the
+  connection (since 1.8.0, with OpenSSH 9.6 or newer). The terminal's shared connection now uses the same
+  socket as everything else.
+
 ## [1.8.0] - 2026-12-02
 
 ### Added
