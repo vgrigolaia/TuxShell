@@ -104,6 +104,9 @@ Website: [tuxshell.io](https://tuxshell.io)
 - **Clipboard history** (Ctrl+Shift+H): encrypted at rest with a key in your keyring.
   Skips password- and token-looking text. Pin and edit clips, choose how long they're kept.
   Each clip shows which host it was copied from.
+- **Copy from the server**: copying in Claude Code, vim or tmux over SSH reaches your clipboard
+  (OSC 52). Programs on the server can only copy, never read your clipboard; turn it off in
+  Preferences → General.
 - **Preferences** (Ctrl+,): font (bundled or any installed monospace font), size, spacing,
   weights, cursor, colour schemes (Solarized, Dracula, Nord, Gruvbox, One Dark, Tango…),
   scrollback, copy on select, right-click paste, bell, local shell, how the window opens
@@ -227,6 +230,8 @@ separate several hops with commas). Jump hosts configured in `~/.ssh/config` kee
 The jump host signs in with your keys or SSH agent (for example the 1Password agent); its
 saved key file and password aren't used for the hop, and a password it asks for is typed in the
 terminal.
+If the jump host login fails, or the jump host can't reach the server, the tab shows the jump
+host's own error under *Jump host:*.
 
 ## Where your data lives
 
