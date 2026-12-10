@@ -5,6 +5,8 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-12-10
+
 ### Added
 
 - Copy files and folders between two servers from the Files panel: *Copy* (right-click or Ctrl+C) on one
@@ -538,6 +540,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.8.2]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.2
 [1.8.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.1
 [1.8.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.0
 [1.7.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.7.0
