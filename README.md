@@ -290,6 +290,31 @@ and key passphrases are shown in the terminal as usual. The order is: the 1Passw
 reference, then the saved password, then a password box. Each is tried once; if it's refused, TuxShell asks
 you instead and says why.
 
+### SSH keys (including post-quantum)
+
+No key yet? Click **New SSH key** on the Home page (also in Preferences → Security → *SSH keys*, and
+*Generate…* next to a host's *Key file*).
+
+1. Pick a type. **Ed25519** is recommended and works with every current server. **Post-quantum hybrid
+   (ML-DSA-44 + Ed25519)** appears when your OpenSSH can make it; **RSA 4096** is for old servers;
+   **Security key** keeps the key on a FIDO hardware key.
+2. Give it a file name in `~/.ssh` and a passphrase (recommended), then click **Generate**. TuxShell runs
+   your system `ssh-keygen`; the passphrase is typed into it directly and never stored. An existing key is
+   never overwritten.
+3. Click **Add to server…**, choose a server you have a terminal open to and click **Add key**. The public
+   key is added to that server's `~/.ssh/authorized_keys` over your open connection, so this works on
+   servers you log in to with a password, and never adds the same key twice.
+4. Click **Test login**. A separate connection offers only this key and tells you whether the server accepts
+   it (a key with a passphrase is checked without it). Through a jump host it goes over your open tab, so
+   the jump host isn't asked again.
+5. Put the key in the host's **Key file** (the form's *Generate…* fills it in for you).
+
+Your connections already use OpenSSH's post-quantum key exchange (ML-KEM), whatever key you use. A
+post-quantum key also protects the login itself, but only servers with a recent OpenSSH accept it: *Test
+login* tells you when a server doesn't (for example "OpenSSH_9.9 doesn't accept ssh-mldsa44-ed25519
+keys"), so keep an Ed25519 key too. TuxShell enables the post-quantum key type for the hosts that use one;
+to use it outside TuxShell add `PubkeyAcceptedAlgorithms +ssh-mldsa44-ed25519` to `~/.ssh/config`.
+
 ### 1Password
 
 1. Install the 1Password app and the [1Password CLI](https://developer.1password.com/docs/cli/get-started/)

@@ -25,6 +25,12 @@ All notable changes to TuxShell are listed here. Versions follow
 - Hosts whose key file is a post-quantum key get `PubkeyAcceptedAlgorithms +ssh-mldsa44-ed25519`, since
   OpenSSH (and Fedora's crypto policy) leaves that type out of ssh's default list and would skip the key.
 
+### Fixed
+
+- Background ssh commands (file browser, *Test*, the new key test) could freeze TuxShell when it was started
+  from a terminal and a jump host asked for a key passphrase. They now run without a terminal and fail
+  instead of asking.
+
 ## [1.8.1] - 2026-12-02
 
 ### Added
