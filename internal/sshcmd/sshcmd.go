@@ -259,20 +259,64 @@ func (r Resolver) KeyTestRemote(id int64, user, target, keyFile string) (Remote,
 	if err != nil {
 		return Remote{}, err
 	}
-	h.IdentityFile = keyFile
 	ssh, err := sshPath()
 	if err != nil {
 		return Remote{}, err
 	}
-	args := append([]string{"-v", "-T",
+	var proxy []string
+	env := r.env(ssh, Args(h))
+	if h.ProxyJump != "" {
+		// A new login to the jump host may need a passphrase nobody can type
+		// here. Reach the server through the connection its terminal has
+		// open instead: the server connects to its own address.
+		p, err := r.throughMaster(ssh, h)
+		if err != nil {
+			return Remote{}, err
+		}
+		proxy = []string{"-o", "ProxyCommand=" + p}
+		h.ProxyJump = ""
+		if env == nil {
+			env = os.Environ()
+		}
+		env = append(env, "SHELL=/bin/sh") // ssh runs the ProxyCommand with $SHELL
+	}
+	h.IdentityFile = keyFile
+	args := append(append([]string{"-v", "-T",
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=10",
 		"-o", "ControlMaster=no",
 		"-o", "ControlPath=none",
 		"-o", "IdentitiesOnly=yes",
 		"-o", "PreferredAuthentications=publickey",
-	}, Args(h)...)
-	return Remote{ssh: ssh, args: args, env: r.env(ssh, args)}, nil
+	}, proxy...), Args(h)...)
+	return Remote{ssh: ssh, args: args, env: env}, nil
+}
+
+// throughMaster returns a ProxyCommand that opens a stream to h's own address
+// (%h:%p) through the shared connection a terminal has open to h. Without
+// that connection it fails rather than logging in again.
+func (r Resolver) throughMaster(ssh string, h hosts.Host) (string, error) {
+	if r.ControlDir == "" {
+		return "", errors.New("connection sharing is off")
+	}
+	cp := controlPath(ssh, append(sessionOptions(r.ControlDir), Args(h)...))
+	if cp == "" || !safePath.MatchString(ssh) || !safePath.MatchString(strings.ReplaceAll(cp, "%%", "")) || !hopHostRe.MatchString(dest(h)) {
+		return "", errors.New("couldn't find this host's open connection")
+	}
+	if _, err := os.Stat(strings.ReplaceAll(cp, "%%", "%")); err != nil {
+		return "", errors.New("not connected: open a terminal to this host first")
+	}
+	// The socket path is already %-escaped; ssh fills in %h and %p.
+	return strings.Join([]string{quote(ssh), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+		"-o", "ControlMaster=no", "-o", quote("ControlPath=" + cp), "-W", quote("[%h]:%p"), "--", quote(strings.ReplaceAll(dest(h), "%", "%%"))}, " "), nil
+}
+
+// dest is the name Args connects to.
+func dest(h hosts.Host) string {
+	if h.Alias != "" {
+		return h.Alias
+	}
+	return h.Hostname
 }
 
 // Forward is a -L or -D argument pair, e.g. {"-L", "127.0.0.1:5432:db:5432"}.

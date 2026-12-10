@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -171,9 +172,19 @@ type Remote struct {
 
 // Command returns an ssh command that runs script on the remote host.
 // script is passed to the remote login shell as one argument.
+//
+// It runs in a session of its own, without a terminal, and may not use an
+// askpass program: a prompt BatchMode doesn't cover (a -J hop asking for a
+// key's passphrase) then fails instead of reading the terminal TuxShell was
+// started from, which stopped the whole app (SIGTTIN), or popping up a dialog.
 func (r Remote) Command(ctx context.Context, script string) *exec.Cmd {
 	args := append(append([]string{}, r.args...), script)
 	cmd := exec.CommandContext(ctx, r.ssh, args...)
-	cmd.Env = r.env
+	env := r.env
+	if env == nil {
+		env = os.Environ()
+	}
+	cmd.Env = append(slices.Clip(env), "SSH_ASKPASS_REQUIRE=never")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return cmd
 }
