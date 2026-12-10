@@ -13,6 +13,7 @@
   import Logo from './Logo.svelte'
   import ExportHosts from './ExportHosts.svelte'
   import ShortcutsSettings from './ShortcutsSettings.svelte'
+  import SshKeys from './SshKeys.svelte'
   import { keybindings } from '../keybindings.svelte'
   import { logins } from '../logins.svelte'
   import { onePassword } from '../onepassword.svelte'
@@ -812,6 +813,8 @@
             </li>
           </ul>
         </section>
+
+        <SshKeys />
 
         <section aria-labelledby="{id}-op" class="mt-6 border-t border-line pt-5">
           <h4 id="{id}-op" class="text-[13px] font-medium">1Password</h4>
