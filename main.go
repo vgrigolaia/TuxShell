@@ -22,6 +22,7 @@ import (
 	"github.com/vgrigolaia/tuxshell/internal/hostkeys"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
 	"github.com/vgrigolaia/tuxshell/internal/keepassxc"
+	"github.com/vgrigolaia/tuxshell/internal/keygen"
 	"github.com/vgrigolaia/tuxshell/internal/login"
 	"github.com/vgrigolaia/tuxshell/internal/onepassword"
 	"github.com/vgrigolaia/tuxshell/internal/osdetect"
@@ -51,6 +52,7 @@ func init() {
 	application.RegisterEvent[application.Void](cliphist.EventChanged)
 	application.RegisterEvent[files.DropEvent](files.EventDropped)
 	application.RegisterEvent[files.EditEvent](files.EventEdited)
+	application.RegisterEvent[files.CopyProgress](files.EventCopyProgress)
 	application.RegisterEvent[int](eventConfirmClose)
 	application.RegisterEvent[[]status.Result](status.EventChanged)
 	application.RegisterEvent[application.Void](tunnels.EventChanged)
@@ -265,6 +267,7 @@ func main() {
 			application.NewService(hosts.NewService(store)),
 			application.NewService(osdetect.NewService(resolver)),
 			application.NewService(hostkeys.NewService(resolver)),
+			application.NewService(keygen.NewService(keyServers{files.NewAuthorizer(resolver), resolver})),
 			application.NewService(sshconfig.NewService(store, sshConfigPath)),
 			application.NewService(hostFiles),
 			application.NewService(clips),

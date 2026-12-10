@@ -8,6 +8,7 @@
   import { OSES } from '../os'
   import Icon from './Icon.svelte'
   import JumpHostPicker from './JumpHostPicker.svelte'
+  import KeyGenerator from './KeyGenerator.svelte'
   import * as Login from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/login/service'
   import * as OnePassword from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/onepassword/service'
   import * as KeePassXC from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/keepassxc/service'
@@ -38,6 +39,7 @@
     },
   })
   const isRDP = $derived(draft.protocol === 'rdp')
+  let generatingKey = $state(false)
 
   function setProtocol(p: 'ssh' | 'rdp') {
     if (p === draft.protocol) return
@@ -547,7 +549,10 @@
         </div>
         {#if !isRDP}
         <div class="col-span-3">
-          <label class={label} for="host-identityFile">Key file</label>
+          <div class="flex items-center justify-between">
+            <label class={label} for="host-identityFile">Key file</label>
+            <button type="button" class="mb-1.5 text-xs text-accent-text hover:underline" onclick={() => (generatingKey = true)}>Generate…</button>
+          </div>
           <input id="host-identityFile" class="{input} font-mono text-xs" bind:value={draft.identityFile} placeholder="~/.ssh/id_ed25519"
             aria-invalid={!!fieldError('identityFile')} aria-describedby="host-identityFile-error" autocomplete="off" spellcheck="false" />
           {@render field('identityFile')}
@@ -678,3 +683,6 @@
   </form>
 </aside>
 
+{#if generatingKey}
+  <KeyGenerator doneLabel="Use this key" onClose={() => (generatingKey = false)} onCreated={(k) => (draft.identityFile = k.path)} />
+{/if}

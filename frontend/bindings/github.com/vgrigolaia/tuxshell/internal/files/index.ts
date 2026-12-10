@@ -7,6 +7,8 @@ export {
 };
 
 export type {
+    CopyProgress,
+    CopyResult,
     DropEvent,
     Edit,
     EditEvent,

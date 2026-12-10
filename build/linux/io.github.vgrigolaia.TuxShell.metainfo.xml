@@ -92,6 +92,11 @@
   </branding>
 
   <releases>
+    <release version="1.8.2" date="2026-12-10">
+      <description>
+        <p>Copy files and folders from one server to another in the Files panel: Copy on one, Paste here on the other. The data goes through TuxShell, so nothing is saved on your computer and the servers don't need to reach each other. Make SSH keys from the Home page, including post-quantum keys where your OpenSSH supports them, add a key to a server you are logged in to, and test that the server accepts it.</p>
+      </description>
+    </release>
     <release version="1.8.1" date="2026-12-02">
       <description>
         <p>For hosts behind a jump host, the Files panel works again and closing the last tab ends the connection. Copy from the server gets two safeguards, both on by default: only the pane you are using can copy, and pasting text a server copied shows it and names the server first.</p>

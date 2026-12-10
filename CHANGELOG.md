@@ -5,6 +5,34 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-12-10
+
+### Added
+
+- Copy files and folders between two servers from the Files panel: *Copy* (right-click or Ctrl+C) on one
+  server, then *Paste here* in another server's Files panel, with progress and Cancel. The data streams
+  through TuxShell's two open connections, so nothing is saved on your computer and the servers don't need
+  to reach each other. An existing name is never overwritten unasked: the panel offers *Replace* (after a
+  confirmation; the old item is deleted only once the new one has fully arrived). A cancelled or broken
+  copy leaves nothing half-written. Works between your computer and a server too.
+- SSH key generator (*New SSH key* on Home, Preferences → Security → *SSH keys*, and *Generate…* next to a host's key file):
+  Ed25519 (recommended), RSA 4096, security key (FIDO) and, when your OpenSSH supports it, a
+  post-quantum hybrid key (ML-DSA-44 + Ed25519). Keys are made by your system `ssh-keygen` in
+  `~/.ssh`, never over an existing file; the passphrase is typed into ssh-keygen directly, never put on
+  its command line or stored. The page lists your keys with fingerprints and copies a public key in one
+  click, and explains that connections already use post-quantum key exchange.
+- *Add to server…* for a key: puts its public key into `~/.ssh/authorized_keys` on a server you have a
+  terminal open to (over that connection, so password logins work; never added twice), and *Test login*
+  checks with a separate connection whether the server accepts the key, even one with a passphrase.
+- Hosts whose key file is a post-quantum key get `PubkeyAcceptedAlgorithms +ssh-mldsa44-ed25519`, since
+  OpenSSH (and Fedora's crypto policy) leaves that type out of ssh's default list and would skip the key.
+
+### Fixed
+
+- Background ssh commands (file browser, *Test*, the new key test) could freeze TuxShell when it was started
+  from a terminal and a jump host asked for a key passphrase. They now run without a terminal and fail
+  instead of asking.
+
 ## [1.8.1] - 2026-12-02
 
 ### Added
@@ -512,6 +540,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.8.2]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.2
 [1.8.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.1
 [1.8.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.0
 [1.7.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.7.0

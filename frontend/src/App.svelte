@@ -18,6 +18,7 @@
   import { updates } from './lib/updates.svelte'
   import { logins } from './lib/logins.svelte'
   import { edits } from './lib/edits.svelte'
+  import { fileCopy } from './lib/fileCopy.svelte'
   import { remoteDesktops } from './lib/rdp.svelte'
   import RdpConnect from './lib/components/RdpConnect.svelte'
   import PromptDialog from './lib/components/PromptDialog.svelte'
@@ -387,6 +388,11 @@
   const filesPane = $derived.by(() => {
     if (filesVisible) lastFilesPane = home ? undefined : active
     return lastFilesPane
+  })
+  // Copied files of a server whose tabs are all closed can't be pasted any more.
+  $effect(() => {
+    const c = fileCopy.value
+    if (c && c.source !== 'local' && !workspace.panes.some((p) => filesSource(p) === c.source)) fileCopy.clear()
   })
   // Close it once every pane of its host is gone.
   $effect(() => {

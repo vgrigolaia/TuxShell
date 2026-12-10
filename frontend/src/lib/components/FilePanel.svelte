@@ -8,6 +8,8 @@
   import { errorMessage, hostStore } from '../hosts.svelte'
   import type { Pane } from '../workspace.svelte'
   import { edits } from '../edits.svelte'
+  import { fileCopy, sameLocation, type CopiedFiles } from '../fileCopy.svelte'
+  import { keys } from '../platform'
   import Icon from './Icon.svelte'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import ConfirmDialog from './ConfirmDialog.svelte'
@@ -100,6 +102,8 @@
         ? { kind: 'host', hostId: pane.source.hostId, user: pane.loginUser, target: '' }
         : { kind: 'target', hostId: 0, user: '', target: pane.source.target },
   )
+  // The Files panel source this location belongs to (App.svelte's filesSource).
+  const source = $derived(!pane || pane.source.kind === 'shell' || pane.source.kind === 'rdp' ? 'local' : pane.source.kind === 'host' ? `host:${pane.source.hostId}` : `target:${pane.source.target}`)
   const where = $derived(
     !pane || pane.source.kind === 'shell' || pane.source.kind === 'rdp'
       ? 'This computer'
@@ -129,12 +133,81 @@
     void open(cwd)
   })
 
-  onMount(() =>
-    Events.On('files:dropped', (ev) => {
+  onMount(() => {
+    const offDrop = Events.On('files:dropped', (ev) => {
       if (!location || !listing || sshHere) return
       void transfer(`Uploading ${ev.data.names?.length ?? 0} file(s)…`, () => Files.UploadDropped(ev.data.id, location!, listing!.path))
-    }),
-  )
+    })
+    const offProgress = Events.On('files:progress', (ev) => {
+      if (copying && ev.data.id === copying.id) copying = { ...copying, name: ev.data.name, bytes: ev.data.bytes }
+    })
+    return () => {
+      offDrop()
+      offProgress()
+    }
+  })
+
+  // Copy between servers: "Copy" remembers the items, "Paste here" on another
+  // server (or folder) streams them there through TuxShell; nothing is saved on
+  // this computer.
+  let copying = $state<{ id: string; name: string; bytes: number; count: number } | null>(null)
+  const pasteable = $derived.by(() => {
+    const c = fileCopy.value
+    if (!c || !location || !listing || sshHere) return null
+    return sameLocation(c.from, location) && c.dir === listing.path ? null : c
+  })
+
+  function copy(list: Entry[]) {
+    if (!location || !listing || !list.length) return
+    fileCopy.set({ from: { ...location }, fromLabel: where, source, dir: listing.path, names: list.map((e) => e.name) })
+    notice = {
+      text: `Copied ${list.length === 1 ? list[0].name : `${list.length} items`}. Open the Files panel on the other server, in the folder you want, and click Paste here.`,
+      tone: 'ok',
+    }
+  }
+
+  function paste() {
+    const c = pasteable
+    if (c && location && listing && !busy) void runCopy(c, c.names, { ...location }, listing.path, false)
+  }
+
+  // Items that were already there after a paste, offered for replacing.
+  let replaceable = $state<{ c: CopiedFiles; names: string[]; to: Location; toDir: string; into: string } | null>(null)
+  let confirmReplace = $state(false)
+
+  async function runCopy(c: CopiedFiles, names: string[], to: Location, toDir: string, replace: boolean) {
+    const id = crypto.randomUUID()
+    copying = { id, name: names[0], bytes: 0, count: names.length }
+    busy = names.length === 1 ? `Copying ${names[0]}…` : `Copying ${names.length} items…`
+    notice = null
+    replaceable = null
+    const into = `${where}:${shortPath(toDir)}`
+    try {
+      const res = await Files.Copy(id, c.from, c.dir, names, to, toDir, replace)
+      const ok = res.copied ?? []
+      const existing = res.existing ?? []
+      const failed = res.failed ?? []
+      const done = ok.length ? `Copied ${ok.length === 1 ? ok[0] : `${ok.length} items`} to ${into}.` : 'Nothing copied.'
+      const parts = [done]
+      if (existing.length) parts.push(`Already there: ${existing.join(', ')}.`)
+      if (failed.length) parts.push(`Skipped: ${failed.join('; ')}`)
+      notice = { text: parts.join(' '), tone: existing.length || failed.length ? 'warn' : 'ok' }
+      if (existing.length) replaceable = { c, names: existing, to, toDir, into }
+    } catch (err) {
+      const msg = errorMessage(err)
+      notice = { text: msg === 'cancelled' ? 'Copy cancelled. What was already copied is kept; the unfinished item was removed.' : msg, tone: 'warn' }
+    } finally {
+      copying = null
+      busy = null
+      if (listing) await open(listing.path)
+    }
+  }
+
+  function replaceMessage(r: { names: string[]; into: string }) {
+    const what = r.names.length === 1 ? `“${r.names[0]}”` : `these ${r.names.length} items (${r.names.join(', ')})`
+    return `Replace ${what} in ${r.into} with the copy from ${replaceable?.c.fromLabel ?? 'the other server'}? The current ${r.names.length === 1 ? 'one is' : 'ones are'} deleted, and a folder is replaced as a whole, not merged. This can't be undone.`
+  }
+
 
   async function open(dir: string) {
     if (!location) return
@@ -307,6 +380,9 @@
     } else if (ev.key === 'F2') {
       ev.preventDefault()
       void startRename(e)
+    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'c' && !ev.shiftKey && !ev.altKey) {
+      ev.preventDefault()
+      copy(targets(e))
     } else if (ev.key === 'Delete') {
       ev.preventDefault()
       confirmDelete = targets(e)
@@ -349,9 +425,16 @@
         { label: 'Download', icon: 'download', run: () => void download(e) },
       )
     }
+    items.push({
+      label: one ? 'Copy' : `Copy ${many.length} items`,
+      icon: 'copy',
+      hint: keys('Ctrl+C'),
+      separator: items.length > 0,
+      run: () => copy(many),
+    })
     if (one) {
       items.push(
-        { label: 'Rename…', icon: 'tag', hint: 'F2', separator: items.length > 0, run: () => void startRename(e) },
+        { label: 'Rename…', icon: 'tag', hint: 'F2', run: () => void startRename(e) },
         { label: 'Permissions…', icon: 'lock', disabled: e.type === 'link', run: () => (permissions = e) },
         { label: 'Copy path', icon: 'clipboard', run: () => void Clipboard.SetText(path) },
       )
@@ -463,6 +546,20 @@
       <button type="button" class="h-7 shrink-0 rounded-lg px-2 text-xs text-muted hover:bg-raised hover:text-fg" title="Type cd to this folder in the terminal" onclick={() => listing && cdHere(listing.path)}>cd here</button>
     {/if}
   </form>
+
+  {#if pasteable && !error}
+    {@const c = pasteable}
+    <div class="mx-3 mb-2 flex items-center gap-2 rounded-xl border border-accent-line bg-accent-chip/40 px-3 py-2 text-xs">
+      <Icon name="copy" size={14} />
+      <span class="min-w-0 flex-1 truncate text-muted" title="{c.fromLabel}:{c.dir}">
+        Paste {c.names.length === 1 ? c.names[0] : `${c.names.length} items`} from <span class="font-medium text-fg">{c.fromLabel}</span>
+      </span>
+      <button class="shrink-0 rounded-md bg-accent px-2 py-1 font-semibold text-on-accent hover:bg-accent/90 disabled:opacity-50" disabled={!!busy} onclick={paste}>Paste here</button>
+      <button class="grid size-6 shrink-0 place-items-center rounded-md text-subtle hover:bg-line hover:text-fg" aria-label="Forget the copied files" title="Forget" onclick={() => fileCopy.clear()}>
+        <Icon name="x" size={12} />
+      </button>
+    </div>
+  {/if}
 
   <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
     {#if error}
@@ -607,10 +704,25 @@
   {/if}
 
   <div class="px-3 pb-3 text-xs" aria-live="polite">
-    {#if busy}
+    {#if copying}
+      <div class="flex items-center gap-2 px-1 pb-2 text-muted">
+        <p class="min-w-0 flex-1 truncate">
+          Copying <span class="text-fg">{copying.name}</span>{copying.count > 1 ? ` (of ${copying.count} items)` : ''} · {size(copying.bytes)}
+        </p>
+        <button class="shrink-0 rounded-md px-2 py-1 font-medium text-muted hover:bg-raised hover:text-fg" onclick={() => copying && Files.CancelCopy(copying.id)}>Cancel</button>
+      </div>
+    {:else if busy}
       <p class="px-1 pb-2 text-muted">{busy}</p>
     {:else if notice}
       <p class="px-1 pb-2 break-all {notice.tone === 'ok' ? 'text-success' : 'text-warning'}">{notice.text}</p>
+      {#if replaceable && !busy}
+        <div class="flex gap-1.5 px-1 pb-2">
+          <button class="rounded-md bg-accent-chip px-2 py-1 font-semibold text-accent-ink hover:bg-accent/20" onclick={() => (confirmReplace = true)}>
+            Replace {replaceable.names.length === 1 ? 'it' : `all ${replaceable.names.length}`}…
+          </button>
+          <button class="rounded-md px-2 py-1 font-medium text-muted hover:bg-raised hover:text-fg" onclick={() => (replaceable = null)}>Keep</button>
+        </div>
+      {/if}
       {#if notice.saved}
         {@const saved = notice.saved}
         <div class="flex gap-1.5 px-1 pb-2">
@@ -632,6 +744,16 @@
 
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} label="File actions" items={menuItems(menu.entry)} onClose={() => (menu = null)} />
+{/if}
+{#if confirmReplace && replaceable}
+  {@const r = replaceable}
+  <ConfirmDialog
+    title={r.names.length === 1 ? 'Replace item' : 'Replace items'}
+    message={replaceMessage(r)}
+    confirmLabel="Replace"
+    onConfirm={() => void runCopy(r.c, r.names, r.to, r.toDir, true)}
+    onClose={() => (confirmReplace = false)}
+  />
 {/if}
 {#if confirmDelete}
   {@const list = confirmDelete}

@@ -91,6 +91,17 @@ Website: [tuxshell.io](https://tuxshell.io)
   file picker or drag-and-drop. Rename, create folders, delete and change permissions, or
   edit a file in your desktop editor and upload it back. Never overwrites files on either
   side unasked.
+- **Copy between servers**: in the file browser, Copy files or folders on one server, open
+  another server's files and click *Paste here*. TuxShell streams them through its two open
+  connections: nothing is saved on your computer, and the servers never need to reach or log
+  in to each other. Also copies between your computer and a server.
+- **SSH key generator** (*New SSH key* on Home, Preferences → Security, or *Generate…* next to a host's key file):
+  makes Ed25519, RSA 4096, security-key (FIDO) or **post-quantum** ML-DSA-44 + Ed25519 keys
+  with your system `ssh-keygen`, in `~/.ssh`. Never overwrites a key; the passphrase is typed
+  into ssh-keygen directly and never stored. Post-quantum keys need OpenSSH with ML-DSA support
+  on both your computer and the server, so the option appears only when yours has it.
+  *Add to server…* puts a public key into a server's `authorized_keys` over the terminal you
+  have open there, and *Test login* checks that the server accepts it.
 - **Import and export**: import from `~/.ssh/config` (usernames optional), CSV/TSV, Excel
   (.xlsx), MobaXterm, Remmina, Remote Desktop (.rdp) files, PuTTY (Linux or a Windows .reg
   export) and Ansible INI
@@ -161,24 +172,24 @@ Or download a package from the releases page and install it:
 
 ```sh
 # Fedora, RHEL, AlmaLinux, Rocky Linux
-sudo dnf install ./tuxshell-1.8.1-1.x86_64.rpm
+sudo dnf install ./tuxshell-1.8.2-1.x86_64.rpm
 
 # Debian, Ubuntu
-sudo apt install ./tuxshell_1.8.1-1_amd64.deb
+sudo apt install ./tuxshell_1.8.2-1_amd64.deb
 ```
 
 Or run the AppImage on any distribution:
 
 ```sh
-chmod +x TuxShell-1.8.1-x86_64.AppImage
-./TuxShell-1.8.1-x86_64.AppImage
+chmod +x TuxShell-1.8.2-x86_64.AppImage
+./TuxShell-1.8.2-x86_64.AppImage
 ```
 
 Or install the Flatpak on any distribution with [Flatpak and Flathub set up](https://flathub.org/setup).
 The GNOME runtime it needs is installed from Flathub along with it:
 
 ```sh
-flatpak install --user TuxShell-1.8.1-x86_64.flatpak
+flatpak install --user TuxShell-1.8.2-x86_64.flatpak
 flatpak run io.github.vgrigolaia.TuxShell
 ```
 
@@ -188,7 +199,7 @@ hosts from another TuxShell (Preferences → Hosts) and import them there. Updat
 next release's `.flatpak` the same way.
 
 Supported: Fedora 39+, RHEL/Alma/Rocky 10, Debian 13+ and Ubuntu 24.04+. TuxShell needs
-GTK 4 and WebKitGTK 6.0. Remote hosts need GNU `find` for the file browser.
+GTK 4 and WebKitGTK 6.0. Remote hosts need GNU `find` for the file browser, and `tar` to copy between servers.
 
 Remote desktops in their own window use FreeRDP 3 (`freerdp` on Fedora, `freerdp3-x11` on
 Debian and Ubuntu), which the packages recommend and install where available. Remote desktops
@@ -278,6 +289,31 @@ terminal. Only the host's own ssh gets its password: prompts from jump hosts, ho
 and key passphrases are shown in the terminal as usual. The order is: the 1Password or KeePassXC
 reference, then the saved password, then a password box. Each is tried once; if it's refused, TuxShell asks
 you instead and says why.
+
+### SSH keys (including post-quantum)
+
+No key yet? Click **New SSH key** on the Home page (also in Preferences → Security → *SSH keys*, and
+*Generate…* next to a host's *Key file*).
+
+1. Pick a type. **Ed25519** is recommended and works with every current server. **Post-quantum hybrid
+   (ML-DSA-44 + Ed25519)** appears when your OpenSSH can make it; **RSA 4096** is for old servers;
+   **Security key** keeps the key on a FIDO hardware key.
+2. Give it a file name in `~/.ssh` and a passphrase (recommended), then click **Generate**. TuxShell runs
+   your system `ssh-keygen`; the passphrase is typed into it directly and never stored. An existing key is
+   never overwritten.
+3. Click **Add to server…**, choose a server you have a terminal open to and click **Add key**. The public
+   key is added to that server's `~/.ssh/authorized_keys` over your open connection, so this works on
+   servers you log in to with a password, and never adds the same key twice.
+4. Click **Test login**. A separate connection offers only this key and tells you whether the server accepts
+   it (a key with a passphrase is checked without it). Through a jump host it goes over your open tab, so
+   the jump host isn't asked again.
+5. Put the key in the host's **Key file** (the form's *Generate…* fills it in for you).
+
+Your connections already use OpenSSH's post-quantum key exchange (ML-KEM), whatever key you use. A
+post-quantum key also protects the login itself, but only servers with a recent OpenSSH accept it: *Test
+login* tells you when a server doesn't (for example "OpenSSH_9.9 doesn't accept ssh-mldsa44-ed25519
+keys"), so keep an Ed25519 key too. TuxShell enables the post-quantum key type for the hosts that use one;
+to use it outside TuxShell add `PubkeyAcceptedAlgorithms +ssh-mldsa44-ed25519` to `~/.ssh/config`.
 
 ### 1Password
 
