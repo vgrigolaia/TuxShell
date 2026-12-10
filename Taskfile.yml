@@ -15,6 +15,7 @@ vars:
   # Developer tools (task tools installs them into $(go env GOPATH)/bin).
   GOLANGCI_LINT_VERSION: v2.14.0
   GITLEAKS_VERSION: v8.30.1
+  GOVULNCHECK_VERSION: v1.10.0
 
 includes:
   common: ./build/Taskfile.yml
@@ -70,10 +71,10 @@ tasks:
       - sed 's#^Exec=tuxshell#Exec={{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}#' build/linux/tuxshell.desktop > "{{.APPS}}/applications/io.github.vgrigolaia.TuxShell.desktop"
 
   lint:
-    summary: Runs golangci-lint, a secret scan (gitleaks) and Svelte/TypeScript checks
+    summary: Runs golangci-lint, a secret scan (gitleaks), govulncheck and Svelte/TypeScript checks
     preconditions:
-      - sh: command -v golangci-lint && command -v gitleaks
-        msg: "golangci-lint or gitleaks is missing: run 'task tools'"
+      - sh: command -v golangci-lint && command -v gitleaks && command -v govulncheck
+        msg: "golangci-lint, gitleaks or govulncheck is missing: run 'task tools'"
     # main.go embeds frontend/dist, so the frontend must be built before Go tooling runs.
     deps:
       - task: common:build:frontend
@@ -84,20 +85,24 @@ tasks:
       - gitleaks git --pre-commit --no-banner --redact .
       - gitleaks git --pre-commit --staged --no-banner --redact .
       - gitleaks git --no-banner --redact --log-level warn .
+      # Known vulnerabilities in Go modules and the standard library that our code actually calls.
+      - govulncheck ./...
       - npm --prefix frontend run check
 
   tools:
-    summary: Installs the pinned golangci-lint and gitleaks into $(go env GOPATH)/bin
+    summary: Installs the pinned golangci-lint, gitleaks and govulncheck into $(go env GOPATH)/bin
     cmds:
       - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{{.GOLANGCI_LINT_VERSION}}
       - go install github.com/zricethezav/gitleaks/v8@{{.GITLEAKS_VERSION}}
+      - go install golang.org/x/vuln/cmd/govulncheck@{{.GOVULNCHECK_VERSION}}
 
   test:
-    summary: Runs Go tests
+    summary: Runs Go and frontend (Vitest) tests
     deps:
       - task: common:build:frontend
     cmds:
       - go test {{.GO_PKGS}}
+      - npm --prefix frontend test
 
   install:msix:tools:
     summary: Installs tools required for Windows MSIX packaging
