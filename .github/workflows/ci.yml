@@ -43,9 +43,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
 
-      - name: Install Task, golangci-lint and gitleaks
+      - name: Install Task, the Wails CLI, golangci-lint, gitleaks and govulncheck
         run: |
+          # The Wails CLI generates the frontend bindings the build needs.
           go install github.com/go-task/task/v3/cmd/task@v3.54.0
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.28
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
           "$(go env GOPATH)/bin/task" tools
 
@@ -90,9 +92,10 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install Task
+      - name: Install Task and the Wails CLI
         run: |
           go install github.com/go-task/task/v3/cmd/task@v3.54.0
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.28
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - run: npm ci --prefix frontend
