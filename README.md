@@ -95,7 +95,7 @@ Website: [tuxshell.io](https://tuxshell.io)
   another server's files and click *Paste here*. TuxShell streams them through its two open
   connections: nothing is saved on your computer, and the servers never need to reach or log
   in to each other. Also copies between your computer and a server.
-- **SSH key generator** (Preferences → Security, or *Generate…* next to a host's key file):
+- **SSH key generator** (*New SSH key* on Home, Preferences → Security, or *Generate…* next to a host's key file):
   makes Ed25519, RSA 4096, security-key (FIDO) or **post-quantum** ML-DSA-44 + Ed25519 keys
   with your system `ssh-keygen`, in `~/.ssh`. Never overwrites a key; the passphrase is typed
   into ssh-keygen directly and never stored. Post-quantum keys need OpenSSH with ML-DSA support

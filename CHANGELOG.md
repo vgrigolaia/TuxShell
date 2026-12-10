@@ -13,7 +13,7 @@ All notable changes to TuxShell are listed here. Versions follow
   to reach each other. An existing name is never overwritten unasked: the panel offers *Replace* (after a
   confirmation; the old item is deleted only once the new one has fully arrived). A cancelled or broken
   copy leaves nothing half-written. Works between your computer and a server too.
-- SSH key generator (Preferences → Security → *SSH keys*, and *Generate…* next to a host's key file):
+- SSH key generator (*New SSH key* on Home, Preferences → Security → *SSH keys*, and *Generate…* next to a host's key file):
   Ed25519 (recommended), RSA 4096, security key (FIDO) and, when your OpenSSH supports it, a
   post-quantum hybrid key (ML-DSA-44 + Ed25519). Keys are made by your system `ssh-keygen` in
   `~/.ssh`, never over an existing file; the passphrase is typed into ssh-keygen directly, never put on
