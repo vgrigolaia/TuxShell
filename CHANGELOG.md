@@ -5,6 +5,11 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- *Report a problem* (Preferences → About) opens a GitHub bug form with your TuxShell version, system, install
+  type and OpenSSH version already filled in. *Copy diagnostics* includes them too. Nothing is sent by itself.
+
 ## [1.8.2] - 2026-12-10
 
 ### Added
