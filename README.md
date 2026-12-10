@@ -91,6 +91,10 @@ Website: [tuxshell.io](https://tuxshell.io)
   file picker or drag-and-drop. Rename, create folders, delete and change permissions, or
   edit a file in your desktop editor and upload it back. Never overwrites files on either
   side unasked.
+- **Copy between servers**: in the file browser, Copy files or folders on one server, open
+  another server's files and click *Paste here*. TuxShell streams them through its two open
+  connections: nothing is saved on your computer, and the servers never need to reach or log
+  in to each other. Also copies between your computer and a server.
 - **Import and export**: import from `~/.ssh/config` (usernames optional), CSV/TSV, Excel
   (.xlsx), MobaXterm, Remmina, Remote Desktop (.rdp) files, PuTTY (Linux or a Windows .reg
   export) and Ansible INI
@@ -188,7 +192,7 @@ hosts from another TuxShell (Preferences → Hosts) and import them there. Updat
 next release's `.flatpak` the same way.
 
 Supported: Fedora 39+, RHEL/Alma/Rocky 10, Debian 13+ and Ubuntu 24.04+. TuxShell needs
-GTK 4 and WebKitGTK 6.0. Remote hosts need GNU `find` for the file browser.
+GTK 4 and WebKitGTK 6.0. Remote hosts need GNU `find` for the file browser, and `tar` to copy between servers.
 
 Remote desktops in their own window use FreeRDP 3 (`freerdp` on Fedora, `freerdp3-x11` on
 Debian and Ubuntu), which the packages recommend and install where available. Remote desktops

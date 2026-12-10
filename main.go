@@ -51,6 +51,7 @@ func init() {
 	application.RegisterEvent[application.Void](cliphist.EventChanged)
 	application.RegisterEvent[files.DropEvent](files.EventDropped)
 	application.RegisterEvent[files.EditEvent](files.EventEdited)
+	application.RegisterEvent[files.CopyProgress](files.EventCopyProgress)
 	application.RegisterEvent[int](eventConfirmClose)
 	application.RegisterEvent[[]status.Result](status.EventChanged)
 	application.RegisterEvent[application.Void](tunnels.EventChanged)
