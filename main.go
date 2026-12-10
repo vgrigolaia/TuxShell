@@ -267,7 +267,7 @@ func main() {
 			application.NewService(hosts.NewService(store)),
 			application.NewService(osdetect.NewService(resolver)),
 			application.NewService(hostkeys.NewService(resolver)),
-			application.NewService(keygen.NewService()),
+			application.NewService(keygen.NewService(keyServers{files.NewAuthorizer(resolver), resolver})),
 			application.NewService(sshconfig.NewService(store, sshConfigPath)),
 			application.NewService(hostFiles),
 			application.NewService(clips),

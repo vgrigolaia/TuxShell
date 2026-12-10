@@ -9,5 +9,6 @@ export {
 export type {
     Key,
     KeyType,
-    Request
+    Request,
+    ServerResult
 } from "./models.js";

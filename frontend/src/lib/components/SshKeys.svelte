@@ -5,12 +5,14 @@
   import type { Key } from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/keygen/models'
   import Icon from './Icon.svelte'
   import KeyGenerator from './KeyGenerator.svelte'
+  import KeyToServer from './KeyToServer.svelte'
 
   const id = $props.id()
   let keys = $state<Key[] | null>(null)
   let error = $state('')
   let generating = $state(false)
   let copied = $state('')
+  let adding = $state<Key | null>(null)
 
   async function load() {
     try {
@@ -42,7 +44,8 @@
     <p class="mt-1.5">
       <span class="font-medium text-fg">Post-quantum:</span> your connections are already protected against “record now, decrypt later” by OpenSSH's post-quantum key exchange
       (ML-KEM), whatever key you use. A post-quantum key (ML-DSA) also protects the login itself, but only servers with a new OpenSSH accept it — keep an Ed25519
-      key for the others.
+      key for the others. TuxShell turns post-quantum keys on for the hosts that use them; to use one outside TuxShell, add
+      <span class="font-mono">PubkeyAcceptedAlgorithms +ssh-mldsa44-ed25519</span> to ~/.ssh/config.
     </p>
   </div>
 
@@ -64,6 +67,11 @@
             </div>
             <button
               class="flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-muted hover:bg-raised hover:text-fg"
+              aria-label="Add {k.path} to a server"
+              onclick={() => (adding = k)}><Icon name="server" size={13} />Add to server…</button
+            >
+            <button
+              class="flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-muted hover:bg-raised hover:text-fg"
               aria-label="Copy the public key of {k.path}"
               onclick={() => copy(k)}><Icon name={copied === k.path ? 'check' : 'copy'} size={13} />{copied === k.path ? 'Copied' : 'Copy public key'}</button
             >
@@ -75,5 +83,8 @@
 </section>
 
 {#if generating}
-  <KeyGenerator onClose={() => (generating = false)} onCreated={() => void load()} />
+  <KeyGenerator onClose={() => (generating = false)} onCreated={() => void load()} onAddToServer={(k) => (adding = k)} />
+{/if}
+{#if adding}
+  <KeyToServer sshKey={adding} onClose={() => (adding = null)} />
 {/if}

@@ -42,3 +42,11 @@ export interface Request {
      */
     "pin": string;
 }
+
+/**
+ * ServerResult is the outcome of AddToServer or TestKey.
+ */
+export interface ServerResult {
+    "ok": boolean;
+    "message": string;
+}

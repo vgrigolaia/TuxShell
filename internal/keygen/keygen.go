@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+
+	"github.com/vgrigolaia/tuxshell/internal/files"
 )
 
 // KeyType is a kind of key the local ssh-keygen can make.
@@ -81,8 +83,25 @@ func postQuantum(alg string) bool {
 	return strings.Contains(alg, "mldsa") || strings.Contains(alg, "mlkem")
 }
 
+// Servers reaches servers for AddToServer and TestKey; main wires it to
+// files.Authorizer and sshcmd.Resolver.
+type Servers interface {
+	// Authorize appends a public key line to loc's authorized_keys over the
+	// shared connection; false means it was already there.
+	Authorize(ctx context.Context, loc files.Location, line string) (bool, error)
+	// KeyTest returns a runner that logs in to loc with its own connection,
+	// offering keyFile, with ssh -v output on stderr.
+	KeyTest(loc files.Location, keyFile string) (Runner, error)
+}
+
+// Runner starts a command on a server; satisfied by sshcmd.Remote.
+type Runner interface {
+	Command(ctx context.Context, script string) *exec.Cmd
+}
+
 // Service is bound to the frontend.
 type Service struct {
+	servers Servers
 	// dir is the folder keys are written to and listed from (~/.ssh).
 	dir func() (string, error)
 	// home is used to show paths as ~/…
@@ -93,8 +112,9 @@ type Service struct {
 }
 
 // NewService returns a Service for the user's ~/.ssh.
-func NewService() *Service {
+func NewService(servers Servers) *Service {
 	return &Service{
+		servers: servers,
 		dir: func() (string, error) {
 			h, err := os.UserHomeDir()
 			return filepath.Join(h, ".ssh"), err
@@ -343,4 +363,125 @@ func (s *Service) short(path string) string {
 		}
 	}
 	return path
+}
+
+// ServerResult is the outcome of AddToServer or TestKey.
+type ServerResult struct {
+	OK      bool   `json:"ok"`
+	Message string `json:"message"`
+}
+
+// find returns the listed key at path (as List shows it) and its file.
+func (s *Service) find(path string) (Key, string, error) {
+	keys, err := s.List()
+	if err != nil {
+		return Key{}, "", err
+	}
+	for _, k := range keys {
+		if k.Path == path {
+			file := path
+			if rest, ok := strings.CutPrefix(path, "~/"); ok {
+				h, err := s.home()
+				if err != nil {
+					return Key{}, "", err
+				}
+				file = filepath.Join(h, rest)
+			}
+			return k, file, nil
+		}
+	}
+	return Key{}, "", errors.New("that key isn't in ~/.ssh any more")
+}
+
+// AddToServer puts the public key of the key at path (one from List) into
+// loc's ~/.ssh/authorized_keys, over the connection the user has open there.
+// Only the user's click calls it.
+func (s *Service) AddToServer(loc files.Location, path string) (ServerResult, error) {
+	k, _, err := s.find(path)
+	if err != nil {
+		return ServerResult{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	added, err := s.servers.Authorize(ctx, loc, k.PublicKey)
+	if err != nil {
+		return ServerResult{}, err
+	}
+	if !added {
+		return ServerResult{OK: true, Message: "The key was already in the server's authorized_keys; nothing changed."}, nil
+	}
+	return ServerResult{OK: true, Message: "Added to ~/.ssh/authorized_keys on the server."}, nil
+}
+
+// TestKey logs in to loc with a separate connection, offering only this key
+// (and ~/.ssh/config's), and tells whether the server accepts it. A key with
+// a passphrase is still checked: the server says it accepts a key before
+// ssh needs the private part.
+func (s *Service) TestKey(loc files.Location, path string) (ServerResult, error) {
+	k, file, err := s.find(path)
+	if err != nil {
+		return ServerResult{}, err
+	}
+	if loc.Kind == "local" {
+		return ServerResult{}, errors.New("choose a server, not this computer")
+	}
+	r, err := s.servers.KeyTest(loc, file)
+	if err != nil {
+		return ServerResult{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := r.Command(ctx, "true")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	runErr := cmd.Run()
+	if ctx.Err() != nil {
+		return ServerResult{Message: "Timed out after 20 s"}, nil
+	}
+	return judge(stderr.String(), runErr, k), nil
+}
+
+// judge reads ssh -v output for what the server said about key k.
+func judge(log string, runErr error, k Key) ServerResult {
+	ours := func(l string) bool { return strings.Contains(l, k.Fingerprint) }
+	accepted, unsupported := false, false
+	var last string
+	for _, l := range strings.Split(strings.ReplaceAll(log, "\r", ""), "\n") {
+		switch {
+		case strings.Contains(l, "Server accepts key:") && ours(l):
+			accepted = true
+		case strings.Contains(l, "no mutual signature algorithm") && ours(l):
+			unsupported = true
+		}
+		if t := strings.TrimSpace(l); t != "" && !strings.HasPrefix(t, "debug") && !strings.HasPrefix(t, "OpenSSH_") {
+			last = t
+		}
+	}
+	pq := ""
+	if k.PostQuantum {
+		pq = " Post-quantum keys need a new OpenSSH on the server."
+	}
+	switch {
+	case accepted && runErr == nil:
+		return ServerResult{OK: true, Message: "The server accepts this key: logged in with it."}
+	case accepted:
+		return ServerResult{OK: true, Message: "The server accepts this key. You'll be asked for its passphrase when you connect (or your ssh agent gives it)."}
+	case unsupported:
+		return ServerResult{Message: "This computer and the server have no signature algorithm in common for this key." + pq}
+	case runErr == nil:
+		return ServerResult{Message: "Logged in, but with another key from your ~/.ssh/config, not this one."}
+	case strings.Contains(log, "Permission denied"):
+		return ServerResult{Message: "The server didn't accept this key. Add it to the server first." + pq}
+	case strings.Contains(log, "Host key verification failed"):
+		return ServerResult{Message: "Host key not trusted yet: connect once in a terminal to accept it."}
+	case strings.Contains(log, "Could not resolve hostname"):
+		return ServerResult{Message: "Could not resolve the host name."}
+	case strings.Contains(log, "Connection refused"):
+		return ServerResult{Message: "Connection refused."}
+	case strings.Contains(log, "timed out"):
+		return ServerResult{Message: "Connection timed out."}
+	case last != "":
+		return ServerResult{Message: last}
+	}
+	return ServerResult{Message: "The test login failed."}
 }

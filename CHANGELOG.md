@@ -19,6 +19,11 @@ All notable changes to TuxShell are listed here. Versions follow
   `~/.ssh`, never over an existing file; the passphrase is typed into ssh-keygen directly, never put on
   its command line or stored. The page lists your keys with fingerprints and copies a public key in one
   click, and explains that connections already use post-quantum key exchange.
+- *Add to server…* for a key: puts its public key into `~/.ssh/authorized_keys` on a server you have a
+  terminal open to (over that connection, so password logins work; never added twice), and *Test login*
+  checks with a separate connection whether the server accepts the key, even one with a passphrase.
+- Hosts whose key file is a post-quantum key get `PubkeyAcceptedAlgorithms +ssh-mldsa44-ed25519`, since
+  OpenSSH (and Fedora's crypto policy) leaves that type out of ssh's default list and would skip the key.
 
 ## [1.8.1] - 2026-12-02
 

@@ -12,7 +12,20 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as files$0 from "../files/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * AddToServer puts the public key of the key at path (one from List) into
+ * loc's ~/.ssh/authorized_keys, over the connection the user has open there.
+ * Only the user's click calls it.
+ */
+export function AddToServer(loc: files$0.Location, path: string): $CancellablePromise<$models.ServerResult> {
+    return $Call.ByID(420305441, loc, path);
+}
 
 /**
  * Generate makes a new key pair in ~/.ssh. It never overwrites a file.
@@ -27,6 +40,16 @@ export function Generate(r: $models.Request): $CancellablePromise<$models.Key> {
  */
 export function List(): $CancellablePromise<$models.Key[] | null> {
     return $Call.ByID(1275701056);
+}
+
+/**
+ * TestKey logs in to loc with a separate connection, offering only this key
+ * (and ~/.ssh/config's), and tells whether the server accepts it. A key with
+ * a passphrase is still checked: the server says it accepts a key before
+ * ssh needs the private part.
+ */
+export function TestKey(loc: files$0.Location, path: string): $CancellablePromise<$models.ServerResult> {
+    return $Call.ByID(616810315, loc, path);
 }
 
 /**

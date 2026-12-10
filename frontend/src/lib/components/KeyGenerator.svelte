@@ -11,8 +11,10 @@
     onCreated?: (key: Key) => void
     /** Label of the button that closes the dialog after a key was made. */
     doneLabel?: string
+    /** Offers "Add to server…" for the new key (closes this dialog first). */
+    onAddToServer?: (key: Key) => void
   }
-  let { onClose, onCreated, doneLabel = 'Done' }: Props = $props()
+  let { onClose, onCreated, doneLabel = 'Done', onAddToServer }: Props = $props()
 
   let dialog: HTMLDialogElement
   const id = $props.id()
@@ -93,12 +95,23 @@
     <label class="{label} mt-4" for="{id}-pub">Public key: put it in the server's ~/.ssh/authorized_keys</label>
     <textarea id="{id}-pub" readonly rows="4" class="{input} resize-none font-mono text-[11px] break-all">{made.publicKey}</textarea>
     <p class="mt-2 text-xs text-subtle">
-      The private key never leaves this computer. Give only the public key to servers{made.postQuantum ? '; this post-quantum key works only on servers with a new OpenSSH' : ''}.
+      The private key never leaves this computer. Give only the public key to servers{made.postQuantum ? '; this post-quantum key works only on servers with a new OpenSSH; TuxShell allows its type for the hosts that use it' : ''}.
     </p>
     <div class="mt-5 flex justify-end gap-2">
       <button type="button" class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] text-muted hover:bg-raised hover:text-fg" onclick={copy}>
         <Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy public key'}
       </button>
+      {#if onAddToServer}
+        <button
+          type="button"
+          class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] text-muted hover:bg-raised hover:text-fg"
+          onclick={() => {
+            const k = made!
+            dialog.close()
+            onAddToServer(k)
+          }}><Icon name="server" size={14} />Add to server…</button
+        >
+      {/if}
       <button type="button" class="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-on-accent hover:bg-accent/90" onclick={() => dialog.close()}>{doneLabel}</button>
     </div>
   {:else}

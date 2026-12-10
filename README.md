@@ -100,6 +100,8 @@ Website: [tuxshell.io](https://tuxshell.io)
   with your system `ssh-keygen`, in `~/.ssh`. Never overwrites a key; the passphrase is typed
   into ssh-keygen directly and never stored. Post-quantum keys need OpenSSH with ML-DSA support
   on both your computer and the server, so the option appears only when yours has it.
+  *Add to server…* puts a public key into a server's `authorized_keys` over the terminal you
+  have open there, and *Test login* checks that the server accepts it.
 - **Import and export**: import from `~/.ssh/config` (usernames optional), CSV/TSV, Excel
   (.xlsx), MobaXterm, Remmina, Remote Desktop (.rdp) files, PuTTY (Linux or a Windows .reg
   export) and Ansible INI
