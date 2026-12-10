@@ -40,11 +40,11 @@ func TestCopyFilesAndFolders(t *testing.T) {
 	})
 	names := append(append([]string{}, tricky...), "sub dir", "link to dir", "taken")
 	local := Location{Kind: "local"}
-	res, err := svc.Copy(context.Background(), "c1", local, from, names, local, to)
+	res, err := svc.Copy(context.Background(), "c1", local, from, names, local, to, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Copied) != len(names)-1 || len(res.Failed) != 1 || !strings.HasPrefix(res.Failed[0], "taken: ") {
+	if len(res.Copied) != len(names)-1 || len(res.Failed) != 0 || len(res.Existing) != 1 || res.Existing[0] != "taken" {
 		t.Fatalf("result = %+v", res)
 	}
 	for _, n := range tricky {
@@ -91,7 +91,7 @@ func TestCopyDropsSetID(t *testing.T) {
 	if info, _ := os.Stat(f); info.Mode()&os.ModeSetuid == 0 {
 		t.Skip("setuid bit not kept here")
 	}
-	if err := copyItem(context.Background(), remote{shell{}}, from, remote{shell{}}, to, "tool", func(int64, bool) {}); err != nil {
+	if err := copyItem(context.Background(), remote{shell{}}, from, remote{shell{}}, to, "tool", false, func(int64, bool) {}); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(filepath.Join(to, "tool"))
@@ -124,7 +124,7 @@ func TestCopyRefusesWhatWasntAsked(t *testing.T) {
 		"other name": "cd " + quote(evil) + " && exec tar -cf - .bashrc",
 	}
 	for name, script := range cases {
-		err := copyItem(context.Background(), remote{scriptRunner{script}}, "/", remote{shell{}}, to, "report.txt", func(int64, bool) {})
+		err := copyItem(context.Background(), remote{scriptRunner{script}}, "/", remote{shell{}}, to, "report.txt", false, func(int64, bool) {})
 		if err == nil || !strings.Contains(err.Error(), "didn't arrive as expected") {
 			t.Errorf("%s: err = %v", name, err)
 		}
@@ -142,7 +142,7 @@ func TestCopyBrokenStreamLeavesNothing(t *testing.T) {
 	os.WriteFile(filepath.Join(from, "big"), make([]byte, 1<<20), 0o644)
 	// The sender dies after part of the archive.
 	broken := "cd " + quote(from) + " && tar -cf - big | head -c 100000; exit 1"
-	err := copyItem(context.Background(), remote{scriptRunner{broken}}, "/", remote{shell{}}, to, "big", func(int64, bool) {})
+	err := copyItem(context.Background(), remote{scriptRunner{broken}}, "/", remote{shell{}}, to, "big", false, func(int64, bool) {})
 	if err == nil {
 		t.Fatal("a broken copy succeeded")
 	}
@@ -161,7 +161,7 @@ func TestCopyCancel(t *testing.T) {
 	svc, _ := NewService(fakeRemotes{}, nil)
 	done := make(chan error, 1)
 	go func() {
-		_, err := svc.copyWith(context.Background(), "c2", remote{scriptRunner{slow}}, "/", []string{"zero"}, remote{shell{}}, to)
+		_, err := svc.copyWith(context.Background(), "c2", remote{scriptRunner{slow}}, "/", []string{"zero"}, remote{shell{}}, to, false)
 		done <- err
 	}()
 	time.Sleep(300 * time.Millisecond)
@@ -192,8 +192,69 @@ func TestCopyChecks(t *testing.T) {
 		{"x", "/tmp", "/tmp", []string{"a/b"}},
 		{"x", "/tmp", "/t\x00", []string{"a"}},
 	} {
-		if _, err := svc.Copy(context.Background(), c.id, local, c.from, c.names, local, c.to); err == nil {
+		if _, err := svc.Copy(context.Background(), c.id, local, c.from, c.names, local, c.to, false); err == nil {
 			t.Errorf("Copy(%+v) was allowed", c)
 		}
+	}
+}
+
+func TestCopyReplace(t *testing.T) {
+	if !gnuHost() {
+		t.Skip("the copy scripts are tested with GNU tar")
+	}
+	from, to := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(from, ".bashrc"), []byte("new rc"), 0o644)
+	os.Mkdir(filepath.Join(from, "site"), 0o755)
+	os.WriteFile(filepath.Join(from, "site", "index.html"), []byte("new"), 0o644)
+	os.WriteFile(filepath.Join(to, ".bashrc"), []byte("old rc"), 0o600)
+	os.Mkdir(filepath.Join(to, "site"), 0o755)
+	os.WriteFile(filepath.Join(to, "site", "stale.html"), []byte("old"), 0o644)
+
+	svc, _ := NewService(fakeRemotes{}, nil)
+	local := Location{Kind: "local"}
+	names := []string{".bashrc", "site"}
+	// Without replace, both are reported as already there and left alone.
+	res, err := svc.Copy(context.Background(), "r1", local, from, names, local, to, false)
+	if err != nil || len(res.Existing) != 2 || len(res.Copied) != 0 {
+		t.Fatalf("no replace: %+v, %v", res, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(to, ".bashrc")); string(got) != "old rc" {
+		t.Fatalf("changed without replace: %q", got)
+	}
+	res, err = svc.Copy(context.Background(), "r2", local, from, names, local, to, true)
+	if err != nil || len(res.Copied) != 2 {
+		t.Fatalf("replace: %+v, %v", res, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(to, ".bashrc")); string(got) != "new rc" {
+		t.Errorf(".bashrc = %q", got)
+	}
+	// A folder is replaced as a whole, not merged.
+	if got, _ := os.ReadFile(filepath.Join(to, "site", "index.html")); string(got) != "new" {
+		t.Errorf("site/index.html = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(to, "site", "stale.html")); err == nil {
+		t.Error("the old folder's files are still there")
+	}
+	if l := leftovers(t, to); len(l) != 0 {
+		t.Errorf("left behind %q", l)
+	}
+}
+
+func TestCopyReplaceKeepsOldOnFailure(t *testing.T) {
+	if !gnuHost() {
+		t.Skip("the copy scripts are tested with GNU tar")
+	}
+	from, to := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(from, "big"), make([]byte, 1<<20), 0o644)
+	os.WriteFile(filepath.Join(to, "big"), []byte("keep me"), 0o644)
+	broken := "cd " + quote(from) + " && tar -cf - big | head -c 100000; exit 1"
+	if err := copyItem(context.Background(), remote{scriptRunner{broken}}, "/", remote{shell{}}, to, "big", true, func(int64, bool) {}); err == nil {
+		t.Fatal("a broken copy succeeded")
+	}
+	if got, _ := os.ReadFile(filepath.Join(to, "big")); string(got) != "keep me" {
+		t.Fatalf("old file = %q, want it kept", got)
+	}
+	if l := leftovers(t, to); len(l) != 0 {
+		t.Errorf("left behind %q", l)
 	}
 }

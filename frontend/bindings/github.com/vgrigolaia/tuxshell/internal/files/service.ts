@@ -39,11 +39,12 @@ export function CloseEdit(id: string): $CancellablePromise<void> {
 
 /**
  * Copy copies names from fromDir at from into toDir at to. Items that exist
- * there are skipped, never overwritten. id lets CancelCopy stop it and tags
- * its progress events.
+ * there are skipped, unless replace is set (the user confirmed replacing
+ * them): then the old item is deleted once the new one has fully arrived.
+ * id lets CancelCopy stop it and tags its progress events.
  */
-export function Copy(id: string, $from: $models.Location, fromDir: string, names: string[] | null, to: $models.Location, toDir: string): $CancellablePromise<$models.CopyResult> {
-    return $Call.ByID(1562612049, id, $from, fromDir, names, to, toDir);
+export function Copy(id: string, $from: $models.Location, fromDir: string, names: string[] | null, to: $models.Location, toDir: string, replace: boolean): $CancellablePromise<$models.CopyResult> {
+    return $Call.ByID(1562612049, id, $from, fromDir, names, to, toDir, replace);
 }
 
 /**

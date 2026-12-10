@@ -11,10 +11,13 @@ export interface CopyProgress {
 }
 
 /**
- * CopyResult reports what was copied and what was skipped, with the reason.
+ * CopyResult reports what was copied, what was skipped because that name is
+ * already there (the panel offers to replace those), and other failures with
+ * the reason.
  */
 export interface CopyResult {
     "copied": string[] | null;
+    "existing": string[] | null;
     "failed": string[] | null;
 }
 

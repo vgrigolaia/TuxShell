@@ -8,7 +8,7 @@
   import { errorMessage, hostStore } from '../hosts.svelte'
   import type { Pane } from '../workspace.svelte'
   import { edits } from '../edits.svelte'
-  import { fileCopy, sameLocation } from '../fileCopy.svelte'
+  import { fileCopy, sameLocation, type CopiedFiles } from '../fileCopy.svelte'
   import { keys } from '../platform'
   import Icon from './Icon.svelte'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
@@ -166,23 +166,33 @@
     }
   }
 
-  async function paste() {
+  function paste() {
     const c = pasteable
-    if (!c || !location || !listing || busy) return
-    const to = { ...location }
-    const toDir = listing.path
+    if (c && location && listing && !busy) void runCopy(c, c.names, { ...location }, listing.path, false)
+  }
+
+  // Items that were already there after a paste, offered for replacing.
+  let replaceable = $state<{ c: CopiedFiles; names: string[]; to: Location; toDir: string; into: string } | null>(null)
+  let confirmReplace = $state(false)
+
+  async function runCopy(c: CopiedFiles, names: string[], to: Location, toDir: string, replace: boolean) {
     const id = crypto.randomUUID()
-    copying = { id, name: c.names[0], bytes: 0, count: c.names.length }
-    busy = c.names.length === 1 ? `Copying ${c.names[0]}…` : `Copying ${c.names.length} items…`
+    copying = { id, name: names[0], bytes: 0, count: names.length }
+    busy = names.length === 1 ? `Copying ${names[0]}…` : `Copying ${names.length} items…`
     notice = null
+    replaceable = null
+    const into = `${where}:${shortPath(toDir)}`
     try {
-      const res = await Files.Copy(id, c.from, c.dir, c.names, to, toDir)
+      const res = await Files.Copy(id, c.from, c.dir, names, to, toDir, replace)
       const ok = res.copied ?? []
+      const existing = res.existing ?? []
       const failed = res.failed ?? []
-      const into = `${where}:${shortPath(toDir)}`
-      notice = failed.length
-        ? { text: `Copied ${ok.length} to ${into}. Skipped: ${failed.join('; ')}`, tone: 'warn' }
-        : { text: `Copied ${ok.length === 1 ? ok[0] : `${ok.length} items`} to ${into}`, tone: 'ok' }
+      const done = ok.length ? `Copied ${ok.length === 1 ? ok[0] : `${ok.length} items`} to ${into}.` : 'Nothing copied.'
+      const parts = [done]
+      if (existing.length) parts.push(`Already there: ${existing.join(', ')}.`)
+      if (failed.length) parts.push(`Skipped: ${failed.join('; ')}`)
+      notice = { text: parts.join(' '), tone: existing.length || failed.length ? 'warn' : 'ok' }
+      if (existing.length) replaceable = { c, names: existing, to, toDir, into }
     } catch (err) {
       const msg = errorMessage(err)
       notice = { text: msg === 'cancelled' ? 'Copy cancelled. What was already copied is kept; the unfinished item was removed.' : msg, tone: 'warn' }
@@ -192,6 +202,12 @@
       if (listing) await open(listing.path)
     }
   }
+
+  function replaceMessage(r: { names: string[]; into: string }) {
+    const what = r.names.length === 1 ? `“${r.names[0]}”` : `these ${r.names.length} items (${r.names.join(', ')})`
+    return `Replace ${what} in ${r.into} with the copy from ${replaceable?.c.fromLabel ?? 'the other server'}? The current ${r.names.length === 1 ? 'one is' : 'ones are'} deleted, and a folder is replaced as a whole, not merged. This can't be undone.`
+  }
+
 
   async function open(dir: string) {
     if (!location) return
@@ -699,6 +715,14 @@
       <p class="px-1 pb-2 text-muted">{busy}</p>
     {:else if notice}
       <p class="px-1 pb-2 break-all {notice.tone === 'ok' ? 'text-success' : 'text-warning'}">{notice.text}</p>
+      {#if replaceable && !busy}
+        <div class="flex gap-1.5 px-1 pb-2">
+          <button class="rounded-md bg-accent-chip px-2 py-1 font-semibold text-accent-ink hover:bg-accent/20" onclick={() => (confirmReplace = true)}>
+            Replace {replaceable.names.length === 1 ? 'it' : `all ${replaceable.names.length}`}…
+          </button>
+          <button class="rounded-md px-2 py-1 font-medium text-muted hover:bg-raised hover:text-fg" onclick={() => (replaceable = null)}>Keep</button>
+        </div>
+      {/if}
       {#if notice.saved}
         {@const saved = notice.saved}
         <div class="flex gap-1.5 px-1 pb-2">
@@ -720,6 +744,16 @@
 
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} label="File actions" items={menuItems(menu.entry)} onClose={() => (menu = null)} />
+{/if}
+{#if confirmReplace && replaceable}
+  {@const r = replaceable}
+  <ConfirmDialog
+    title={r.names.length === 1 ? 'Replace item' : 'Replace items'}
+    message={replaceMessage(r)}
+    confirmLabel="Replace"
+    onConfirm={() => void runCopy(r.c, r.names, r.to, r.toDir, true)}
+    onClose={() => (confirmReplace = false)}
+  />
 {/if}
 {#if confirmDelete}
   {@const list = confirmDelete}

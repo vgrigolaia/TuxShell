@@ -10,8 +10,9 @@ All notable changes to TuxShell are listed here. Versions follow
 - Copy files and folders between two servers from the Files panel: *Copy* (right-click or Ctrl+C) on one
   server, then *Paste here* in another server's Files panel, with progress and Cancel. The data streams
   through TuxShell's two open connections, so nothing is saved on your computer and the servers don't need
-  to reach each other. Existing names are skipped, never overwritten, and a cancelled or broken copy leaves
-  nothing half-written. Works between your computer and a server too.
+  to reach each other. An existing name is never overwritten unasked: the panel offers *Replace* (after a
+  confirmation; the old item is deleted only once the new one has fully arrived). A cancelled or broken
+  copy leaves nothing half-written. Works between your computer and a server too.
 
 ## [1.8.1] - 2026-12-02
 

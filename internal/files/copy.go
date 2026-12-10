@@ -22,10 +22,13 @@ import (
 // finished cleanly is the item moved into place, so a cancelled or broken
 // copy never leaves a partial file that looks complete.
 
-// CopyResult reports what was copied and what was skipped, with the reason.
+// CopyResult reports what was copied, what was skipped because that name is
+// already there (the panel offers to replace those), and other failures with
+// the reason.
 type CopyResult struct {
-	Copied []string `json:"copied"`
-	Failed []string `json:"failed"`
+	Copied   []string `json:"copied"`
+	Existing []string `json:"existing"`
+	Failed   []string `json:"failed"`
 }
 
 // CopyProgress is emitted while a copy runs: the item and the bytes sent so far.
@@ -68,10 +71,11 @@ func (s *Service) scripts(loc Location) (remote, error) {
 }
 
 // Copy copies names from fromDir at from into toDir at to. Items that exist
-// there are skipped, never overwritten. id lets CancelCopy stop it and tags
-// its progress events.
-func (s *Service) Copy(ctx context.Context, id string, from Location, fromDir string, names []string, to Location, toDir string) (CopyResult, error) {
-	res := CopyResult{Copied: []string{}, Failed: []string{}}
+// there are skipped, unless replace is set (the user confirmed replacing
+// them): then the old item is deleted once the new one has fully arrived.
+// id lets CancelCopy stop it and tags its progress events.
+func (s *Service) Copy(ctx context.Context, id string, from Location, fromDir string, names []string, to Location, toDir string, replace bool) (CopyResult, error) {
+	res := CopyResult{Copied: []string{}, Existing: []string{}, Failed: []string{}}
 	if id == "" || len(id) > 64 {
 		return res, errors.New("bad copy id")
 	}
@@ -93,12 +97,12 @@ func (s *Service) Copy(ctx context.Context, id string, from Location, fromDir st
 	if err != nil {
 		return res, err
 	}
-	return s.copyWith(ctx, id, src, fromDir, names, dst, toDir)
+	return s.copyWith(ctx, id, src, fromDir, names, dst, toDir, replace)
 }
 
 // copyWith runs a checked copy between two script runners.
-func (s *Service) copyWith(ctx context.Context, id string, src remote, fromDir string, names []string, dst remote, toDir string) (CopyResult, error) {
-	res := CopyResult{Copied: []string{}, Failed: []string{}}
+func (s *Service) copyWith(ctx context.Context, id string, src remote, fromDir string, names []string, dst remote, toDir string, replace bool) (CopyResult, error) {
+	res := CopyResult{Copied: []string{}, Existing: []string{}, Failed: []string{}}
 	ctx, cancel := context.WithTimeout(ctx, transferTimeout)
 	defer cancel()
 	s.mu.Lock()
@@ -116,7 +120,7 @@ func (s *Service) copyWith(ctx context.Context, id string, src remote, fromDir s
 
 	for _, name := range names {
 		progress := s.progress(id, name)
-		err := copyItem(ctx, src, fromDir, dst, toDir, name, progress)
+		err := copyItem(ctx, src, fromDir, dst, toDir, name, replace, progress)
 		switch {
 		case err == nil:
 			res.Copied = append(res.Copied, name)
@@ -127,6 +131,8 @@ func (s *Service) copyWith(ctx context.Context, id string, src remote, fromDir s
 			return res, ctx.Err()
 		case errors.Is(err, ErrNotConnected):
 			return res, err
+		case errors.Is(err, ErrExists):
+			res.Existing = append(res.Existing, name)
 		default:
 			res.Failed = append(res.Failed, fmt.Sprintf("%s: %v", name, err))
 		}
@@ -158,7 +164,7 @@ func (s *Service) progress(id, name string) func(n int64, done bool) {
 }
 
 // copyItem streams one file or folder from src to dst.
-func copyItem(ctx context.Context, src remote, fromDir string, dst remote, toDir, name string, progress func(int64, bool)) error {
+func copyItem(ctx context.Context, src remote, fromDir string, dst remote, toDir, name string, replace bool, progress func(int64, bool)) error {
 	tmp, err := copyTemp()
 	if err != nil {
 		return err
@@ -174,7 +180,7 @@ func copyItem(ctx context.Context, src remote, fromDir string, dst remote, toDir
 		sent <- err
 	}()
 	count := &countingReader{r: pr, progress: progress}
-	recvErr := mapExists(dst.run(ctx, receiveScript(toDir, name, tmp), count, nil))
+	recvErr := mapExists(dst.run(ctx, receiveScript(toDir, name, tmp, replace), count, nil))
 	if recvErr != nil {
 		cancel()
 		pr.CloseWithError(recvErr)
@@ -183,7 +189,7 @@ func copyItem(ctx context.Context, src remote, fromDir string, dst remote, toDir
 	progress(count.n.Load(), true)
 
 	if sendErr == nil && recvErr == nil {
-		if err := mapExists(dst.run(ctx, commitScript(toDir, name, tmp), nil, nil)); err != nil {
+		if err := mapExists(dst.run(ctx, commitScript(toDir, name, tmp, replace), nil, nil)); err != nil {
 			cleanup(dst, toDir, tmp)
 			return err
 		}
@@ -226,22 +232,44 @@ if ! [ -e ` + n + ` ] && ! [ -L ` + n + ` ]; then echo "not found" >&2; exit 3; 
 exec tar -cf - -- ` + n
 }
 
+// existsCheck refuses when dir/name exists (exit 17, "exists").
+func existsCheck(n string) string {
+	return `if [ -e ` + n + ` ] || [ -L ` + n + ` ]; then echo exists >&2; exit 17; fi
+`
+}
+
 // receiveScript unpacks the tar on stdin into dir/tmp, refusing when dir/name
-// already exists.
-func receiveScript(dir, name, tmp string) string {
+// already exists (unless it's to be replaced).
+func receiveScript(dir, name, tmp string, replace bool) string {
 	n := quote(name)
-	return "cd -- " + quote(dir) + ` || exit 2
-if [ -e ` + n + ` ] || [ -L ` + n + ` ]; then echo exists >&2; exit 17; fi
-mkdir -m 700 -- ` + quote(tmp) + ` || exit 1
+	check := existsCheck(n)
+	if replace {
+		check = ""
+	}
+	return "cd -- " + quote(dir) + " || exit 2\n" + check + `mkdir -m 700 -- ` + quote(tmp) + ` || exit 1
 exec tar -xf - --no-same-owner -C ` + quote(tmp)
 }
 
 // commitScript moves the unpacked item into place. The tar came from the
 // other server, so it must hold exactly that one item; anything else (other
 // names a hostile server slipped in) is refused. Set-user/group-ID bits are
-// dropped, as a copy shouldn't hand out privileges.
-func commitScript(dir, name, tmp string) string {
-	n, t := quote(name), quote(tmp)
+// dropped, as a copy shouldn't hand out privileges. With replace, an existing
+// item is first moved aside (tmp + "-old"), put back if the move fails, and
+// deleted only after the new one is in place.
+func commitScript(dir, name, tmp string, replace bool) string {
+	n, t, old := quote(name), quote(tmp), quote(tmp+"-old")
+	place := existsCheck(n) + `mv -- ` + t + `/` + n + ` ` + n + ` || exit 1
+`
+	if replace {
+		place = `had=
+if [ -e ` + n + ` ] || [ -L ` + n + ` ]; then mv -- ` + n + ` ` + old + ` || exit 1; had=1; fi
+if ! mv -- ` + t + `/` + n + ` ` + n + `; then
+  [ -z "$had" ] || mv -- ` + old + ` ` + n + `
+  exit 1
+fi
+[ -z "$had" ] || rm -rf -- ` + old + `
+`
+	}
 	return "cd -- " + quote(dir) + ` || exit 2
 c=0
 for f in ` + t + `/* ` + t + `/.[!.]* ` + t + `/..?*; do
@@ -250,10 +278,8 @@ done
 if [ "$c" != 1 ] || { ! [ -e ` + t + `/` + n + ` ] && ! [ -L ` + t + `/` + n + ` ]; }; then
   echo "the copy didn't arrive as expected" >&2; exit 4
 fi
-if [ -e ` + n + ` ] || [ -L ` + n + ` ]; then echo exists >&2; exit 17; fi
 [ -L ` + t + `/` + n + ` ] || chmod -R ug-s -- ` + t + `/` + n + ` 2>/dev/null
-mv -- ` + t + `/` + n + ` ` + n + ` || exit 1
-rmdir -- ` + t
+` + place + `rmdir -- ` + t
 }
 
 // countingReader counts the bytes read through it and reports them.
