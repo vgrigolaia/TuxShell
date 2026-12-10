@@ -219,7 +219,7 @@ func TestAddToServer(t *testing.T) {
 }
 
 func TestJudge(t *testing.T) {
-	k := Key{Fingerprint: "SHA256:abc", PostQuantum: true}
+	k := Key{Fingerprint: "SHA256:abc", Type: "ssh-mldsa44-ed25519", PostQuantum: true}
 	fail := errors.New("exit 255")
 	cases := []struct {
 		log  string
@@ -233,6 +233,8 @@ func TestJudge(t *testing.T) {
 		{"debug1: send_pubkey_test: no mutual signature algorithm SHA256:abc\nPermission denied (publickey).\n", fail, false, "in common"},
 		{"Permission denied (publickey).\n", fail, false, "new OpenSSH"},
 		{"ssh: Could not resolve hostname x: Name or service not known\n", fail, false, "resolve"},
+		{"debug1: Remote protocol version 2.0, remote software version OpenSSH_9.9\ndebug1: kex_ext_info_client_parse: server-sig-algs=<ssh-ed25519,rsa-sha2-256>\nPermission denied (publickey).\n", fail, false, "(OpenSSH_9.9) doesn't accept ssh-mldsa44-ed25519"},
+		{"debug1: kex_ext_info_client_parse: server-sig-algs=<ssh-ed25519,ssh-mldsa44-ed25519>\nPermission denied (publickey).\n", fail, false, "Add it to the server first"},
 	}
 	for _, c := range cases {
 		r := judge(c.log, c.err, k)

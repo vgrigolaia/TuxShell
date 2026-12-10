@@ -445,8 +445,15 @@ func (s *Service) TestKey(loc files.Location, path string) (ServerResult, error)
 func judge(log string, runErr error, k Key) ServerResult {
 	ours := func(l string) bool { return strings.Contains(l, k.Fingerprint) }
 	accepted, unsupported := false, false
-	var last string
+	var last, version string
+	var sigAlgs []string
 	for _, l := range strings.Split(strings.ReplaceAll(log, "\r", ""), "\n") {
+		if _, v, ok := strings.Cut(l, "remote software version "); ok {
+			version = strings.TrimSpace(v)
+		}
+		if _, v, ok := strings.Cut(l, "server-sig-algs=<"); ok {
+			sigAlgs = strings.Split(strings.TrimSuffix(strings.TrimSpace(v), ">"), ",")
+		}
 		switch {
 		case strings.Contains(l, "Server accepts key:") && ours(l):
 			accepted = true
@@ -461,6 +468,13 @@ func judge(log string, runErr error, k Key) ServerResult {
 	if k.PostQuantum {
 		pq = " Post-quantum keys need a new OpenSSH on the server."
 	}
+	server := "The server"
+	if version != "" {
+		server += " (" + version + ")"
+	}
+	// The server lists the key types it accepts (server-sig-algs). Only
+	// checked for post-quantum keys: RSA keys sign as rsa-sha2-*, not ssh-rsa.
+	knowsType := !k.PostQuantum || len(sigAlgs) == 0 || slices.Contains(sigAlgs, k.Type)
 	switch {
 	case accepted && runErr == nil:
 		return ServerResult{OK: true, Message: "The server accepts this key: logged in with it."}
@@ -468,10 +482,13 @@ func judge(log string, runErr error, k Key) ServerResult {
 		return ServerResult{OK: true, Message: "The server accepts this key. You'll be asked for its passphrase when you connect (or your ssh agent gives it)."}
 	case unsupported:
 		return ServerResult{Message: "This computer and the server have no signature algorithm in common for this key." + pq}
+	case !knowsType:
+		return ServerResult{Message: server + " doesn't accept " + k.Type + " keys, so it can't use this one even when it's in authorized_keys. " +
+			"Use an Ed25519 key for this server until its OpenSSH supports post-quantum keys."}
 	case runErr == nil:
 		return ServerResult{Message: "Logged in, but with another key from your ~/.ssh/config, not this one."}
 	case strings.Contains(log, "Permission denied"):
-		return ServerResult{Message: "The server didn't accept this key. Add it to the server first." + pq}
+		return ServerResult{Message: server + " didn't accept this key. Add it to the server first." + pq}
 	case strings.Contains(log, "Host key verification failed"):
 		return ServerResult{Message: "Host key not trusted yet: connect once in a terminal to accept it."}
 	case strings.Contains(log, "Could not resolve hostname"):
