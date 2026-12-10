@@ -16,6 +16,9 @@
   import Icon from './Icon.svelte'
   import { notices } from '../notices.svelte'
   import PromptDialog from './PromptDialog.svelte'
+  import KeyGenerator from './KeyGenerator.svelte'
+  import KeyToServer from './KeyToServer.svelte'
+  import type { Key } from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/keygen/models'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import SnippetsPage from './SnippetsPage.svelte'
   import TunnelsPage from './TunnelsPage.svelte'
@@ -102,6 +105,8 @@
   // Right-click on a group chip: add a host to it, or a new group.
   let chipMenu = $state<{ x: number; y: number; name: string } | null>(null)
   let newGroup = $state(false)
+  let newKey = $state(false)
+  let keyForServer = $state<Key | null>(null)
   let renaming = $state<string | null>(null)
   function openChipMenu(e: MouseEvent, name: string) {
     e.preventDefault()
@@ -273,6 +278,11 @@
     <header class="flex flex-wrap items-center gap-3.5">
       <h1 class="font-display text-3xl font-bold tracking-[-0.03em]">{greeting}</h1>
       <div class="ml-auto flex gap-2.5">
+        <button
+          class="flex h-[42px] items-center gap-2 rounded-[13px] border border-strong bg-panel px-4 text-sm font-semibold hover:bg-raised"
+          title="Make a key pair to log in to servers without a password"
+          onclick={() => (newKey = true)}><Icon name="lock" size={15} />New SSH key</button
+        >
         <button class="h-[42px] rounded-[13px] border border-strong bg-panel px-4 text-sm font-semibold hover:bg-raised" onclick={() => onImport()}>Import</button>
         <button class="h-[42px] rounded-[13px] border border-strong bg-panel px-4 text-sm font-semibold hover:bg-raised" onclick={() => (newGroup = true)}>New group</button>
         <button class="new-host h-[42px] rounded-[13px] bg-accent px-[18px] text-sm font-bold text-on-accent hover:bg-accent/90" onclick={() => onNew(group && group !== NO_GROUP && group !== JUMP_GROUP && group !== FAVORITES ? group : undefined)}>+ New host</button>
@@ -442,6 +452,13 @@
     }}
     onClose={() => (newGroup = false)}
   />
+{/if}
+
+{#if newKey}
+  <KeyGenerator onClose={() => (newKey = false)} onAddToServer={(k) => (keyForServer = k)} />
+{/if}
+{#if keyForServer}
+  <KeyToServer sshKey={keyForServer} onClose={() => (keyForServer = null)} />
 {/if}
 
 <style>

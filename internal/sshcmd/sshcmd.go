@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,7 +28,14 @@ func Args(h hosts.Host) []string {
 		args = append(args, "-J", h.ProxyJump)
 	}
 	if h.IdentityFile != "" {
-		args = append(args, "-i", expandHome(h.IdentityFile))
+		file := expandHome(h.IdentityFile)
+		args = append(args, "-i", file)
+		if alg := postQuantumKey(file); alg != "" {
+			// OpenSSH (and Fedora's crypto policy) can make ML-DSA keys but
+			// leave them out of the client's default list, so ssh would skip
+			// this key. Allow its type for this host only.
+			args = append(args, "-o", "PubkeyAcceptedAlgorithms=+"+alg)
+		}
 	}
 
 	dest := h.Hostname
@@ -226,6 +235,88 @@ func (r Resolver) DraftRemote(h hosts.Host) (Remote, error) {
 	}
 	h.ProxyJump = r.resolveJump(h)
 	return r.remote(h)
+}
+
+// KeyTestRemote returns a batch runner that logs in to a saved host (id > 0,
+// as user when it's set) or an ad-hoc target with its own connection (never
+// a shared one, which would succeed whatever key is used), offering keyFile
+// first and with -v, so the caller can see whether the server accepts it.
+func (r Resolver) KeyTestRemote(id int64, user, target, keyFile string) (Remote, error) {
+	if keyFile == "" || strings.HasPrefix(keyFile, "-") || strings.ContainsAny(keyFile, "\r\n\x00") {
+		return Remote{}, errors.New("not a valid key file")
+	}
+	var h hosts.Host
+	var err error
+	if id > 0 {
+		var override *string
+		if user != "" {
+			override = &user
+		}
+		h, err = r.host(id, override)
+	} else {
+		h, err = ParseTarget(target)
+	}
+	if err != nil {
+		return Remote{}, err
+	}
+	ssh, err := sshPath()
+	if err != nil {
+		return Remote{}, err
+	}
+	var proxy []string
+	env := r.env(ssh, Args(h))
+	if h.ProxyJump != "" {
+		// A new login to the jump host may need a passphrase nobody can type
+		// here. Reach the server through the connection its terminal has
+		// open instead: the server connects to its own address.
+		p, err := r.throughMaster(ssh, h)
+		if err != nil {
+			return Remote{}, err
+		}
+		proxy = []string{"-o", "ProxyCommand=" + p}
+		h.ProxyJump = ""
+		if env == nil {
+			env = os.Environ()
+		}
+		env = append(env, "SHELL=/bin/sh") // ssh runs the ProxyCommand with $SHELL
+	}
+	h.IdentityFile = keyFile
+	args := append(append([]string{"-v", "-T",
+		"-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=10",
+		"-o", "ControlMaster=no",
+		"-o", "ControlPath=none",
+		"-o", "IdentitiesOnly=yes",
+		"-o", "PreferredAuthentications=publickey",
+	}, proxy...), Args(h)...)
+	return Remote{ssh: ssh, args: args, env: env}, nil
+}
+
+// throughMaster returns a ProxyCommand that opens a stream to h's own address
+// (%h:%p) through the shared connection a terminal has open to h. Without
+// that connection it fails rather than logging in again.
+func (r Resolver) throughMaster(ssh string, h hosts.Host) (string, error) {
+	if r.ControlDir == "" {
+		return "", errors.New("connection sharing is off")
+	}
+	cp := controlPath(ssh, append(sessionOptions(r.ControlDir), Args(h)...))
+	if cp == "" || !safePath.MatchString(ssh) || !safePath.MatchString(strings.ReplaceAll(cp, "%%", "")) || !hopHostRe.MatchString(dest(h)) {
+		return "", errors.New("couldn't find this host's open connection")
+	}
+	if _, err := os.Stat(strings.ReplaceAll(cp, "%%", "%")); err != nil {
+		return "", errors.New("not connected: open a terminal to this host first")
+	}
+	// The socket path is already %-escaped; ssh fills in %h and %p.
+	return strings.Join([]string{quote(ssh), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+		"-o", "ControlMaster=no", "-o", quote("ControlPath=" + cp), "-W", quote("[%h]:%p"), "--", quote(strings.ReplaceAll(dest(h), "%", "%%"))}, " "), nil
+}
+
+// dest is the name Args connects to.
+func dest(h hosts.Host) string {
+	if h.Alias != "" {
+		return h.Alias
+	}
+	return h.Hostname
 }
 
 // Forward is a -L or -D argument pair, e.g. {"-L", "127.0.0.1:5432:db:5432"}.
@@ -475,4 +566,24 @@ func expandHome(path string) string {
 		}
 	}
 	return path
+}
+
+// pqKeyType matches the post-quantum key types ssh may leave out by default.
+var pqKeyType = regexp.MustCompile(`^ssh-mldsa[0-9]+-[a-z0-9]+$`)
+
+// postQuantumKey returns the key type of file's public key when it is a
+// post-quantum one, else "".
+func postQuantumKey(file string) string {
+	f, err := os.Open(file + ".pub")
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	buf := make([]byte, 64)
+	n, _ := io.ReadFull(f, buf)
+	alg, _, _ := strings.Cut(string(buf[:n]), " ")
+	if pqKeyType.MatchString(alg) {
+		return alg
+	}
+	return ""
 }
