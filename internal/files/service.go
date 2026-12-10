@@ -60,13 +60,16 @@ type Service struct {
 
 	// Files Download saved in this run; only these can be opened or shown.
 	downloads map[string]bool
+
+	// Running copies by id, to cancel them.
+	copies map[string]context.CancelFunc
 }
 
 // NewService browses through remotes; pick opens the upload file picker.
 // It also returns the function the window's drop handler calls. That stays
 // in Go: it isn't a bound method, so the page can never register paths.
 func NewService(remotes Remotes, pick func() ([]string, error)) (*Service, func(paths []string) DropEvent) {
-	s := &Service{remotes: remotes, pick: pick, drops: map[string][]string{}, edit: newEditor(), downloads: map[string]bool{}}
+	s := &Service{remotes: remotes, pick: pick, drops: map[string][]string{}, edit: newEditor(), downloads: map[string]bool{}, copies: map[string]context.CancelFunc{}}
 	return s, s.dropped
 }
 

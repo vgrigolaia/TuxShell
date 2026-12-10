@@ -28,6 +28,7 @@ declare module "@wailsio/runtime" {
             "clipboard:changed": void;
             "files:dropped": files$0.DropEvent;
             "files:edited": files$0.EditEvent;
+            "files:progress": files$0.CopyProgress;
             "history:changed": void;
             "hosts:status": status$0.Result[] | null;
             "login:done": string;

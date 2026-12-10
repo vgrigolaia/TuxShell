@@ -1,0 +1,270 @@
+package files
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+// Copy between two locations (two servers, or a server and this computer):
+// TuxShell streams a tar of each item from the source's connection straight
+// into the destination's, so nothing is saved on this computer and the two
+// servers never need to reach or log in to each other.
+//
+// The destination unpacks into a hidden folder first. Only when both sides
+// finished cleanly is the item moved into place, so a cancelled or broken
+// copy never leaves a partial file that looks complete.
+
+// CopyResult reports what was copied and what was skipped, with the reason.
+type CopyResult struct {
+	Copied []string `json:"copied"`
+	Failed []string `json:"failed"`
+}
+
+// CopyProgress is emitted while a copy runs: the item and the bytes sent so far.
+type CopyProgress struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Bytes int64  `json:"bytes"`
+}
+
+// EventCopyProgress reports a running copy (a CopyProgress).
+const EventCopyProgress = "files:progress"
+
+// errCancelled is returned when the user stops a copy.
+var errCancelled = errors.New("cancelled")
+
+// progressEvery throttles progress events.
+const progressEvery = 250 * time.Millisecond
+
+// shell runs scripts on this computer, for copies to or from it.
+type shell struct{}
+
+func (shell) Command(ctx context.Context, script string) *exec.Cmd {
+	return exec.CommandContext(ctx, "sh", "-c", script)
+}
+
+// scripts returns something that runs the copy scripts at loc.
+func (s *Service) scripts(loc Location) (remote, error) {
+	if loc.Kind == "local" {
+		return remote{shell{}}, nil
+	}
+	b, err := s.backend(loc)
+	if err != nil {
+		return remote{}, err
+	}
+	r, ok := b.(remote)
+	if !ok {
+		return remote{}, fmt.Errorf("can't copy with location %q", loc.Kind)
+	}
+	return r, nil
+}
+
+// Copy copies names from fromDir at from into toDir at to. Items that exist
+// there are skipped, never overwritten. id lets CancelCopy stop it and tags
+// its progress events.
+func (s *Service) Copy(ctx context.Context, id string, from Location, fromDir string, names []string, to Location, toDir string) (CopyResult, error) {
+	res := CopyResult{Copied: []string{}, Failed: []string{}}
+	if id == "" || len(id) > 64 {
+		return res, errors.New("bad copy id")
+	}
+	for _, d := range []string{fromDir, toDir} {
+		if !strings.HasPrefix(d, "/") || strings.ContainsRune(d, 0) {
+			return res, errors.New("not a folder path")
+		}
+	}
+	for _, n := range names {
+		if err := checkName(n); err != nil {
+			return res, fmt.Errorf("%s: %w", n, err)
+		}
+	}
+	src, err := s.scripts(from)
+	if err != nil {
+		return res, err
+	}
+	dst, err := s.scripts(to)
+	if err != nil {
+		return res, err
+	}
+	return s.copyWith(ctx, id, src, fromDir, names, dst, toDir)
+}
+
+// copyWith runs a checked copy between two script runners.
+func (s *Service) copyWith(ctx context.Context, id string, src remote, fromDir string, names []string, dst remote, toDir string) (CopyResult, error) {
+	res := CopyResult{Copied: []string{}, Failed: []string{}}
+	ctx, cancel := context.WithTimeout(ctx, transferTimeout)
+	defer cancel()
+	s.mu.Lock()
+	if _, busy := s.copies[id]; busy {
+		s.mu.Unlock()
+		return res, errors.New("that copy is already running")
+	}
+	s.copies[id] = cancel
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.copies, id)
+		s.mu.Unlock()
+	}()
+
+	for _, name := range names {
+		progress := s.progress(id, name)
+		err := copyItem(ctx, src, fromDir, dst, toDir, name, progress)
+		switch {
+		case err == nil:
+			res.Copied = append(res.Copied, name)
+		case ctx.Err() != nil:
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return res, errCancelled
+			}
+			return res, ctx.Err()
+		case errors.Is(err, ErrNotConnected):
+			return res, err
+		default:
+			res.Failed = append(res.Failed, fmt.Sprintf("%s: %v", name, err))
+		}
+	}
+	return res, nil
+}
+
+// CancelCopy stops a running copy; what it had already copied stays.
+func (s *Service) CancelCopy(id string) {
+	s.mu.Lock()
+	cancel := s.copies[id]
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// progress returns a counter that reports bytes for one item, throttled.
+func (s *Service) progress(id, name string) func(n int64, done bool) {
+	emit := s.edit.emit
+	var last time.Time
+	return func(n int64, done bool) {
+		if emit == nil || (!done && time.Since(last) < progressEvery) {
+			return
+		}
+		last = time.Now()
+		emit(EventCopyProgress, CopyProgress{ID: id, Name: name, Bytes: n})
+	}
+}
+
+// copyItem streams one file or folder from src to dst.
+func copyItem(ctx context.Context, src remote, fromDir string, dst remote, toDir, name string, progress func(int64, bool)) error {
+	tmp, err := copyTemp()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	pr, pw := io.Pipe()
+	sent := make(chan error, 1)
+	go func() {
+		err := src.run(ctx, sendScript(fromDir, name), nil, pw)
+		pw.CloseWithError(err) // nil: the reader sees the end of the stream
+		sent <- err
+	}()
+	count := &countingReader{r: pr, progress: progress}
+	recvErr := mapExists(dst.run(ctx, receiveScript(toDir, name, tmp), count, nil))
+	if recvErr != nil {
+		cancel()
+		pr.CloseWithError(recvErr)
+	}
+	sendErr := <-sent
+	progress(count.n.Load(), true)
+
+	if sendErr == nil && recvErr == nil {
+		if err := mapExists(dst.run(ctx, commitScript(toDir, name, tmp), nil, nil)); err != nil {
+			cleanup(dst, toDir, tmp)
+			return err
+		}
+		return nil
+	}
+	if !errors.Is(recvErr, ErrExists) {
+		cleanup(dst, toDir, tmp)
+	}
+	switch {
+	case errors.Is(recvErr, ErrExists), errors.Is(recvErr, ErrNotConnected):
+		return recvErr
+	case sendErr != nil:
+		return sendErr
+	}
+	return recvErr
+}
+
+// cleanup removes the hidden folder of a copy that didn't finish. It runs
+// even after a cancel, with a short time limit of its own.
+func cleanup(dst remote, toDir, tmp string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_ = dst.run(ctx, "cd -- "+quote(toDir)+" || exit 2\nexec rm -rf -- "+quote(tmp), nil, nil)
+}
+
+// copyTemp names the hidden folder a copy unpacks into.
+func copyTemp() (string, error) {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return ".tuxshell-copy-" + hex.EncodeToString(b), nil
+}
+
+// sendScript writes a tar of dir/name to stdout.
+func sendScript(dir, name string) string {
+	n := quote(name)
+	return "cd -- " + quote(dir) + ` || exit 2
+if ! [ -e ` + n + ` ] && ! [ -L ` + n + ` ]; then echo "not found" >&2; exit 3; fi
+exec tar -cf - -- ` + n
+}
+
+// receiveScript unpacks the tar on stdin into dir/tmp, refusing when dir/name
+// already exists.
+func receiveScript(dir, name, tmp string) string {
+	n := quote(name)
+	return "cd -- " + quote(dir) + ` || exit 2
+if [ -e ` + n + ` ] || [ -L ` + n + ` ]; then echo exists >&2; exit 17; fi
+mkdir -m 700 -- ` + quote(tmp) + ` || exit 1
+exec tar -xf - --no-same-owner -C ` + quote(tmp)
+}
+
+// commitScript moves the unpacked item into place. The tar came from the
+// other server, so it must hold exactly that one item; anything else (other
+// names a hostile server slipped in) is refused. Set-user/group-ID bits are
+// dropped, as a copy shouldn't hand out privileges.
+func commitScript(dir, name, tmp string) string {
+	n, t := quote(name), quote(tmp)
+	return "cd -- " + quote(dir) + ` || exit 2
+c=0
+for f in ` + t + `/* ` + t + `/.[!.]* ` + t + `/..?*; do
+  if [ -e "$f" ] || [ -L "$f" ]; then c=$((c+1)); fi
+done
+if [ "$c" != 1 ] || { ! [ -e ` + t + `/` + n + ` ] && ! [ -L ` + t + `/` + n + ` ]; }; then
+  echo "the copy didn't arrive as expected" >&2; exit 4
+fi
+if [ -e ` + n + ` ] || [ -L ` + n + ` ]; then echo exists >&2; exit 17; fi
+[ -L ` + t + `/` + n + ` ] || chmod -R ug-s -- ` + t + `/` + n + ` 2>/dev/null
+mv -- ` + t + `/` + n + ` ` + n + ` || exit 1
+rmdir -- ` + t
+}
+
+// countingReader counts the bytes read through it and reports them.
+type countingReader struct {
+	r        io.Reader
+	n        atomic.Int64
+	progress func(int64, bool)
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	k, err := c.r.Read(p)
+	c.progress(c.n.Add(int64(k)), false)
+	return k, err
+}

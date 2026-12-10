@@ -15,6 +15,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * CancelCopy stops a running copy; what it had already copied stays.
+ */
+export function CancelCopy(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2758100803, id);
+}
+
+/**
  * Chmod sets dir/name's permissions (octal, e.g. "755"), and with recursive
  * everything inside a folder too.
  */
@@ -28,6 +35,15 @@ export function Chmod(loc: $models.Location, dir: string, name: string, mode: st
  */
 export function CloseEdit(id: string): $CancellablePromise<void> {
     return $Call.ByID(100821332, id);
+}
+
+/**
+ * Copy copies names from fromDir at from into toDir at to. Items that exist
+ * there are skipped, never overwritten. id lets CancelCopy stop it and tags
+ * its progress events.
+ */
+export function Copy(id: string, $from: $models.Location, fromDir: string, names: string[] | null, to: $models.Location, toDir: string): $CancellablePromise<$models.CopyResult> {
+    return $Call.ByID(1562612049, id, $from, fromDir, names, to, toDir);
 }
 
 /**
