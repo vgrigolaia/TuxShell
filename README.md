@@ -309,7 +309,9 @@ No key yet? Click **New SSH key** on the Home page (also in Preferences → Secu
    the jump host isn't asked again.
 5. Put the key in the host's **Key file** (the form's *Generate…* fills it in for you).
 
-Your connections already use OpenSSH's post-quantum key exchange (ML-KEM), whatever key you use. A
+When both your computer and the server run OpenSSH 9.0 or newer, the connection already uses a post-quantum
+key exchange by default, whatever key you use (ML-KEM since OpenSSH 10, sntrup761 before); older servers, such
+as the OpenSSH 8 in RHEL 8, don't offer one. This comes from OpenSSH, not from TuxShell. A
 post-quantum key also protects the login itself, but only servers with a recent OpenSSH accept it: *Test
 login* tells you when a server doesn't (for example "OpenSSH_9.9 doesn't accept ssh-mldsa44-ed25519
 keys"), so keep an Ed25519 key too. TuxShell enables the post-quantum key type for the hosts that use one;
