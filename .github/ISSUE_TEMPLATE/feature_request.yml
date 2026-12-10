@@ -1,0 +1,16 @@
+name: Feature request
+description: An idea to make TuxShell better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: The task you're trying to get done, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could TuxShell help?
+      description: Your idea for how it could work. Rough is fine.
