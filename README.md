@@ -383,9 +383,9 @@ Then:
 task dev       # run with live reload
 task build     # build bin/tuxshell
 task package   # build .rpm, .deb and AppImage into bin/
-task tools     # once: golangci-lint and gitleaks for task lint
-task lint      # golangci-lint, gitleaks secret scan, svelte-check
-task test      # Go tests
+task tools     # once: golangci-lint, gitleaks and govulncheck for task lint
+task lint      # golangci-lint, gitleaks secret scan, govulncheck, svelte-check
+task test      # Go and frontend (Vitest) tests
 ```
 
 If the window stays blank on Wayland, try `WEBKIT_DISABLE_DMABUF_RENDERER=1 task dev`.

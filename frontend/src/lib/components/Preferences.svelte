@@ -10,6 +10,8 @@
   import { updates, VERSION } from '../updates.svelte'
   import { Browser, Clipboard, Window } from '@wailsio/runtime'
   import * as Terminals from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/terminal/service'
+  import * as UpdateService from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/updates/service'
+  import type { System } from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/updates/models'
   import Logo from './Logo.svelte'
   import ExportHosts from './ExportHosts.svelte'
   import ShortcutsSettings from './ShortcutsSettings.svelte'
@@ -177,6 +179,7 @@
   onMount(() => {
     dialog.showModal()
     void Terminals.DisplayServer().then((d) => (displayServer = d), () => {})
+    void UpdateService.System().then((s) => (system = s), () => {})
     void systemFonts().then((l) => (fonts = l))
     void loginShells().then((l) => (shells = l))
     void Promise.all([SettingsService.File(), Recordings.Folder()]).then(
@@ -200,11 +203,18 @@
   const gpuCount = $derived(rendererKinds.filter((k) => k === 'gpu').length)
 
   // Plain text for a bug report: no host names, paths or anything typed.
+  let system = $state<System | null>(null)
+  const systemLine = $derived(
+    [system ? `${system.os} (${system.arch})` : navigator.platform || 'unknown', displayServer, system && `installed as ${system.install}`]
+      .filter(Boolean)
+      .join(' · '),
+  )
   let diagCopied = $state(false)
   async function copyDiagnostics() {
     const lines = [
       `TuxShell ${VERSION}`,
-      `Platform: ${navigator.platform || 'unknown'}${displayServer ? ` · ${displayServer}` : ''}`,
+      `System: ${systemLine}`,
+      `SSH: ${system?.ssh || 'unknown'}`,
       `Web view: ${navigator.userAgent}`,
       `Typing: ${perf.echo ? `${Math.round(perf.echo.avgMs)} ms echo (last ${Math.round(perf.echo.lastMs)} ms)` : 'not measured'}`,
       `Tab switch: ${perf.tabSwitch ? `${Math.round(perf.tabSwitch.avg)} ms average, last ${Math.round(perf.tabSwitch.last)} ms` : 'not measured'}`,
@@ -215,6 +225,12 @@
     await Clipboard.SetText(lines.join('\n'))
     diagCopied = true
     setTimeout(() => (diagCopied = false), 1500)
+  }
+
+  // Opens GitHub's bug form with the version and system already filled in.
+  function reportProblem() {
+    const q = new URLSearchParams({ template: 'bug_report.yml', version: VERSION, system: `${systemLine}${system?.ssh ? ` · ${system.ssh}` : ''}` })
+    void Browser.OpenURL(`${REPO}/issues/new?${q}`)
   }
 </script>
 
@@ -956,9 +972,14 @@
         <p class="mt-1 text-xs text-subtle">© vgrigolaia · GPL-3.0-or-later</p>
 
         <div class="mt-5 flex flex-wrap gap-2">
-          {#each [['Website', 'https://tuxshell.io'], ['Source code', REPO], ['Releases', `${REPO}/releases`], ['Report a problem', `${REPO}/issues`]] as [name, url] (url)}
+          {#each [['Website', 'https://tuxshell.io'], ['Source code', REPO], ['Releases', `${REPO}/releases`]] as [name, url] (url)}
             <button class="rounded-lg border border-line px-2.5 py-1.5 text-xs text-muted hover:bg-raised hover:text-fg" onclick={() => void Browser.OpenURL(url)}>{name}</button>
           {/each}
+          <button
+            class="rounded-lg border border-line px-2.5 py-1.5 text-xs text-muted hover:bg-raised hover:text-fg"
+            title="Opens a bug report on GitHub with your TuxShell version and system filled in"
+            onclick={reportProblem}>Report a problem</button
+          >
         </div>
 
         <section class="mt-6 border-t border-line pt-5" aria-labelledby="{id}-updates">
@@ -1001,6 +1022,10 @@
           <summary class="{label} cursor-pointer select-none">Diagnostics</summary>
           <p class="mt-1 text-xs text-subtle">Use this when reporting a slow or frozen window: copy it into the report.</p>
           <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
+            <dt class="text-muted">System</dt>
+            <dd>{systemLine}</dd>
+            <dt class="text-muted">SSH</dt>
+            <dd class="font-mono text-xs">{system?.ssh || '…'}</dd>
             <dt class="text-muted">Typing</dt>
             <dd>
               {#if perf.echo}

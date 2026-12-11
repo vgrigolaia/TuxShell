@@ -1,0 +1,61 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please don't paste passwords, keys, tokens or server names you want to keep private.
+        Security problems: please use **Security → Report a vulnerability** instead (see SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: TuxShell version
+      description: Preferences → About
+      placeholder: "1.8.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - .deb (GitHub release)
+        - .rpm (GitHub release)
+        - apt / dnf repository (pkg.tuxshell.io)
+        - AppImage
+        - Flatpak
+        - macOS .dmg
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Distribution and version, desktop, Wayland or X11. On macOS, the macOS version and Apple silicon or Intel.
+      placeholder: "Fedora 43, GNOME, Wayland"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you expected, and what happened instead. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Click …
+        3. …
+  - type: textarea
+    id: logs
+    attributes:
+      label: Messages or logs
+      description: |
+        Error text from the window, or the output when you start `tuxshell` from a terminal. Remove anything private first.
+      render: text

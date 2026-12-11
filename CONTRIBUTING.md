@@ -34,10 +34,10 @@ your contribution and can use it however you like.
 See [Build from source](README.md#build-from-source) for the requirements, then:
 
 ```sh
-task tools   # once: installs the pinned golangci-lint and gitleaks
+task tools   # once: installs the pinned golangci-lint, gitleaks and govulncheck
 task dev     # run the app
-task lint    # golangci-lint, secret scan, svelte-check and a frontend build
-task test    # Go tests
+task lint    # golangci-lint, secret scan, govulncheck, svelte-check and a frontend build
+task test    # Go and frontend (Vitest) tests
 ```
 
 Both `task lint` and `task test` must pass. If gitleaks flags a fake secret in a test, end

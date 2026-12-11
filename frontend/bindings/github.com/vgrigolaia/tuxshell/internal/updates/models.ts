@@ -20,3 +20,29 @@ export interface Result {
      */
     "newer": boolean;
 }
+
+/**
+ * System describes this computer for a bug report. It holds no host names,
+ * user names, paths or settings.
+ */
+export interface System {
+    /**
+     * OS is the distribution ("Fedora Linux 43 (Workstation Edition)") or "macOS".
+     */
+    "os": string;
+
+    /**
+     * Arch is the CPU architecture (amd64, arm64).
+     */
+    "arch": string;
+
+    /**
+     * Install says how TuxShell was installed (Flatpak, AppImage, apt repository…).
+     */
+    "install": string;
+
+    /**
+     * SSH is the first line of `ssh -V`, e.g. "OpenSSH_10.0p2, OpenSSL 3.5.1".
+     */
+    "ssh": string;
+}

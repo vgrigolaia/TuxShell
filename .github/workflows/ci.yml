@@ -1,0 +1,116 @@
+# Lint and tests on Linux for every push and pull request to develop and main,
+# plus feature/hotfix/release branches. Same checks as `task lint` and `task test`
+# locally, with the same pinned tool versions (Taskfile.yml). Tests run on Ubuntu
+# 24.04 and on Fedora (its OpenSSH and crypto policy differ), and once with -race.
+name: CI
+
+on:
+  push:
+    branches: [develop, main, "feature/**", "fix/**", "hotfix/**", "release/**"]
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # gitleaks scans the whole history.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Install GTK 4 and WebKitGTK 6.0
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
+
+      - name: Install Task, the Wails CLI, golangci-lint, gitleaks and govulncheck
+        run: |
+          # The Wails CLI generates the frontend bindings the build needs.
+          go install github.com/go-task/task/v3/cmd/task@v3.54.0
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.28
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          "$(go env GOPATH)/bin/task" tools
+
+      - run: npm ci --prefix frontend
+
+      - run: task lint
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ubuntu-24.04
+            container: ""
+          - name: fedora
+            container: "fedora:latest"
+    name: test (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.container }}
+    timeout-minutes: 30
+    steps:
+      - name: Install system packages (Fedora)
+        if: matrix.container != ''
+        run: dnf install -y -q git gcc pkgconf-pkg-config gtk4-devel webkitgtk6.0-devel openssh-clients tar xz
+
+      - name: Install system packages (Ubuntu)
+        if: matrix.container == ''
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgtk-4-dev libwebkitgtk-6.0-dev pkg-config openssh-client
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Install Task and the Wails CLI
+        run: |
+          go install github.com/go-task/task/v3/cmd/task@v3.54.0
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.28
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - run: npm ci --prefix frontend
+
+      - name: Test
+        shell: bash
+        run: |
+          set +e
+          task test 2>&1 | tee test.log
+          status=${PIPESTATUS[0]}
+          # Failures as annotations, so they show on the run's summary page.
+          grep -E -- '--- FAIL|^FAIL|^panic:|_test\.go:[0-9]+:' test.log | head -40 |
+            while IFS= read -r line; do echo "::error title=test::${line}"; done
+          exit "$status"
+
+      - name: Test with the race detector
+        if: matrix.container == ''
+        run: go test -race $(go list ./... | grep -v /build/)
