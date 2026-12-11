@@ -523,6 +523,12 @@ export interface Terminal {
     "ctrlWheelZoom": boolean;
 
     /**
+     * CommandMarks marks each command run on the scrollbar and at the line's
+     * left edge, for jumping back to the start of a long output.
+     */
+    "commandMarks": boolean;
+
+    /**
      * ConfirmClose asks before closing tabs or the window with live sessions.
      */
     "confirmClose": boolean;

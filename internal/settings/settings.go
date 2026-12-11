@@ -117,6 +117,9 @@ type Terminal struct {
 	ServerCopyConfirm bool `json:"serverCopyConfirm"`
 	// CtrlWheelZoom zooms terminal text with Ctrl+mouse wheel.
 	CtrlWheelZoom bool `json:"ctrlWheelZoom"`
+	// CommandMarks marks each command run on the scrollbar and at the line's
+	// left edge, for jumping back to the start of a long output.
+	CommandMarks bool `json:"commandMarks"`
 	// ConfirmClose asks before closing tabs or the window with live sessions.
 	ConfirmClose bool `json:"confirmClose"`
 	// CloseOnExit closes a pane when its session ends with exit or logout, or
@@ -318,6 +321,7 @@ func Defaults() Settings {
 			CopyOnSelect:  true,
 			CloseOnExit:   true,
 			CtrlWheelZoom: true,
+			CommandMarks:  true,
 			ConfirmPaste:  true,
 			ServerCopy:    true,
 			// Server copy guards (2026-12-02): on by default, saved settings without them get them on too.
