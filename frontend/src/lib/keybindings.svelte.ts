@@ -39,6 +39,8 @@ export type ActionId =
   | 'zoomReset'
   | 'copy'
   | 'paste'
+  | 'prevCommand'
+  | 'nextCommand'
 
 export interface Action {
   id: ActionId
@@ -97,6 +99,9 @@ export const ACTIONS: Action[] = [
   // Linux terminals copy with Ctrl+Shift+C, since Ctrl+C interrupts.
   { id: 'copy', group: 'Terminal', label: 'Copy selection', combo: isMac ? 'Cmd+C' : 'Ctrl+Shift+C', also: isMac ? [] : ['Ctrl+Insert'] },
   { id: 'paste', group: 'Terminal', label: 'Paste', combo: isMac ? 'Cmd+V' : 'Ctrl+Shift+V', also: isMac ? [] : ['Shift+Insert'] },
+  // Handled by the terminal; in vim, less and other full-screen programs the keys go to the program.
+  { id: 'prevCommand', group: 'Terminal', label: 'Scroll to the previous command', combo: mod('Ctrl+Up') },
+  { id: 'nextCommand', group: 'Terminal', label: 'Scroll to the next command', combo: mod('Ctrl+Down') },
 ]
 
 const byId = new Map(ACTIONS.map((a) => [a.id, a]))

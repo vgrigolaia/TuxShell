@@ -230,3 +230,17 @@ func TestCleanCustomThemes(t *testing.T) {
 		t.Fatalf("cleanCustomThemes = %+v", got)
 	}
 }
+
+func TestCommandMarksDefaultOn(t *testing.T) {
+	s := newTestService(t)
+	os.MkdirAll(filepath.Dir(s.path), 0o700)
+	// Settings saved before command marks existed get them on.
+	os.WriteFile(s.path, []byte(`{"terminal":{"ctrlWheelZoom":false}}`), 0o600)
+	got, _, err := load(s.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Terminal.CommandMarks || got.Terminal.CtrlWheelZoom {
+		t.Fatalf("terminal = %+v", got.Terminal)
+	}
+}

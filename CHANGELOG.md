@@ -20,6 +20,11 @@ All notable changes to TuxShell are listed here. Versions follow
 - Import a VS Code colour theme (Preferences → Appearance → *Import a VS Code theme…*): pick its .json file
   (installed themes are in ~/.vscode/extensions/…/themes/) and it becomes an app theme with its own terminal
   colours. Only the colours are read; text is adjusted where needed so it stays readable.
+- Command marks: each command you run gets a red mark on the scrollbar (hover shows the command, click goes
+  there and lights its line up). Ctrl+Up / Ctrl+Down (or the terminal menu) scroll to the previous or next
+  command, e.g. back to the start of a long log. Enter on an empty prompt marks nothing. Works on any server, nothing is installed there; shells
+  that report their prompts (OSC 133) are marked by the prompt. Full-screen programs such as vim and less keep
+  Ctrl+Up/Down. Preferences → General → *Mark commands on the scrollbar* (on by default).
 
 ### Fixed
 

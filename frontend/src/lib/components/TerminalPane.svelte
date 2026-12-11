@@ -1,6 +1,7 @@
 <script lang="ts">
   import { isMac } from '../platform'
   import { keybindings } from '../keybindings.svelte'
+  import { CommandMarks } from '../commandMarks'
   import { onMount } from 'svelte'
   import { Terminal, type FontWeight } from '@xterm/xterm'
   import { FitAddon } from '@xterm/addon-fit'
@@ -63,6 +64,7 @@
 
   let host: HTMLDivElement
   let term: Terminal | undefined
+  let marks: CommandMarks | undefined
   let fit: FitAddon | undefined
   let exited = $state<number | null>(null)
   let failed = $state<string | null>(null)
@@ -260,9 +262,20 @@
           pasteClipboard()
           return false
         }
+        if ((action === 'prevCommand' || action === 'nextCommand') && term?.buffer.active.type === 'normal') {
+          e.preventDefault()
+          marks?.jump(action === 'prevCommand' ? -1 : 1)
+          return false
+        }
         return true
       })
       term.open(host)
+      marks = new CommandMarks(
+        term,
+        host,
+        () => getComputedStyle(host).getPropertyValue('--color-danger').trim() || '#dc2626',
+        () => prefs.value.terminal.commandMarks,
+      )
       opened = true
       fit.fit()
       steps.terminal = performance.now() - built
@@ -301,7 +314,10 @@
         if (onInput?.(data)) return
         sendToSession(data)
       }
-      const input = term.onData((data) => typed(data))
+      const input = term.onData((data) => {
+        if (!readOnly) marks?.typed(data)
+        typed(data)
+      })
       // Every size the server hears about makes the shell redraw its prompt, and a
       // long prompt that wraps leaves a cut-off copy each time. While a divider is
       // dragged only the last size is sent, when the drag ends.
@@ -403,6 +419,8 @@
       host.addEventListener('wheel', onWheel, { capture: true, passive: false })
       cleanups.push(() => {
         input.dispose()
+        marks?.dispose()
+        marks = undefined
         resize.dispose()
         title.dispose()
         cwdReport.dispose()
@@ -641,6 +659,12 @@
       { label: 'Open in new tab', icon: 'tab', shortcut: keybindings.combo('newTab'), run: a.newTab },
       { label: 'Close', icon: 'x', shortcut: keybindings.combo('closePane'), separator: true, run: a.close },
     )
+    if (prefs.value.terminal.commandMarks) {
+      items.push(
+        { label: 'Previous command', icon: 'chevronsUp', shortcut: keybindings.combo('prevCommand'), separator: true, run: () => marks?.jump(-1) },
+        { label: 'Next command', icon: 'chevronsDown', shortcut: keybindings.combo('nextCommand'), run: () => marks?.jump(1) },
+      )
+    }
     if (split) items.push({ label: maximized ? 'Restore split' : 'Maximize pane', icon: maximized ? 'restore' : 'maximize', shortcut: keybindings.combo('maximize'), run: a.toggleMaximized })
     items.push(
       { label: 'Read only', checked: readOnly, separator: !split, run: a.toggleReadOnly },
@@ -713,6 +737,10 @@
   const gpuToken = perf.token()
   // Bumped after a lost context so the effect makes a new one (a few times at most).
   let gpuLost = $state(0)
+  // Turning command marks off removes the ones already made.
+  $effect(() => {
+    if (!prefs.value.terminal.commandMarks) marks?.clear()
+  })
   // A hidden pane's output comes in fewer, larger pieces (see batch.go), so
   // busy background tabs don't slow down the one being typed in.
   $effect(() => {
@@ -785,7 +813,7 @@
 <div class="relative h-full w-full">
   <!-- isolate keeps xterm's own z-indexed layers (e.g. the WebGL link canvas)
        inside this box, so the overlays below can sit on top and get clicks. -->
-  <div bind:this={host} class="isolate h-full w-full select-text" class:hide-scrollbar={!showScrollbar} class:see-through={!!profile.background}></div>
+  <div bind:this={host} class="relative isolate h-full w-full select-text" class:hide-scrollbar={!showScrollbar} class:see-through={!!profile.background}></div>
   {#if recording || recordError}
     <span
       class="pointer-events-none absolute top-1.5 z-10 flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-[10px] {recordError ? 'bg-warning/15 text-warning' : 'bg-danger/15 text-danger-text'} {readOnly ? 'right-24' : 'right-3'}"

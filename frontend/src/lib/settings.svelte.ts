@@ -95,6 +95,7 @@ const defaults = (): Settings => ({
     serverCopyFocusedOnly: true,
     serverCopyConfirm: true,
     ctrlWheelZoom: true,
+    commandMarks: true,
     shell: '',
   },
 })

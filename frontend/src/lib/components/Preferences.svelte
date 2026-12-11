@@ -711,6 +711,15 @@
             <span>{keys('Ctrl+mouse wheel')} zooms text</span>
           </label>
           <label class={check}>
+            <input type="checkbox" class="mt-0.5 accent-accent" checked={g.commandMarks} onchange={(e) => prefs.update({ commandMarks: e.currentTarget.checked })} />
+            <span
+              >Mark commands on the scrollbar<span class={hint}
+                >A red mark for each command you run; click it, or press {keybindings.label('prevCommand')} / {keybindings.label('nextCommand')}, to go back to
+                the start of its output. Nothing is installed on the server.</span
+              ></span
+            >
+          </label>
+          <label class={check}>
             <input
               type="checkbox"
               class="mt-0.5 accent-accent"

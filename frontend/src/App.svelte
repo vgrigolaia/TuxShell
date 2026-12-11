@@ -230,7 +230,7 @@
   }
 
   // What each shortcut does (Preferences → Shortcuts changes the keys).
-  const run: Record<Exclude<ActionId, 'copy' | 'paste'>, () => void> = {
+  const run: Record<Exclude<ActionId, 'copy' | 'paste' | 'prevCommand' | 'nextCommand'>, () => void> = {
     quickConnect: () => !importOpen && openQuick(null),
     preferences: () => (prefsOpen = true),
     toggleHosts: () => toggleHosts(),
@@ -293,7 +293,7 @@
     // paste are left to the terminal, which knows about the selection.
     const onKey = (e: KeyboardEvent) => {
       const id = keybindings.match(e)
-      if (!id || id === 'copy' || id === 'paste') return
+      if (!id || id === 'copy' || id === 'paste' || id === 'prevCommand' || id === 'nextCommand') return
       e.preventDefault()
       e.stopPropagation()
       run[id]()
