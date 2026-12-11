@@ -13,6 +13,13 @@ All notable changes to TuxShell are listed here. Versions follow
   *As tabs* button next to *Open in tiles*.
 - *Report a problem* (Preferences → About) opens a GitHub bug form with your TuxShell version, system, install
   type and OpenSSH version already filled in. *Copy diagnostics* includes them too. Nothing is sent by itself.
+- App themes (Preferences → Appearance): Dark Modern and Light Modern (VS Code colours), Dracula, Nord,
+  One Dark, Gruvbox Dark, Solarized Dark and Light, Catppuccin Mocha and Latte, Tokyo Night, GitHub Dark and
+  Light. Pick one dark and one light theme; *Follow system* switches between them. Terminals set to *Match app
+  theme* take the theme's terminal colours. An accent colour of your choice can replace the theme's.
+- Import a VS Code colour theme (Preferences → Appearance → *Import a VS Code theme…*): pick its .json file
+  (installed themes are in ~/.vscode/extensions/…/themes/) and it becomes an app theme with its own terminal
+  colours. Only the colours are read; text is adjusted where needed so it stays readable.
 
 ### Fixed
 

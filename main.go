@@ -37,6 +37,7 @@ import (
 	"github.com/vgrigolaia/tuxshell/internal/terminal"
 	"github.com/vgrigolaia/tuxshell/internal/tunnels"
 	"github.com/vgrigolaia/tuxshell/internal/updates"
+	"github.com/vgrigolaia/tuxshell/internal/vstheme"
 )
 
 // The built frontend is embedded into the binary.
@@ -167,6 +168,17 @@ func main() {
 		}
 		return used
 	})
+	vsThemes := vstheme.NewService(func() (string, error) {
+		d := app.Dialog.OpenFile().CanChooseFiles(true).SetTitle("Import a VS Code theme").SetButtonText("Import").
+			AddFilter("VS Code theme", "*.json;*.jsonc")
+		// Installed VS Code themes live in ~/.vscode/extensions/<extension>/themes/.
+		if home, err := os.UserHomeDir(); err == nil {
+			if dir := filepath.Join(home, ".vscode", "extensions"); isDir(dir) {
+				d.SetDirectory(dir)
+			}
+		}
+		return d.PromptForSingleSelection()
+	})
 	clips := cliphist.NewService(
 		filepath.Join(filepath.Dir(dbPath), "clipboard.db"),
 		func() (string, bool) { return app.Clipboard.Text() },
@@ -280,6 +292,7 @@ func main() {
 			application.NewService(forwards),
 			application.NewService(updates.NewService()),
 			application.NewService(images),
+			application.NewService(vsThemes),
 			application.NewService(remoteDesktops),
 			application.NewService(&onepassword.Service{}),
 			application.NewService(&keepassxc.Service{Client: kpxc}),
@@ -457,4 +470,9 @@ func runBriefly(cmd *exec.Cmd, limit time.Duration) {
 		_ = cmd.Process.Kill()
 		<-done
 	}
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
