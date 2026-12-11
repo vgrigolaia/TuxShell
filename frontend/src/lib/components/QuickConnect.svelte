@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { SvelteMap } from 'svelte/reactivity'
+  import { MAX_PANES } from '../layout'
   import { describe, hostStore, type Host } from '../hosts.svelte'
   import HostBadge from './HostBadge.svelte'
   import { snippets, type Snippet } from '../snippets.svelte'
@@ -18,12 +20,14 @@
     onImport: () => void
     /** Opens several hosts as panes of one new tab; missing while splitting a tab. */
     onOpenSplit?: (hosts: Host[]) => void
+    /** Opens several hosts, each in its own tab; missing while splitting a tab. */
+    onOpenTabs?: (hosts: Host[]) => void
     /** Pastes a snippet into the focused terminal; missing when none is open. */
     onSnippet?: (command: string) => void
     /** Opens a saved layout's tabs; missing while splitting a tab. */
     onLayout?: (layout: Layout) => void
   }
-  let { placeholder = 'Search hosts, or type user@host to connect', onClose, onConnectHost, onConnectTarget, onNewShell, onNewHost, onImport, onOpenSplit, onSnippet, onLayout }: Props = $props()
+  let { placeholder = 'Search hosts, or type user@host to connect', onClose, onConnectHost, onConnectTarget, onNewShell, onNewHost, onImport, onOpenSplit, onOpenTabs, onSnippet, onLayout }: Props = $props()
 
   type Filter = 'all' | 'hosts' | 'snippets' | 'tunnels' | 'actions'
   let filter = $state<Filter>('all')
@@ -102,6 +106,31 @@
     input.focus()
   })
 
+  // Click marks hosts to open together (kept while the search changes);
+  // double-click or Enter on one connects right away.
+  const marked = new SvelteMap<number, Host>()
+  const canMark = $derived(!!onOpenSplit && !!onOpenTabs)
+  function toggleMark(host: Host) {
+    if (marked.has(host.id)) marked.delete(host.id)
+    else marked.set(host.id, host)
+  }
+  function openMarked(how: 'split' | 'tabs') {
+    const hosts = [...marked.values()]
+    if (!hosts.length) return
+    dialog.close()
+    if (how === 'split') onOpenSplit?.(hosts.slice(0, MAX_PANES))
+    else onOpenTabs?.(hosts)
+  }
+  function onItemClick(e: MouseEvent, item: Item, i: number) {
+    index = i
+    if (item.kind === 'host' && canMark) {
+      // The second click of a double-click connects (ondblclick), so it doesn't unmark.
+      if (e.detail > 1) return
+      toggleMark(item.host)
+      input.focus()
+    } else choose(item)
+  }
+
   function choose(item: Item | undefined) {
     if (!item) return
     dialog.close()
@@ -120,6 +149,15 @@
     } else if (e.key === 'ArrowUp' || (e.key === 'p' && e.ctrlKey)) {
       e.preventDefault()
       index = n ? (index - 1 + n) % n : 0
+    } else if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey && canMark && items[index]?.kind === 'host') {
+      // Like fzf: Tab marks the highlighted host and moves on.
+      e.preventDefault()
+      const it = items[index]
+      if (it.kind === 'host') toggleMark(it.host)
+      index = n ? Math.min(index + 1, n - 1) : 0
+    } else if (e.key === 'Enter' && marked.size) {
+      e.preventDefault()
+      openMarked(e.shiftKey ? 'tabs' : 'split')
     } else if (e.key === 'Enter' && e.ctrlKey) {
       e.preventDefault()
       choose(items.find((i) => i.id === 'split'))
@@ -179,14 +217,17 @@
   <ul id="qc-list" role="listbox" aria-label="Results" class="max-h-[50vh] overflow-y-auto p-2">
     {#each items as item, i (item.id)}
       <!-- Keyboard selection lives on the combobox input (aria-activedescendant). -->
+      {@const isMarked = item.kind === 'host' && marked.has(item.host.id)}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <li
         id="qc-{item.id}"
         role="option"
         aria-selected={i === index}
-        class="flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 {i === index ? 'border-line bg-raised' : 'border-transparent'}"
+        aria-checked={item.kind === 'host' && canMark ? isMarked : undefined}
+        class="flex cursor-pointer select-none items-center gap-3 rounded-xl border px-3 py-2.5 {isMarked ? 'marked bg-select' : i === index ? 'border-line bg-raised' : 'border-transparent'}"
         onmousemove={() => (index = i)}
-        onclick={() => choose(item)}
+        onclick={(e) => onItemClick(e, item, i)}
+        ondblclick={() => item.kind === 'host' && canMark && choose(item)}
       >
         {#if item.kind === 'host'}
           <HostBadge name={item.host.name} os={item.host.os} size={32} />
@@ -222,7 +263,9 @@
             {#if item.hint}<span class="block truncate text-xs text-subtle">{item.hint}</span>{/if}
           </span>
         {/if}
-        {#if item.id === 'split'}
+        {#if isMarked}
+          <span class="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-on-accent" aria-hidden="true"><Icon name="check" size={12} /></span>
+        {:else if item.id === 'split'}
           <kbd class="shrink-0 rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] text-subtle">Ctrl ↵</kbd>
         {:else if i === index}
           <kbd class="shrink-0 rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] text-subtle"
@@ -234,4 +277,31 @@
       <li class="px-3 py-6 text-center text-[13px] text-muted">No matches</li>
     {/each}
   </ul>
+
+  {#if canMark}
+    <footer class="flex items-center gap-2 border-t border-line px-4 py-2.5 text-xs" aria-live="polite">
+      {#if marked.size}
+        <span class="min-w-0 flex-1 truncate text-muted" title={[...marked.values()].map((h) => h.name).join(', ')}>
+          <span class="font-medium text-fg">{marked.size} selected</span> · {[...marked.values()].map((h) => h.name).join(', ')}
+        </span>
+        <button class="shrink-0 text-muted hover:text-fg" onclick={() => (marked.clear(), input.focus())}>Clear</button>
+        <button class="shrink-0 rounded-lg border border-line px-2.5 py-1.5 text-muted hover:bg-raised hover:text-fg" title="Each server in its own tab (Shift+Enter)" onclick={() => openMarked('tabs')}
+          >Open as tabs <kbd class="ml-1 font-mono text-[11px] text-subtle">⇧↵</kbd></button
+        >
+        <button
+          class="shrink-0 rounded-lg bg-accent px-2.5 py-1.5 font-medium text-on-accent hover:bg-accent/90"
+          title={marked.size > MAX_PANES ? `One tab holds ${MAX_PANES} panes: the first ${MAX_PANES} open` : 'All in one tab, side by side, ready to broadcast (Enter)'}
+          onclick={() => openMarked('split')}>Open {Math.min(marked.size, MAX_PANES)} in split <kbd class="ml-1 font-mono text-[11px] opacity-80">↵</kbd></button
+        >
+      {:else}
+        <span class="text-subtle">Click hosts (or press Tab) to select several and open them together · double-click or Enter connects to one</span>
+      {/if}
+    </footer>
+  {/if}
 </dialog>
+
+<style>
+  .marked {
+    border-color: var(--color-accent);
+  }
+</style>

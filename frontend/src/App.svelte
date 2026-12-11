@@ -517,6 +517,7 @@
         onNew={(group) => (panel = { kind: 'host', host: { ...emptyHost(), group: group ?? '' } })}
         onImport={() => openImport()}
         onOpenTiles={openSplit}
+        onOpenTabs={(hosts) => hosts.forEach(connect)}
         openTabs={tabsLeft ? openTabsList : undefined}
         width={sidebarWidth}
       />
@@ -576,6 +577,8 @@
         onDuplicate={duplicate}
         onDelete={(host) => (deleting = host)}
         onConnectTarget={(target) => open({ kind: 'target', target }, target)}
+        onOpenSplit={openSplit}
+        onOpenTabs={(hosts) => hosts.forEach(connect)}
         onNew={(group) => (panel = { kind: 'host', host: { ...emptyHost(), group: group ?? '' } })}
         onImport={openImport}
         onOpenHostList={openHostList}
@@ -698,6 +701,7 @@
     onNewHost={() => (panel = { kind: 'host', host: emptyHost() })}
     onImport={() => openImport()}
     onOpenSplit={splitInto ? undefined : openSplit}
+    onOpenTabs={splitInto ? undefined : (hosts) => hosts.forEach(connect)}
     onSnippet={!home && active ? pasteSnippet : undefined}
     onLayout={splitInto ? undefined : (l) => layouts.open(l)}
   />

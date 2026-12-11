@@ -7,6 +7,10 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ### Added
 
+- Open several hosts at once: in Ctrl+K and on Home, a click selects a host (Tab in Ctrl+K, Shift+click for
+  a range on Home). *Open in split* (Enter) puts them side by side in one tab, *Open as tabs* (Shift+Enter)
+  opens each in its own tab. Double-click or Enter connects to one host as before. The hosts list gets an
+  *As tabs* button next to *Open in tiles*.
 - *Report a problem* (Preferences → About) opens a GitHub bug form with your TuxShell version, system, install
   type and OpenSSH version already filled in. *Copy diagnostics* includes them too. Nothing is sent by itself.
 
