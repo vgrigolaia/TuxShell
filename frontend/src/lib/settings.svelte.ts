@@ -1,6 +1,6 @@
 import * as SettingsService from '../../bindings/github.com/vgrigolaia/tuxshell/internal/settings/service'
 import type { NamedProfile, Palette, Profile, Settings, Terminal } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/settings/models'
-import { theme, type ThemeMode } from './theme.svelte'
+import { theme, type Look, type ThemeMode } from './theme.svelte'
 
 export type { NamedProfile, Palette, Profile, Settings, Terminal }
 
@@ -61,6 +61,9 @@ const BUNDLED_CSS = '"JetBrains Mono Variable"'
 
 const defaults = (): Settings => ({
   theme: 'dark',
+  darkTheme: 'tuxshell-dark',
+  lightTheme: 'tuxshell-light',
+  accent: '',
   hostsSidebar: true,
   sidebarWidth: 0,
   tabsPosition: 'left',
@@ -174,11 +177,14 @@ class Preferences {
       const { settings, saved } = await SettingsService.Get()
       if (saved) {
         this.value = settings
-        theme.set(settings.theme as ThemeMode)
+        this.applyLook()
       } else {
         // First run with settings.json: keep the choices made before it existed.
         this.value = settings
         this.value.theme = theme.mode
+        this.value.darkTheme = theme.dark
+        this.value.lightTheme = theme.light
+        this.value.accent = theme.accent
         this.value.hostsSidebar = legacyHostsOpen() ?? settings.hostsSidebar
         this.queueSave()
       }
@@ -196,9 +202,22 @@ class Preferences {
   }
 
   setTheme(mode: ThemeMode) {
-    theme.set(mode)
-    this.value.theme = mode
+    this.setLook({ mode })
+  }
+
+  /** Changes the app look (mode, dark/light theme, accent) and saves it. */
+  setLook(look: Partial<Look>) {
+    theme.set(look)
+    this.value.theme = theme.mode
+    this.value.darkTheme = theme.dark
+    this.value.lightTheme = theme.light
+    this.value.accent = theme.accent
     this.queueSave()
+  }
+
+  private applyLook() {
+    const v = this.value
+    theme.set({ mode: v.theme as ThemeMode, dark: v.darkTheme, light: v.lightTheme, accent: v.accent ?? '' })
   }
 
   cycleTheme() {
@@ -313,7 +332,7 @@ class Preferences {
     this.zoom = 0
     try {
       this.value = await SettingsService.Reset()
-      theme.set(this.value.theme as ThemeMode)
+      this.applyLook()
       this.error = null
     } catch (e) {
       this.error = asError(e)

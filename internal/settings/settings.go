@@ -23,6 +23,13 @@ import (
 type Settings struct {
 	// Theme is "dark", "light" or "system".
 	Theme string `json:"theme"`
+	// DarkTheme and LightTheme are the app theme ids used in dark and light mode
+	// ("system" picks one by the desktop setting); unknown ids fall back to
+	// TuxShell's own in the UI.
+	DarkTheme  string `json:"darkTheme"`
+	LightTheme string `json:"lightTheme"`
+	// Accent is "#rrggbb" to replace the theme's accent colour, or "" to keep it.
+	Accent string `json:"accent"`
 	// HostsSidebar shows the hosts sidebar.
 	HostsSidebar bool `json:"hostsSidebar"`
 	// SidebarWidth is the hosts sidebar's width in pixels, set by dragging its
@@ -228,6 +235,8 @@ const (
 func Defaults() Settings {
 	return Settings{
 		Theme:         "dark",
+		DarkTheme:     "tuxshell-dark",
+		LightTheme:    "tuxshell-light",
 		HostsSidebar:  true,
 		HostStatus:    true,
 		TabsPosition:  "left",
@@ -326,6 +335,16 @@ var (
 func (s *Settings) normalize() {
 	d := Defaults()
 	oneOf(&s.Theme, d.Theme, "dark", "light", "system")
+	if !schemeRe.MatchString(s.DarkTheme) {
+		s.DarkTheme = d.DarkTheme
+	}
+	if !schemeRe.MatchString(s.LightTheme) {
+		s.LightTheme = d.LightTheme
+	}
+	s.Accent = strings.ToLower(strings.TrimSpace(s.Accent))
+	if s.Accent != "" && !colorRe.MatchString(s.Accent) {
+		s.Accent = ""
+	}
 	s.Terminal.Profile.normalize()
 	oneOf(&s.RDPClient, d.RDPClient, "auto", "x11", "sdl")
 	oneOf(&s.TabsPosition, d.TabsPosition, "left", "top")

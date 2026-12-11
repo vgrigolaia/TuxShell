@@ -5,6 +5,7 @@
   import { ansiNames, paletteTheme, profileTheme, schemes, schemeTheme } from '../schemes'
   import { backgroundImages } from '../profiles.svelte'
   import { theme } from '../theme.svelte'
+  import { accentPresets, appThemes, previewColors, type AppTheme } from '../appThemes'
   import Icon from './Icon.svelte'
   import { hostStatus } from '../status.svelte'
   import { updates, VERSION } from '../updates.svelte'
@@ -36,7 +37,7 @@
   }
   let { onClose, onImport }: Props = $props()
 
-  type Section = 'profiles' | 'text' | 'cursor' | 'colours' | 'scrolling' | 'bell' | 'command' | 'general' | 'hosts' | 'security' | 'shortcuts' | 'about'
+  type Section = 'profiles' | 'text' | 'cursor' | 'colours' | 'scrolling' | 'bell' | 'command' | 'general' | 'appearance' | 'hosts' | 'security' | 'shortcuts' | 'about'
   // Profile sections edit the profile chosen at their top; app sections apply everywhere.
   const groups: { label: string; sections: { id: Section; label: string }[] }[] = [
     {
@@ -55,6 +56,7 @@
       label: 'App',
       sections: [
         { id: 'general', label: 'General' },
+        { id: 'appearance', label: 'Appearance' },
         { id: 'hosts', label: 'Hosts' },
         { id: 'security', label: 'Security' },
         { id: 'shortcuts', label: 'Shortcuts' },
@@ -62,6 +64,12 @@
       ],
     },
   ]
+  // Picking a theme of the other kind switches the mode to it, unless the mode follows the system.
+  function pickTheme(th: AppTheme) {
+    const look = th.kind === 'dark' ? { dark: th.id } : { light: th.id }
+    prefs.setLook(theme.mode === 'system' || theme.mode === th.kind ? look : { ...look, mode: th.kind })
+  }
+
   const profileSections: Section[] = ['text', 'cursor', 'colours', 'scrolling', 'bell', 'command']
   let section = $state<Section>('text')
   let dialog: HTMLDialogElement
@@ -132,7 +140,7 @@
 
   /** Starts a custom palette from the scheme shown now. */
   function customize() {
-    const th = profileTheme(t, theme.resolved)
+    const th = profileTheme(t, theme.terminal)
     const names = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'] as const
     const colors = [...names.map((n) => th[n]), ...names.map((n) => th[`bright${n[0].toUpperCase()}${n.slice(1)}` as 'brightBlack'])]
     const hex = (c: string | undefined, d: string) => (c && /^#[0-9a-fA-F]{6}$/.test(c) ? c.toLowerCase() : d)
@@ -289,7 +297,7 @@
         <ul class="mt-4 divide-y divide-line rounded-xl border border-line">
           {#each [{ id: DEFAULT_PROFILE, name: 'Default' }, ...(prefs.value.profiles ?? [])] as p (p.id)}
             {@const isDefault = p.id === DEFAULT_PROFILE}
-            {@const pal = profileTheme(prefs.profile(p.id), theme.resolved)}
+            {@const pal = profileTheme(prefs.profile(p.id), theme.terminal)}
             <li class="flex items-center gap-3 px-3 py-2.5">
               <span class="grid size-8 shrink-0 place-items-center rounded-lg border border-line font-mono text-[11px]" style:background={pal.background} style:color={pal.green} aria-hidden="true">$_</span>
               {#if isDefault}
@@ -427,7 +435,7 @@
           <legend class={label}>Terminal colours</legend>
           <div class="grid grid-cols-3 gap-2">
             {#each [{ id: 'auto', name: 'Match app theme' }, ...schemes, { id: 'custom', name: 'Custom' }] as s (s.id)}
-              {@const palette = s.id === 'custom' ? paletteTheme(t.palette ?? defaultPalette()) : schemeTheme(s.id, theme.resolved)}
+              {@const palette = s.id === 'custom' ? paletteTheme(t.palette ?? defaultPalette()) : schemeTheme(s.id, theme.terminal)}
               <label class="cursor-pointer rounded-xl border p-1.5 text-xs {t.colorScheme === s.id ? 'border-accent ring-1 ring-accent' : 'border-line hover:border-subtle'}">
                 <input type="radio" class="sr-only" name="{id}-scheme" value={s.id} checked={t.colorScheme === s.id} onchange={() => setP({ colorScheme: s.id })} />
                 <span class="block rounded-lg px-2.5 py-2 font-mono text-[11px]" style:background={palette.background} style:color={palette.foreground}>
@@ -612,19 +620,6 @@
         </div>
       {:else if section === 'general'}
         <fieldset class="mb-6">
-          <legend class={label}>App theme</legend>
-          <div class="flex gap-2">
-            {#each [['dark', 'Dark', 'moon'], ['light', 'Light', 'sun'], ['system', 'Follow system', 'monitor']] as const as [value, name, icon] (value)}
-              <label class="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-[13px] {theme.mode === value ? 'border-accent bg-accent/10' : 'border-line hover:bg-raised'}">
-                <input type="radio" class="sr-only" name="{id}-theme" {value} checked={theme.mode === value} onchange={() => prefs.setTheme(value)} />
-                <Icon name={icon} size={15} />
-                {name}
-              </label>
-            {/each}
-          </div>
-        </fieldset>
-
-        <fieldset class="mb-6">
           <legend class={label}>Open tabs</legend>
           <div class="flex gap-2">
             {#each [['left', 'In the left panel', 'sidebar'], ['top', 'In the title bar', 'tab']] as const as [value, name, icon] (value)}
@@ -794,6 +789,68 @@
             {#if prefs.error?.field === 'shell'}<p role="alert" class="mt-1 text-xs text-warning">{prefs.error.message}</p>{/if}
           </div>
         </div>
+      {:else if section === 'appearance'}
+        <fieldset class="mb-6">
+          <legend class={label}>Mode</legend>
+          <div class="flex gap-2">
+            {#each [['dark', 'Dark', 'moon'], ['light', 'Light', 'sun'], ['system', 'Follow system', 'monitor']] as const as [value, name, icon] (value)}
+              <label class="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-[13px] {theme.mode === value ? 'border-accent bg-accent/10' : 'border-line hover:bg-raised'}">
+                <input type="radio" class="sr-only" name="{id}-theme" {value} checked={theme.mode === value} onchange={() => prefs.setTheme(value)} />
+                <Icon name={icon} size={15} />
+                {name}
+              </label>
+            {/each}
+          </div>
+        </fieldset>
+
+        {#each [['dark', 'Dark theme'], ['light', 'Light theme']] as const as [kind, title] (kind)}
+          {@const chosen = kind === 'dark' ? theme.dark : theme.light}
+          {@const known = appThemes.some((x) => x.kind === kind && x.id === chosen)}
+          <fieldset class="mb-6">
+            <legend class={label}>{title}</legend>
+            <div class="grid grid-cols-3 gap-2">
+              {#each appThemes.filter((x) => x.kind === kind) as th, i (th.id)}
+                {@const c = previewColors(th)}
+                {@const on = chosen === th.id || (!known && i === 0)}
+                <label class="cursor-pointer rounded-xl border p-1.5 text-xs {on ? 'border-accent ring-1 ring-accent' : 'border-line hover:border-subtle'}">
+                  <input type="radio" class="sr-only" name="{id}-{kind}-theme" value={th.id} checked={on} onchange={() => pickTheme(th)} />
+                  <span class="flex h-14 gap-1 rounded-lg p-1.5" style:background={c.ground} aria-hidden="true">
+                    <span class="w-1/4 rounded-md border" style:background={c.panel} style:border-color={c.line}></span>
+                    <span class="flex flex-1 flex-col gap-1 rounded-md border p-1.5" style:background={c.panel} style:border-color={c.line}>
+                      <span class="h-1.5 w-3/4 rounded-full" style:background={c.text}></span>
+                      <span class="h-1.5 w-1/2 rounded-full opacity-60" style:background={c.text}></span>
+                      <span class="mt-auto h-2 w-1/3 rounded-full" style:background={c.accent}></span>
+                    </span>
+                  </span>
+                  <span class="mt-1.5 block px-1 text-fg">{th.name}</span>
+                  <span class="block px-1 pb-0.5 text-[11px] text-subtle">{th.note ?? '\u00a0'}</span>
+                </label>
+              {/each}
+            </div>
+          </fieldset>
+        {/each}
+        <span class="{hint} -mt-4 mb-6 block">"Follow system" uses the dark theme while the desktop is dark and the light theme while it is light. Terminals set to "Match app theme" (Colours) take the theme's terminal colours.</span>
+
+        <fieldset class="mb-6">
+          <legend class={label}>Accent colour</legend>
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="cursor-pointer rounded-lg border px-2.5 py-1 text-xs {theme.accent === '' ? 'border-accent bg-accent/10 text-fg' : 'border-line text-muted hover:bg-raised hover:text-fg'}">
+              <input type="radio" class="sr-only" name="{id}-accent" value="" checked={theme.accent === ''} onchange={() => prefs.setLook({ accent: '' })} />
+              Theme's own
+            </label>
+            {#each accentPresets as c (c)}
+              <label class="grid size-7 cursor-pointer place-items-center rounded-full border-2 {theme.accent === c ? 'border-fg' : 'border-transparent hover:border-subtle'}" title={c}>
+                <input type="radio" class="sr-only" name="{id}-accent" value={c} checked={theme.accent === c} onchange={() => prefs.setLook({ accent: c })} aria-label="Accent {c}" />
+                <span class="size-5 rounded-full" style:background={c}></span>
+              </label>
+            {/each}
+            <label class="flex items-center gap-2 text-xs text-muted">
+              Other
+              <input type="color" class="h-7 w-9 cursor-pointer rounded border border-line bg-ground" value={theme.accent || '#8b7cff'} onchange={(e) => prefs.setLook({ accent: e.currentTarget.value })} />
+            </label>
+          </div>
+          <span class={hint}>Buttons, selected items and the terminal cursor use it. Text drawn in the accent is adjusted so it stays readable.</span>
+        </fieldset>
       {:else if section === 'hosts'}
         <h3 class="sr-only">Hosts</h3>
         <section aria-labelledby="{id}-import">
@@ -1097,7 +1154,7 @@
 </dialog>
 
 {#snippet preview()}
-  {@const palette = profileTheme(t, theme.resolved)}
+  {@const palette = profileTheme(t, theme.terminal)}
   <figure class="mt-6">
     <figcaption class={label}>Preview</figcaption>
     <div

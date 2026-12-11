@@ -242,7 +242,7 @@
     <button
       class={wc}
       aria-label="Theme: {theme.mode}. Switch theme"
-      title="Theme: {theme.mode === 'system' ? 'follow system' : theme.mode} (click to change)"
+      title="Theme: {theme.current.name}, {theme.mode === 'system' ? 'following the system' : theme.mode} mode (click to change the mode)"
       onclick={() => prefs.cycleTheme()}
     >
       <Icon name={theme.mode === 'dark' ? 'moon' : theme.mode === 'light' ? 'sun' : 'monitor'} size={14} />

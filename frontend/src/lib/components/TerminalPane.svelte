@@ -675,7 +675,7 @@
 
   function termOptions() {
     const t = profile
-    const palette = profileTheme(t, theme.resolved)
+    const palette = profileTheme(t, theme.terminal)
     // With a background image the terminal is see-through; the pane paints
     // the image and the shade behind it.
     const image = !!t.background

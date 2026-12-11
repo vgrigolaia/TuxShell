@@ -247,6 +247,19 @@ export interface Settings {
     "theme": string;
 
     /**
+     * DarkTheme and LightTheme are the app theme ids used in dark and light mode
+     * ("system" picks one by the desktop setting); unknown ids fall back to
+     * TuxShell's own in the UI.
+     */
+    "darkTheme": string;
+    "lightTheme": string;
+
+    /**
+     * Accent is "#rrggbb" to replace the theme's accent colour, or "" to keep it.
+     */
+    "accent": string;
+
+    /**
      * HostsSidebar shows the hosts sidebar.
      */
     "hostsSidebar": boolean;
