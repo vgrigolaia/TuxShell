@@ -117,8 +117,8 @@ type Terminal struct {
 	ServerCopyConfirm bool `json:"serverCopyConfirm"`
 	// CtrlWheelZoom zooms terminal text with Ctrl+mouse wheel.
 	CtrlWheelZoom bool `json:"ctrlWheelZoom"`
-	// CommandMarks marks each command run on the scrollbar and at the line's
-	// left edge, for jumping back to the start of a long output.
+	// CommandMarks marks each command run on the scrollbar, for jumping back
+	// to the start of a long output.
 	CommandMarks bool `json:"commandMarks"`
 	// ConfirmClose asks before closing tabs or the window with live sessions.
 	ConfirmClose bool `json:"confirmClose"`

@@ -1,24 +1,29 @@
-import type { IDecoration, IDisposable, IMarker, Terminal } from '@xterm/xterm'
+import type { IDisposable, IMarker, Terminal } from '@xterm/xterm'
 
 /**
  * Marks where commands were run, so a long output can be skipped back to its
  * start: a mark on the scrollbar (click it to go there; hover shows the
- * command), a bar at the left edge of the line, and jumps to the previous or
- * next command.
+ * command) and jumps to the previous or next command, which light up the
+ * line for a moment.
  *
- * Nothing is installed on the server. A command is the line the cursor was on
- * when Enter was typed in the normal screen (not in vim, less, htop…). A shell
- * that reports its prompts with OSC 133 (shell integration) marks the prompt
- * itself; Enter then adds nothing for that prompt. Only the current prompt
- * counts: after ssh to a server whose shell doesn't report, Enter marks again.
+ * Nothing is installed on the server. A command is Enter typed in the normal
+ * screen (not in vim, less, htop…) after something was typed at the prompt;
+ * Enter on an empty prompt marks nothing. The mark goes on the cursor line, or
+ * on the prompt's first line when the shell reported it with OSC 133;A (shell
+ * integration). That report counts for the current prompt only: after ssh to a
+ * server whose shell doesn't report, the cursor line is used again.
  */
 export class CommandMarks {
-  private marks: { marker: IMarker; deco?: IDecoration; text: string }[] = []
-  // The shell marked the current prompt (OSC 133;A) since the last Enter.
-  private promptReported = false
+  private marks: { marker: IMarker; text: string }[] = []
+  // Absolute line of the current prompt as the shell reported it, if it did.
+  private promptLine: number | null = null
+  // Something other than Enter was typed since the last Enter.
+  private typedSince = false
   private subs: IDisposable[] = []
   private ruler: HTMLDivElement
   private frame = 0
+  private flash: IDisposable | undefined
+  private flashTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
     private term: Terminal,
@@ -30,8 +35,9 @@ export class CommandMarks {
     this.subs.push(
       term.parser.registerOscHandler(133, (data) => {
         if (data.startsWith('A')) {
-          this.promptReported = true
-          this.add()
+          const buf = term.buffer.active
+          this.promptLine = buf.baseY + buf.cursorY
+          this.typedSince = false
         }
         return true
       }),
@@ -46,36 +52,33 @@ export class CommandMarks {
     host.appendChild(this.ruler)
   }
 
-  /** Called for typed input; Enter in the normal screen marks the cursor line. */
+  /** Called for typed input; Enter after a command in the normal screen marks it. */
   typed(data: string) {
-    if (!data.includes('\r') || this.term.buffer.active.type !== 'normal') return
-    const reported = this.promptReported
-    this.promptReported = false
-    if (!reported) this.add()
+    if (this.term.buffer.active.type !== 'normal') return
+    const enter = data.indexOf('\r')
+    if (enter < 0) {
+      if (data) this.typedSince = true
+      return
+    }
+    // "ls\r" can come in one piece (fast typing, a pasted line).
+    const command = this.typedSince || enter > 0
+    const buf = this.term.buffer.active
+    const line = this.promptLine ?? buf.baseY + buf.cursorY
+    this.typedSince = false
+    this.promptLine = null
+    if (command) this.add(line)
   }
 
-  private add() {
+  private add(line: number) {
     if (!this.enabled()) return
     this.prune()
-    const buf = this.term.buffer.active
-    const line = buf.baseY + buf.cursorY
     if (this.marks.some((m) => m.marker.line === line)) return
-    const marker = this.term.registerMarker(0)
+    const buf = this.term.buffer.active
+    const marker = this.term.registerMarker(line - (buf.baseY + buf.cursorY))
     if (!marker) return
-    const color = this.color()
-    const deco = this.term.registerDecoration({ marker, width: 1, layer: 'top' })
-    deco?.onRender((el) => {
-      el.style.pointerEvents = 'none'
-      el.style.width = '3px'
-      el.style.background = color
-      el.style.borderRadius = '2px'
-    })
-    marker.onDispose(() => {
-      deco?.dispose()
-      this.schedule()
-    })
+    marker.onDispose(() => this.schedule())
     const text = buf.getLine(line)?.translateToString(true).trim() ?? ''
-    this.marks.push({ marker, deco, text })
+    this.marks.push({ marker, text })
     this.schedule()
   }
 
@@ -118,7 +121,7 @@ export class CommandMarks {
       el.addEventListener('mousedown', (e) => {
         e.preventDefault()
         e.stopPropagation()
-        if (!m.marker.isDisposed) this.term.scrollToLine(m.marker.line)
+        if (!m.marker.isDisposed) this.go(m.marker)
       })
       this.ruler.appendChild(el)
     }
@@ -143,8 +146,24 @@ export class CommandMarks {
       if (dir > 0) this.term.scrollToBottom()
       return false
     }
-    this.term.scrollToLine(target)
+    const m = this.marks.find((x) => x.marker.line === target)
+    if (m) this.go(m.marker)
     return true
+  }
+
+  // Scrolls to a mark and lights its line up for a moment.
+  private go(marker: IMarker) {
+    this.term.scrollToLine(marker.line)
+    this.flash?.dispose()
+    clearTimeout(this.flashTimer)
+    const color = this.color()
+    const deco = this.term.registerDecoration({ marker, width: this.term.cols, layer: 'top' })
+    deco?.onRender((el) => {
+      el.style.pointerEvents = 'none'
+      el.style.background = `color-mix(in srgb, ${color} 25%, transparent)`
+    })
+    this.flash = deco
+    this.flashTimer = setTimeout(() => deco?.dispose(), 900)
   }
 
   /** Removes every mark (when the setting is turned off). */
@@ -156,6 +175,8 @@ export class CommandMarks {
 
   dispose() {
     cancelAnimationFrame(this.frame)
+    clearTimeout(this.flashTimer)
+    this.flash?.dispose()
     for (const s of this.subs) s.dispose()
     for (const m of this.marks) m.marker.dispose()
     this.marks = []

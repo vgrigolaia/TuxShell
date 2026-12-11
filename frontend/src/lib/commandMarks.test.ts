@@ -41,10 +41,11 @@ function fakeTerm() {
     },
     onWriteParsed: () => noop,
     onResize: () => noop,
-    registerMarker() {
+    registerMarker(offset = 0) {
       const a = t.buffer.active
-      return { line: a.baseY + a.cursorY, isDisposed: false, onDispose() {}, dispose() {} }
+      return { line: a.baseY + a.cursorY + offset, isDisposed: false, onDispose() {}, dispose() {} }
     },
+    cols: 80,
     registerDecoration: () => undefined,
     scrollToLine(l: number) {
       t.scrolledTo = l
@@ -71,30 +72,35 @@ describe('command marks', () => {
     marks = new CommandMarks(t as unknown as Terminal, fakeElement(), () => '#f00', () => on)
   })
 
-  it('marks Enter in the normal screen only, once per line', () => {
+  it('marks a command, not an empty Enter, and not inside full-screen programs', () => {
     t.at(10)
-    marks.typed('ls')
+    marks.typed('\r') // empty prompt
+    t.at(11)
+    marks.typed('l')
+    marks.typed('s')
     marks.typed('\r')
-    marks.typed('\r')
+    t.at(12)
+    marks.typed('pwd\r') // typed fast, in one piece
     t.buffer.active.type = 'alternate'
     t.at(20)
-    marks.typed('\r')
-    expect(marks.lines()).toEqual([10])
+    marks.typed('x\r')
+    expect(marks.lines()).toEqual([11, 12])
   })
 
-  it('lets a shell that reports prompts mark them, and Enter again after ssh', () => {
+  it('marks the reported prompt line, and the cursor line again after ssh', () => {
     t.at(5)
-    t.osc('A')
-    marks.typed('\r') // the shell already marked this prompt
-    t.at(8)
-    marks.typed('\r') // a server's shell that reports nothing
+    t.osc('A') // prompt starts on line 5 (two-line prompt)
+    t.at(6)
+    marks.typed('ssh server\r')
+    t.at(8) // the server's shell reports nothing
+    marks.typed('ls\r')
     expect(marks.lines()).toEqual([5, 8])
   })
 
   it('jumps to the previous and next command from the top of the view', () => {
     for (const l of [10, 50, 90]) {
       t.at(l)
-      marks.typed('\r')
+      marks.typed('ls\r')
     }
     t.buffer.active.viewportY = 60
     expect(marks.jump(-1)).toBe(true)
@@ -108,11 +114,11 @@ describe('command marks', () => {
 
   it('makes no marks while turned off, and clear removes them', () => {
     t.at(3)
-    marks.typed('\r')
+    marks.typed('ls\r')
     marks.clear()
     on = false
     t.at(4)
-    marks.typed('\r')
+    marks.typed('ls\r')
     expect(marks.lines()).toEqual([])
   })
 })

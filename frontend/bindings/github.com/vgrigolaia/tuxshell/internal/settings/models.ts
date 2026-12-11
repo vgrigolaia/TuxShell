@@ -523,8 +523,8 @@ export interface Terminal {
     "ctrlWheelZoom": boolean;
 
     /**
-     * CommandMarks marks each command run on the scrollbar and at the line's
-     * left edge, for jumping back to the start of a long output.
+     * CommandMarks marks each command run on the scrollbar, for jumping back
+     * to the start of a long output.
      */
     "commandMarks": boolean;
 
