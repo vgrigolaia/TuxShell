@@ -48,6 +48,10 @@ Website: [tuxshell.io](https://tuxshell.io)
   ICMP, never by opening SSH connections; can be turned off. Test a host's login from its form.
 - **Quick connect** (Ctrl+K, ⌘K on macOS): fuzzy search your hosts, snippets, tunnels and actions, or
   type `user@host:port`. Open a result in a split.
+- **Open several hosts at once**: in Ctrl+K or on Home, click hosts to select them (Tab in Ctrl+K,
+  Shift+click for a range on Home), then *Open in split* (Enter) puts them side by side in one tab, ready
+  for broadcast typing, or *Open as tabs* (Shift+Enter) gives each its own tab. Double-click or Enter on
+  one host connects to it alone. In the hosts list, Ctrl+click or Shift+click does the same.
 - **Snippets**: saved commands, pasted into the terminal from Ctrl+K. They never run until
   you press Enter.
 - **Tunnels**: local port forwards and SOCKS proxies through a saved host, listening on
