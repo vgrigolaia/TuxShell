@@ -1,5 +1,5 @@
 import * as SettingsService from '../../bindings/github.com/vgrigolaia/tuxshell/internal/settings/service'
-import type { NamedProfile, Palette, Profile, Settings, Terminal } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/settings/models'
+import type { CustomTheme, NamedProfile, Palette, Profile, Settings, Terminal } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/settings/models'
 import { theme, type Look, type ThemeMode } from './theme.svelte'
 
 export type { NamedProfile, Palette, Profile, Settings, Terminal }
@@ -64,6 +64,7 @@ const defaults = (): Settings => ({
   darkTheme: 'tuxshell-dark',
   lightTheme: 'tuxshell-light',
   accent: '',
+  customThemes: [],
   hostsSidebar: true,
   sidebarWidth: 0,
   tabsPosition: 'left',
@@ -185,6 +186,7 @@ class Preferences {
         this.value.darkTheme = theme.dark
         this.value.lightTheme = theme.light
         this.value.accent = theme.accent
+        this.value.customThemes = $state.snapshot(theme.custom)
         this.value.hostsSidebar = legacyHostsOpen() ?? settings.hostsSidebar
         this.queueSave()
       }
@@ -212,12 +214,30 @@ class Preferences {
     this.value.darkTheme = theme.dark
     this.value.lightTheme = theme.light
     this.value.accent = theme.accent
+    this.value.customThemes = $state.snapshot(theme.custom)
     this.queueSave()
+  }
+
+  /** Adds an imported theme (replacing one with the same id) and switches to it. */
+  addCustomTheme(t: CustomTheme) {
+    const custom = [...theme.custom.filter((x) => x.id !== t.id), t]
+    const kind = t.kind === 'light' ? 'light' : 'dark'
+    const look: Partial<Look> = kind === 'dark' ? { custom, dark: t.id } : { custom, light: t.id }
+    if (theme.mode !== 'system') look.mode = kind
+    this.setLook(look)
+  }
+
+  /** Removes an imported theme; if it was in use, TuxShell's own theme takes its place. */
+  removeCustomTheme(id: string) {
+    const look: Partial<Look> = { custom: theme.custom.filter((x) => x.id !== id) }
+    if (theme.dark === id) look.dark = 'tuxshell-dark'
+    if (theme.light === id) look.light = 'tuxshell-light'
+    this.setLook(look)
   }
 
   private applyLook() {
     const v = this.value
-    theme.set({ mode: v.theme as ThemeMode, dark: v.darkTheme, light: v.lightTheme, accent: v.accent ?? '' })
+    theme.set({ mode: v.theme as ThemeMode, dark: v.darkTheme, light: v.lightTheme, accent: v.accent ?? '', custom: v.customThemes ?? [] })
   }
 
   cycleTheme() {

@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    CustomTheme,
     History,
     Layout,
     LayoutNode,
@@ -18,5 +19,6 @@ export type {
     Profile,
     Settings,
     Terminal,
+    ThemeColors,
     Window
 } from "./models.js";

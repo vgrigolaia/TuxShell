@@ -214,3 +214,19 @@ func TestKeybindingsCleaned(t *testing.T) {
 		t.Fatal("nil keybindings should become an empty map")
 	}
 }
+
+func TestCleanCustomThemes(t *testing.T) {
+	good := CustomTheme{ID: "vscode-0123456789ab", Name: "  Night   Owl ", Kind: "dark", Colors: ThemeColors{
+		Ground: "#000000", Panel: "#111111", Raised: "#222222", Field: "#111111", Line: "#333333", Fg: "#FFFFFF",
+		Text: "#eeeeee", Muted: "#999999", Accent: "#7c4dff", Success: "#00ff00", Warning: "#ffaa00", Danger: "#ff0000",
+	}}
+	badID, badKind, badColor := good, good, good
+	badID.ID = "custom-1"
+	badKind.Kind = "neon"
+	badColor.ID = "vscode-ba0000000000"
+	badColor.Colors.Accent = "red"
+	got := cleanCustomThemes([]CustomTheme{good, good, badID, badKind, badColor})
+	if len(got) != 1 || got[0].Name != "Night Owl" || got[0].Colors.Fg != "#ffffff" || len(got[0].Terminal.Colors) != 16 {
+		t.Fatalf("cleanCustomThemes = %+v", got)
+	}
+}

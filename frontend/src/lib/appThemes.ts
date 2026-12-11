@@ -3,6 +3,8 @@
 // at 4.5:1 or better on the surfaces it is drawn on. Pure data and maths: no runes, no
 // imports from theme.svelte.ts (keeps module loading free of cycles).
 
+import type { ITheme } from '@xterm/xterm'
+
 export type Resolved = 'dark' | 'light'
 
 export interface AppTheme {
@@ -15,6 +17,9 @@ export interface AppTheme {
   terminal: string
   /** Base colours; undefined for TuxShell's own themes, whose tokens live in app.css. */
   base?: Base
+  /** Imported themes carry their own terminal palette (terminal is then unused). */
+  terminalTheme?: ITheme
+  imported?: boolean
 }
 
 export interface Base {
@@ -305,9 +310,9 @@ export const appThemes: AppTheme[] = [
 /** Accent presets offered next to the colour picker. */
 export const accentPresets = ['#8b7cff', '#2f5bff', '#0078d4', '#22d3ee', '#14b8a6', '#a3e635', '#facc15', '#fb923c', '#f43f5e', '#ec4899']
 
-/** The theme for an id, or the default of that kind when the id is unknown or of the other kind. */
-export function findTheme(id: string, kind: Resolved): AppTheme {
-  const t = appThemes.find((x) => x.id === id && x.kind === kind)
+/** The theme for an id (built-in or in `extra`), or the default of that kind when the id is unknown or of the other kind. */
+export function findTheme(id: string, kind: Resolved, extra: AppTheme[] = []): AppTheme {
+  const t = [...appThemes, ...extra].find((x) => x.id === id && x.kind === kind)
   return t ?? appThemes.find((x) => x.id === (kind === 'dark' ? DEFAULT_DARK : DEFAULT_LIGHT))!
 }
 

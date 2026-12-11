@@ -133,8 +133,8 @@ Website: [tuxshell.io](https://tuxshell.io)
   line breaks shows it first and asks (Preferences → General → *Ask before pasting several
   lines*), so a paste can't run commands you didn't mean to.
 - **Themes**: TuxShell Dark and Light plus Dark Modern and Light Modern (VS Code colours), Dracula, Nord, One Dark,
-  Gruvbox, Solarized, Catppuccin, Tokyo Night and GitHub; pick a dark and a light one, follow the system, and
-  choose your own accent colour.
+  Gruvbox, Solarized, Catppuccin, Tokyo Night and GitHub; pick a dark and a light one, follow the system,
+  choose your own accent colour, or import any VS Code colour theme from its .json file.
 - **About and updates** (Preferences → About): the version and project links. Check for
   updates on request and at startup (on by default; turn it off in Preferences → About). TuxShell only
   links to the new release; it never downloads or installs anything itself.

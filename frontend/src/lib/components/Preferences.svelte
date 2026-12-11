@@ -26,6 +26,7 @@
   import * as HostIO from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/hostio/service'
   import * as SettingsService from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/settings/service'
   import * as Recordings from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/recordings/service'
+  import * as VSTheme from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/vstheme/service'
   import { MAX_GPU, perf } from '../perf.svelte'
 
   const REPO = 'https://github.com/vgrigolaia/TuxShell'
@@ -68,6 +69,21 @@
   function pickTheme(th: AppTheme) {
     const look = th.kind === 'dark' ? { dark: th.id } : { light: th.id }
     prefs.setLook(theme.mode === 'system' || theme.mode === th.kind ? look : { ...look, mode: th.kind })
+  }
+
+  let themeError = $state('')
+  let importingTheme = $state(false)
+  async function importTheme() {
+    themeError = ''
+    importingTheme = true
+    try {
+      const t = await VSTheme.Import()
+      if (t) prefs.addCustomTheme(t)
+    } catch (e) {
+      themeError = e instanceof Error ? e.message : String(e)
+    } finally {
+      importingTheme = false
+    }
   }
 
   const profileSections: Section[] = ['text', 'cursor', 'colours', 'scrolling', 'bell', 'command']
@@ -805,30 +821,45 @@
 
         {#each [['dark', 'Dark theme'], ['light', 'Light theme']] as const as [kind, title] (kind)}
           {@const chosen = kind === 'dark' ? theme.dark : theme.light}
-          {@const known = appThemes.some((x) => x.kind === kind && x.id === chosen)}
+          {@const list = [...appThemes, ...theme.imported].filter((x) => x.kind === kind)}
+          {@const known = list.some((x) => x.id === chosen)}
           <fieldset class="mb-6">
             <legend class={label}>{title}</legend>
             <div class="grid grid-cols-3 gap-2">
-              {#each appThemes.filter((x) => x.kind === kind) as th, i (th.id)}
+              {#each list as th, i (th.id)}
                 {@const c = previewColors(th)}
                 {@const on = chosen === th.id || (!known && i === 0)}
-                <label class="cursor-pointer rounded-xl border p-1.5 text-xs {on ? 'border-accent ring-1 ring-accent' : 'border-line hover:border-subtle'}">
-                  <input type="radio" class="sr-only" name="{id}-{kind}-theme" value={th.id} checked={on} onchange={() => pickTheme(th)} />
-                  <span class="flex h-14 gap-1 rounded-lg p-1.5" style:background={c.ground} aria-hidden="true">
-                    <span class="w-1/4 rounded-md border" style:background={c.panel} style:border-color={c.line}></span>
-                    <span class="flex flex-1 flex-col gap-1 rounded-md border p-1.5" style:background={c.panel} style:border-color={c.line}>
-                      <span class="h-1.5 w-3/4 rounded-full" style:background={c.text}></span>
-                      <span class="h-1.5 w-1/2 rounded-full opacity-60" style:background={c.text}></span>
-                      <span class="mt-auto h-2 w-1/3 rounded-full" style:background={c.accent}></span>
+                <div class="relative">
+                  <label class="block cursor-pointer rounded-xl border p-1.5 text-xs {on ? 'border-accent ring-1 ring-accent' : 'border-line hover:border-subtle'}">
+                    <input type="radio" class="sr-only" name="{id}-{kind}-theme" value={th.id} checked={on} onchange={() => pickTheme(th)} />
+                    <span class="flex h-14 gap-1 rounded-lg p-1.5" style:background={c.ground} aria-hidden="true">
+                      <span class="w-1/4 rounded-md border" style:background={c.panel} style:border-color={c.line}></span>
+                      <span class="flex flex-1 flex-col gap-1 rounded-md border p-1.5" style:background={c.panel} style:border-color={c.line}>
+                        <span class="h-1.5 w-3/4 rounded-full" style:background={c.text}></span>
+                        <span class="h-1.5 w-1/2 rounded-full opacity-60" style:background={c.text}></span>
+                        <span class="mt-auto h-2 w-1/3 rounded-full" style:background={c.accent}></span>
+                      </span>
                     </span>
-                  </span>
-                  <span class="mt-1.5 block px-1 text-fg">{th.name}</span>
-                  <span class="block px-1 pb-0.5 text-[11px] text-subtle">{th.note ?? '\u00a0'}</span>
-                </label>
+                    <span class="mt-1.5 block px-1 text-fg">{th.name}</span>
+                    <span class="block px-1 pb-0.5 text-[11px] text-subtle">{th.note ?? '\u00a0'}</span>
+                  </label>
+                  {#if th.imported}
+                    <button
+                      class="absolute right-2.5 bottom-2 grid size-6 place-items-center rounded-md text-subtle hover:bg-raised hover:text-danger-text"
+                      aria-label="Remove {th.name}"
+                      title="Remove this imported theme"
+                      onclick={() => prefs.removeCustomTheme(th.id)}><Icon name="trash" size={13} /></button>
+                  {/if}
+                </div>
               {/each}
             </div>
           </fieldset>
         {/each}
+        <div class="-mt-2 mb-6">
+          <button class="rounded-lg border border-line px-3 py-1.5 text-xs text-text hover:bg-raised hover:text-fg disabled:opacity-60" onclick={importTheme} disabled={importingTheme}>Import a VS Code theme…</button>
+          {#if themeError}<p class="mt-1.5 text-xs text-danger-text" role="alert">{themeError}</p>{/if}
+          <span class={hint}>Choose a theme's .json file; installed VS Code themes are in ~/.vscode/extensions/<em>extension</em>/themes/. Only its colours are read, and text is adjusted where needed so it stays readable. Importing a theme with the same name again replaces it.</span>
+        </div>
         <span class="{hint} -mt-4 mb-6 block">"Follow system" uses the dark theme while the desktop is dark and the light theme while it is light. Terminals set to "Match app theme" (Colours) take the theme's terminal colours.</span>
 
         <fieldset class="mb-6">

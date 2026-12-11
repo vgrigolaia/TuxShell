@@ -30,6 +30,8 @@ type Settings struct {
 	LightTheme string `json:"lightTheme"`
 	// Accent is "#rrggbb" to replace the theme's accent colour, or "" to keep it.
 	Accent string `json:"accent"`
+	// CustomThemes are app themes imported from VS Code theme files.
+	CustomThemes []CustomTheme `json:"customThemes"`
 	// HostsSidebar shows the hosts sidebar.
 	HostsSidebar bool `json:"hostsSidebar"`
 	// SidebarWidth is the hosts sidebar's width in pixels, set by dragging its
@@ -185,6 +187,72 @@ type Palette struct {
 	Colors     []string `json:"colors"`
 }
 
+// ThemeColors are the base colours of an app theme; the UI derives the rest.
+type ThemeColors struct {
+	Ground  string `json:"ground"`
+	Panel   string `json:"panel"`
+	Raised  string `json:"raised"`
+	Field   string `json:"field"`
+	Line    string `json:"line"`
+	Fg      string `json:"fg"`
+	Text    string `json:"text"`
+	Muted   string `json:"muted"`
+	Accent  string `json:"accent"`
+	Success string `json:"success"`
+	Warning string `json:"warning"`
+	Danger  string `json:"danger"`
+}
+
+// CustomTheme is an imported app theme with its own terminal colours.
+type CustomTheme struct {
+	ID       string      `json:"id"`
+	Name     string      `json:"name"`
+	Kind     string      `json:"kind"`
+	Colors   ThemeColors `json:"colors"`
+	Terminal Palette     `json:"terminal"`
+}
+
+// MaxCustomThemes caps the imported themes kept in settings.
+const MaxCustomThemes = 30
+
+var customThemeIDRe = regexp.MustCompile(`^vscode-[0-9a-f]{12}$`)
+
+// valid reports whether every base colour is "#rrggbb" (lower case after trimming).
+func (c *ThemeColors) valid() bool {
+	for _, v := range []*string{&c.Ground, &c.Panel, &c.Raised, &c.Field, &c.Line, &c.Fg, &c.Text, &c.Muted, &c.Accent, &c.Success, &c.Warning, &c.Danger} {
+		*v = strings.ToLower(strings.TrimSpace(*v))
+		if !colorRe.MatchString(*v) {
+			return false
+		}
+	}
+	return true
+}
+
+// cleanCustomThemes drops themes with a bad id, kind or colour, and repeats.
+func cleanCustomThemes(in []CustomTheme) []CustomTheme {
+	out := []CustomTheme{}
+	seen := map[string]bool{}
+	for _, t := range in {
+		if len(out) == MaxCustomThemes {
+			break
+		}
+		if !customThemeIDRe.MatchString(t.ID) || seen[t.ID] || (t.Kind != "dark" && t.Kind != "light") || !t.Colors.valid() {
+			continue
+		}
+		t.Name = strings.Join(strings.Fields(t.Name), " ")
+		if t.Name == "" {
+			t.Name = "Imported theme"
+		}
+		if len([]rune(t.Name)) > 40 {
+			t.Name = string([]rune(t.Name)[:40])
+		}
+		t.Terminal.normalize()
+		seen[t.ID] = true
+		out = append(out, t)
+	}
+	return out
+}
+
 // NamedProfile is a profile the user created, chosen per host.
 type NamedProfile struct {
 	// ID is what hosts refer to; it never changes when the profile is renamed.
@@ -237,6 +305,7 @@ func Defaults() Settings {
 		Theme:         "dark",
 		DarkTheme:     "tuxshell-dark",
 		LightTheme:    "tuxshell-light",
+		CustomThemes:  []CustomTheme{},
 		HostsSidebar:  true,
 		HostStatus:    true,
 		TabsPosition:  "left",
@@ -341,6 +410,7 @@ func (s *Settings) normalize() {
 	if !schemeRe.MatchString(s.LightTheme) {
 		s.LightTheme = d.LightTheme
 	}
+	s.CustomThemes = cleanCustomThemes(s.CustomThemes)
 	s.Accent = strings.ToLower(strings.TrimSpace(s.Accent))
 	if s.Accent != "" && !colorRe.MatchString(s.Accent) {
 		s.Accent = ""
