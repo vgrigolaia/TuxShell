@@ -45,9 +45,10 @@ export class CommandMarks {
       term.onResize(() => this.schedule()),
       term.buffer.onBufferChange(() => this.schedule()),
     )
-    // Drawn over the scrollbar's track; only the marks take clicks.
+    // Drawn over the scrollbar (xterm.css puts it at z-index 11), so a click on a
+    // mark reaches the mark and not the track; only the marks take clicks.
     this.ruler = document.createElement('div')
-    Object.assign(this.ruler.style, { position: 'absolute', top: '0', right: '0', bottom: '0', width: '12px', pointerEvents: 'none', zIndex: '10' })
+    Object.assign(this.ruler.style, { position: 'absolute', top: '0', right: '0', bottom: '0', width: '12px', pointerEvents: 'none', zIndex: '12' })
     this.ruler.setAttribute('aria-hidden', 'true')
     host.appendChild(this.ruler)
   }
