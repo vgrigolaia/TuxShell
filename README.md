@@ -19,14 +19,23 @@ Website: [tuxshell.io](https://tuxshell.io)
 ![Home with your hosts, grouped and with live status](docs/screenshots/home.png)
 *Home: your hosts by group, with status, search and quick connect.*
 
+![Ctrl+K with three hosts selected and the Open 3 in split button](docs/screenshots/quick-select.png)
+*Open several hosts at once: select them in Ctrl+K, then open them side by side in one tab or each in its own tab.*
+
 ![Adding a remote desktop host](docs/screenshots/remote-desktop.png)
 *Remote desktops (RDP) sit next to your SSH hosts, with an SSH jump host if you need one.*
 
 ![File panel next to a terminal](docs/screenshots/files.png)
 *File browser beside the terminal: upload, download, rename and edit.*
 
+![A terminal with red command marks on its scrollbar](docs/screenshots/command-marks.png)
+*Command marks: a red mark on the scrollbar for each command; click one to jump back to where its output began.*
+
 ![Light theme](docs/screenshots/light-theme.png)
-*Dark and light themes.*
+*The light theme.*
+
+![Preferences, Appearance, with the theme cards](docs/screenshots/themes.png)
+*15 themes: pick a dark and a light one, set your own accent colour, or import a VS Code theme.*
 
 ![TuxShell on macOS](docs/screenshots/macos.png)
 *On macOS (beta): the system's window buttons and ⌘ shortcuts.*
