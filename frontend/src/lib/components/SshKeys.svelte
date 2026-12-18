@@ -42,8 +42,8 @@
   <div class="mt-3 rounded-lg border border-line bg-ground px-3 py-2.5 text-xs leading-relaxed text-muted">
     <p><span class="font-medium text-fg">Key pair:</span> the private key stays in ~/.ssh on this computer; you put the public key on a server (in ~/.ssh/authorized_keys) to log in without a password.</p>
     <p class="mt-1.5">
-      <span class="font-medium text-fg">Post-quantum:</span> your connections are already protected against “record now, decrypt later” by OpenSSH's post-quantum key exchange
-      (ML-KEM), whatever key you use. A post-quantum key (ML-DSA) also protects the login itself, but only servers with a new OpenSSH accept it — keep an Ed25519
+      <span class="font-medium text-fg">Post-quantum:</span> when this computer and the server both run OpenSSH 9.0 or newer, the connection is already protected
+      against “record now, decrypt later” by a post-quantum key exchange (ML-KEM since OpenSSH 10, sntrup761 before), whatever key you use. A post-quantum key (ML-DSA) also protects the login itself, but only servers with a new OpenSSH accept it — keep an Ed25519
       key for the others. TuxShell turns post-quantum keys on for the hosts that use them; to use one outside TuxShell, add
       <span class="font-mono">PubkeyAcceptedAlgorithms +ssh-mldsa44-ed25519</span> to ~/.ssh/config.
     </p>

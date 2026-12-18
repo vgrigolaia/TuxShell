@@ -48,6 +48,10 @@ Website: [tuxshell.io](https://tuxshell.io)
   ICMP, never by opening SSH connections; can be turned off. Test a host's login from its form.
 - **Quick connect** (Ctrl+K, ⌘K on macOS): fuzzy search your hosts, snippets, tunnels and actions, or
   type `user@host:port`. Open a result in a split.
+- **Open several hosts at once**: in Ctrl+K or on Home, click hosts to select them (Tab in Ctrl+K,
+  Shift+click for a range on Home), then *Open in split* (Enter) puts them side by side in one tab, ready
+  for broadcast typing, or *Open as tabs* (Shift+Enter) gives each its own tab. Double-click or Enter on
+  one host connects to it alone. In the hosts list, Ctrl+click or Shift+click does the same.
 - **Snippets**: saved commands, pasted into the terminal from Ctrl+K. They never run until
   you press Enter.
 - **Tunnels**: local port forwards and SOCKS proxies through a saved host, listening on
@@ -128,7 +132,11 @@ Website: [tuxshell.io](https://tuxshell.io)
   only, scrollbar, zoom, each with its keys. Ctrl+mouse wheel zooms text. Pasting text with
   line breaks shows it first and asks (Preferences → General → *Ask before pasting several
   lines*), so a paste can't run commands you didn't mean to.
-- **Dark and light themes**, or follow the system.
+- **Command marks**: every command you run is marked on the scrollbar; click a mark or press Ctrl+Up /
+  Ctrl+Down to get back to the start of a long output. Nothing is installed on the server.
+- **Themes**: TuxShell Dark and Light plus Dark Modern and Light Modern (VS Code colours), Dracula, Nord, One Dark,
+  Gruvbox, Solarized, Catppuccin, Tokyo Night and GitHub; pick a dark and a light one, follow the system,
+  choose your own accent colour, or import any VS Code colour theme from its .json file.
 - **About and updates** (Preferences → About): the version and project links. Check for
   updates on request and at startup (on by default; turn it off in Preferences → About). TuxShell only
   links to the new release; it never downloads or installs anything itself.
@@ -172,24 +180,24 @@ Or download a package from the releases page and install it:
 
 ```sh
 # Fedora, RHEL, AlmaLinux, Rocky Linux
-sudo dnf install ./tuxshell-1.8.2-1.x86_64.rpm
+sudo dnf install ./tuxshell-1.9.0-1.x86_64.rpm
 
 # Debian, Ubuntu
-sudo apt install ./tuxshell_1.8.2-1_amd64.deb
+sudo apt install ./tuxshell_1.9.0-1_amd64.deb
 ```
 
 Or run the AppImage on any distribution:
 
 ```sh
-chmod +x TuxShell-1.8.2-x86_64.AppImage
-./TuxShell-1.8.2-x86_64.AppImage
+chmod +x TuxShell-1.9.0-x86_64.AppImage
+./TuxShell-1.9.0-x86_64.AppImage
 ```
 
 Or install the Flatpak on any distribution with [Flatpak and Flathub set up](https://flathub.org/setup).
 The GNOME runtime it needs is installed from Flathub along with it:
 
 ```sh
-flatpak install --user TuxShell-1.8.2-x86_64.flatpak
+flatpak install --user TuxShell-1.9.0-x86_64.flatpak
 flatpak run io.github.vgrigolaia.TuxShell
 ```
 
@@ -383,9 +391,9 @@ Then:
 task dev       # run with live reload
 task build     # build bin/tuxshell
 task package   # build .rpm, .deb and AppImage into bin/
-task tools     # once: golangci-lint and gitleaks for task lint
-task lint      # golangci-lint, gitleaks secret scan, svelte-check
-task test      # Go tests
+task tools     # once: golangci-lint, gitleaks and govulncheck for task lint
+task lint      # golangci-lint, gitleaks secret scan, govulncheck, svelte-check
+task test      # Go and frontend (Vitest) tests
 ```
 
 If the window stays blank on Wayland, try `WEBKIT_DISABLE_DMABUF_RENDERER=1 task dev`.

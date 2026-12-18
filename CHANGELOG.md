@@ -5,6 +5,34 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-18
+
+### Added
+
+- Open several hosts at once: in Ctrl+K and on Home, a click selects a host (Tab in Ctrl+K, Shift+click for
+  a range on Home). *Open in split* (Enter) puts them side by side in one tab, *Open as tabs* (Shift+Enter)
+  opens each in its own tab. Double-click or Enter connects to one host as before. The hosts list gets an
+  *As tabs* button next to *Open in tiles*.
+- *Report a problem* (Preferences → About) opens a GitHub bug form with your TuxShell version, system, install
+  type and OpenSSH version already filled in. *Copy diagnostics* includes them too. Nothing is sent by itself.
+- App themes (Preferences → Appearance): Dark Modern and Light Modern (VS Code colours), Dracula, Nord,
+  One Dark, Gruvbox Dark, Solarized Dark and Light, Catppuccin Mocha and Latte, Tokyo Night, GitHub Dark and
+  Light. Pick one dark and one light theme; *Follow system* switches between them. Terminals set to *Match app
+  theme* take the theme's terminal colours. An accent colour of your choice can replace the theme's.
+- Import a VS Code colour theme (Preferences → Appearance → *Import a VS Code theme…*): pick its .json file
+  (installed themes are in ~/.vscode/extensions/…/themes/) and it becomes an app theme with its own terminal
+  colours. Only the colours are read; text is adjusted where needed so it stays readable.
+- Command marks: each command you run gets a red mark on the scrollbar (hover shows the command, click goes
+  there and lights its line up). Ctrl+Up / Ctrl+Down (or the terminal menu) scroll to the previous or next
+  command, e.g. back to the start of a long log. Enter on an empty prompt marks nothing. Works on any server, nothing is installed there; shells
+  that report their prompts (OSC 133) are marked by the prompt. Full-screen programs such as vim and less keep
+  Ctrl+Up/Down. Preferences → General → *Mark commands on the scrollbar* (on by default).
+
+### Fixed
+
+- Preferences → Security → SSH keys says exactly when connections already use post-quantum key exchange
+  (OpenSSH 9.0 or newer on both ends).
+
 ## [1.8.2] - 2026-12-10
 
 ### Added
@@ -540,6 +568,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.9.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.9.0
 [1.8.2]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.2
 [1.8.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.1
 [1.8.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.0

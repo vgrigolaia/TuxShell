@@ -230,7 +230,7 @@
   }
 
   // What each shortcut does (Preferences → Shortcuts changes the keys).
-  const run: Record<Exclude<ActionId, 'copy' | 'paste'>, () => void> = {
+  const run: Record<Exclude<ActionId, 'copy' | 'paste' | 'prevCommand' | 'nextCommand'>, () => void> = {
     quickConnect: () => !importOpen && openQuick(null),
     preferences: () => (prefsOpen = true),
     toggleHosts: () => toggleHosts(),
@@ -293,7 +293,7 @@
     // paste are left to the terminal, which knows about the selection.
     const onKey = (e: KeyboardEvent) => {
       const id = keybindings.match(e)
-      if (!id || id === 'copy' || id === 'paste') return
+      if (!id || id === 'copy' || id === 'paste' || id === 'prevCommand' || id === 'nextCommand') return
       e.preventDefault()
       e.stopPropagation()
       run[id]()
@@ -517,6 +517,7 @@
         onNew={(group) => (panel = { kind: 'host', host: { ...emptyHost(), group: group ?? '' } })}
         onImport={() => openImport()}
         onOpenTiles={openSplit}
+        onOpenTabs={(hosts) => hosts.forEach(connect)}
         openTabs={tabsLeft ? openTabsList : undefined}
         width={sidebarWidth}
       />
@@ -576,6 +577,8 @@
         onDuplicate={duplicate}
         onDelete={(host) => (deleting = host)}
         onConnectTarget={(target) => open({ kind: 'target', target }, target)}
+        onOpenSplit={openSplit}
+        onOpenTabs={(hosts) => hosts.forEach(connect)}
         onNew={(group) => (panel = { kind: 'host', host: { ...emptyHost(), group: group ?? '' } })}
         onImport={openImport}
         onOpenHostList={openHostList}
@@ -698,6 +701,7 @@
     onNewHost={() => (panel = { kind: 'host', host: emptyHost() })}
     onImport={() => openImport()}
     onOpenSplit={splitInto ? undefined : openSplit}
+    onOpenTabs={splitInto ? undefined : (hosts) => hosts.forEach(connect)}
     onSnippet={!home && active ? pasteSnippet : undefined}
     onLayout={splitInto ? undefined : (l) => layouts.open(l)}
   />

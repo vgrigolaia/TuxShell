@@ -73,7 +73,7 @@
           cursorBlink: false,
           fontFamily: prefs.fontFamily,
           fontSize: prefs.fontSize,
-          theme: profileTheme(prefs.value.terminal, theme.resolved),
+          theme: profileTheme(prefs.value.terminal, theme.terminal),
           scrollback: 1000,
         })
         term.open(screen)

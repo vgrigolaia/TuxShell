@@ -37,3 +37,11 @@ export function Managed(): $CancellablePromise<boolean> {
 export function Repo(): $CancellablePromise<string> {
     return $Call.ByID(6481971);
 }
+
+/**
+ * System returns facts about this computer for "Report a problem" and
+ * "Copy diagnostics".
+ */
+export function System(): $CancellablePromise<$models.System> {
+    return $Call.ByID(2625979298);
+}

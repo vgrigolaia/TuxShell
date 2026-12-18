@@ -92,6 +92,11 @@
   </branding>
 
   <releases>
+    <release version="1.9.0" date="2026-12-18">
+      <description>
+        <p>Open several hosts at once from Ctrl+K or the Home page, side by side in one tab or each in its own tab. Pick from fifteen app themes, set your own accent colour, or import a VS Code colour theme. Each command you run gets a mark on the terminal's scrollbar, and Ctrl+Up and Ctrl+Down jump back to the start of a long output. Report a problem opens a GitHub bug form with your version and system already filled in.</p>
+      </description>
+    </release>
     <release version="1.8.2" date="2026-12-10">
       <description>
         <p>Copy files and folders from one server to another in the Files panel: Copy on one, Paste here on the other. The data goes through TuxShell, so nothing is saved on your computer and the servers don't need to reach each other. Make SSH keys from the Home page, including post-quantum keys where your OpenSSH supports them, add a key to a server you are logged in to, and test that the server accepts it.</p>

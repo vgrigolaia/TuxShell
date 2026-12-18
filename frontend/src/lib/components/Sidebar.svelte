@@ -27,12 +27,14 @@
     onImport: () => void
     /** Opens the selected hosts as tiles of one tab. */
     onOpenTiles: (hosts: Host[]) => void
+    /** Opens the selected hosts, each in its own tab. */
+    onOpenTabs: (hosts: Host[]) => void
     /** The open tabs, shown above the hosts (Preferences → Open tabs). */
     openTabs?: Snippet
     /** Width in pixels, dragged by the user; 0 for the default. */
     width?: number
   }
-  let { selectedId, onConnect, onEdit, onConnectAs, onDuplicate, onDelete, onNew, onImport, onOpenTiles, openTabs, width = 0 }: Props = $props()
+  let { selectedId, onConnect, onEdit, onConnectAs, onDuplicate, onDelete, onNew, onImport, onOpenTiles, onOpenTabs, openTabs, width = 0 }: Props = $props()
 
   const COLLAPSED_KEY = 'tuxshell.sidebar.collapsed'
 
@@ -395,6 +397,11 @@
 
   const pickedHosts = $derived(hostStore.list.filter((h) => picked.has(h.id)))
 
+  function openPickedTabs() {
+    onOpenTabs(pickedHosts)
+    picked.clear()
+  }
+
   function openTiles() {
     onOpenTiles(pickedHosts.slice(0, MAX_PANES))
     picked.clear()
@@ -617,16 +624,27 @@
           {pickedHosts.length} picked{pickedHosts.length > MAX_PANES ? ` · first ${MAX_PANES} open` : ''} ·
           <button class="underline hover:text-fg" onclick={() => picked.clear()}>clear</button>
         {:else}
-          {keys('Ctrl+click')} hosts, then
+          {keys('Ctrl+click')} or Shift+click hosts to open them together
         {/if}
       </span>
-      <button
-        class="h-8 rounded-[9px] bg-accent text-[12.5px] font-semibold text-on-accent hover:bg-accent/90 disabled:opacity-40"
-        disabled={pickedHosts.length === 0}
-        onclick={openTiles}
-      >
-        Open {pickedHosts.length ? Math.min(pickedHosts.length, MAX_PANES) : ''} in tiles
-      </button>
+      <div class="flex gap-1.5">
+        <button
+          class="h-8 flex-1 rounded-[9px] bg-accent text-[12.5px] font-semibold text-on-accent hover:bg-accent/90 disabled:opacity-40"
+          disabled={pickedHosts.length === 0}
+          title="All in one tab, side by side, ready to broadcast"
+          onclick={openTiles}
+        >
+          Open {pickedHosts.length ? Math.min(pickedHosts.length, MAX_PANES) : ''} in tiles
+        </button>
+        <button
+          class="h-8 rounded-[9px] border border-line px-2.5 text-[12.5px] text-muted hover:bg-panel hover:text-fg disabled:opacity-40"
+          disabled={pickedHosts.length === 0}
+          title="Each host in its own tab"
+          onclick={openPickedTabs}
+        >
+          As tabs
+        </button>
+      </div>
     </div>
   {/if}
 </aside>

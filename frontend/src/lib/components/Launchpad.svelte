@@ -7,6 +7,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { onMount } from 'svelte'
+  import { SvelteSet } from 'svelte/reactivity'
+  import { MAX_PANES } from '../layout'
   import * as SshConfig from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/sshconfig/service'
   import { JUMP_GROUP, NO_GROUP, describe, hostStore, type Host } from '../hosts.svelte'
   import { hostStatus } from '../status.svelte'
@@ -54,14 +56,46 @@
     onPreferences: () => void
     /** Saves all open tabs as a layout; missing when none is open. */
     onSaveTabs?: () => void
+    /** Opens several hosts as panes of one new tab. */
+    onOpenSplit: (hosts: Host[]) => void
+    /** Opens several hosts, each in its own tab. */
+    onOpenTabs: (hosts: Host[]) => void
     /** Which Home section shows. */
     page?: 'hosts' | 'layouts' | 'snippets' | 'tunnels' | 'history'
   }
-  let { selectedId, onEdit, onConnect, onConnectAs, onDuplicate, onDelete, onConnectTarget, onNew, onImport, onOpenHostList, onPreferences, onSaveTabs, editor, openTabs, page = $bindable('hosts') }: Props = $props()
+  let { selectedId, onEdit, onConnect, onConnectAs, onDuplicate, onDelete, onConnectTarget, onNew, onImport, onOpenHostList, onPreferences, onSaveTabs, onOpenSplit, onOpenTabs, editor, openTabs, page = $bindable('hosts') }: Props = $props()
 
   let query = $state('')
-  // A click only marks a card; double-click or Enter connects, right-click has the rest.
+  // A click marks a card (click more to open several together; Shift+click
+  // marks a range); double-click or Enter connects, right-click has the rest.
   let marked = $state<number | null>(null)
+  const picks = new SvelteSet<number>()
+
+  function onCardClick(e: MouseEvent, h: Host) {
+    // The second click of a double-click connects (ondblclick), so it doesn't unmark.
+    if (swallowClick || e.detail > 1) return
+    const ids = cards.map((c) => c.id)
+    if (e.shiftKey && marked !== null && ids.includes(marked)) {
+      const [a, b] = [ids.indexOf(marked), ids.indexOf(h.id)].sort((x, y) => x - y)
+      for (const id of ids.slice(a, b + 1)) picks.add(id)
+    } else if (picks.has(h.id)) picks.delete(h.id)
+    else picks.add(h.id)
+    marked = h.id
+  }
+
+  const pickedHosts = $derived(hostStore.list.filter((h) => picks.has(h.id)))
+
+  function openPicked(how: 'split' | 'tabs') {
+    const hosts = pickedHosts
+    picks.clear()
+    if (how === 'split') onOpenSplit(hosts.slice(0, MAX_PANES))
+    else onOpenTabs(hosts)
+  }
+
+  function connectOne(h: Host) {
+    picks.clear()
+    onConnect(h)
+  }
   let menu = $state<{ x: number; y: number; host: Host } | null>(null)
 
   function openMenu(e: MouseEvent | KeyboardEvent, host: Host) {
@@ -78,7 +112,7 @@
   function onCardKey(e: KeyboardEvent, host: Host) {
     if (e.key === 'Enter') {
       e.preventDefault()
-      onConnect(host)
+      connectOne(host)
     } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) openMenu(e, host)
   }
 
@@ -371,12 +405,13 @@
         {@const off = st === 'down'}
         <li class="group relative">
           <button
-            class="card flex h-full w-full select-none flex-col gap-3.5 rounded-[20px] p-[18px] text-left {h.id === selectedId || h.id === marked ? 'card-selected' : ''} {off ? 'card-off' : 'bg-panel'}"
-            title="Double-click or Enter to connect · right-click for more"
+            class="card flex h-full w-full select-none flex-col gap-3.5 rounded-[20px] p-[18px] text-left {h.id === selectedId || picks.has(h.id) ? 'card-selected' : ''} {off ? 'card-off' : 'bg-panel'}"
+            title="Click to select (several open together) · double-click or Enter to connect · right-click for more"
             aria-haspopup="menu"
-            onclick={() => !swallowClick && (marked = h.id)}
+            aria-pressed={picks.has(h.id)}
+            onclick={(e) => onCardClick(e, h)}
             onpointerdown={(e) => startDrag(e, h)}
-            ondblclick={() => onConnect(h)}
+            ondblclick={() => connectOne(h)}
             oncontextmenu={(e) => openMenu(e, h)}
             onkeydown={(e) => onCardKey(e, h)}
           >
@@ -409,6 +444,21 @@
         </li>
       {/each}
     </ul>
+
+    {#if pickedHosts.length >= 2}
+      <div class="sticky bottom-0 mt-auto flex items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 shadow-2xl" role="toolbar" aria-label="Selected hosts">
+        <span class="min-w-0 flex-1 truncate text-[13px] text-muted" title={pickedHosts.map((h) => h.name).join(', ')}>
+          <span class="font-semibold text-fg">{pickedHosts.length} selected</span> · {pickedHosts.map((h) => h.name).join(', ')}
+        </span>
+        <button class="shrink-0 text-[13px] text-muted hover:text-fg" onclick={() => picks.clear()}>Clear</button>
+        <button class="shrink-0 rounded-xl border border-line px-3 py-2 text-[13px] text-muted hover:bg-raised hover:text-fg" title="Each host in its own tab" onclick={() => openPicked('tabs')}>Open as tabs</button>
+        <button
+          class="shrink-0 rounded-xl bg-accent px-3 py-2 text-[13px] font-semibold text-on-accent hover:bg-accent/90"
+          title={pickedHosts.length > MAX_PANES ? `One tab holds ${MAX_PANES} panes: the first ${MAX_PANES} open` : 'All in one tab, side by side, ready to broadcast'}
+          onclick={() => openPicked('split')}>Open {Math.min(pickedHosts.length, MAX_PANES)} in split</button
+        >
+      </div>
+    {/if}
   </main>
 
   {@render editor?.()}
