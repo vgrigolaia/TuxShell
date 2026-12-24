@@ -381,7 +381,7 @@ ssh uses it through your usual `SSH_AUTH_SOCK`.
 
 ## Build from source
 
-Requirements: Go 1.26+, Node.js 22+, [Task](https://taskfile.dev) and the Wails v3 CLI
+Requirements: Go 1.27+, Node.js 22+, [Task](https://taskfile.dev) and the Wails v3 CLI
 (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.28`).
 
 System packages:
