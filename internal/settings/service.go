@@ -23,6 +23,9 @@ type Service struct {
 	mu         sync.Mutex
 	current    Settings
 	fileExists bool
+	// loadFailed: settings.json exists but couldn't be read, so the defaults are in use. Cloud sync leaves layouts
+	// and the group order alone until the user saves (it would push "no layouts" everywhere, or overwrite the file).
+	loadFailed bool
 
 	// OnChange, when set, runs after the frontend saved a change to what syncs (layouts, group order).
 	OnChange func()
@@ -52,7 +55,7 @@ func NewService(path string) *Service {
 	if err != nil {
 		log.Printf("settings: %v (using defaults)", err)
 	}
-	svc := &Service{path: path, etcShells: "/etc/shells", current: s, fileExists: exists}
+	svc := &Service{path: path, etcShells: "/etc/shells", current: s, fileExists: exists, loadFailed: err != nil}
 	// A shell that was removed from /etc/shells falls back to $SHELL.
 	if svc.current.Terminal.Shell != "" && !svc.shellAllowed(svc.current.Terminal.Shell) {
 		svc.current.Terminal.Shell = ""
@@ -97,7 +100,7 @@ func (s *Service) Save(in Settings) (Settings, error) {
 		s.mu.Unlock()
 		return Settings{}, err
 	}
-	s.current, s.fileExists = in, true
+	s.current, s.fileExists, s.loadFailed = in, true, false
 	onChange := s.OnChange
 	s.mu.Unlock()
 	if changed && onChange != nil {
@@ -112,6 +115,14 @@ func Synced(s *Service) (layouts []Layout, groupOrder []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.current.Layouts, s.current.GroupOrder
+}
+
+// SyncReady reports whether cloud sync may read and change the layouts and group order: false while a settings file
+// that couldn't be read is replaced by the defaults (until the user saves).
+func SyncReady(s *Service) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.loadFailed
 }
 
 // UpdateSynced lets cloud sync change the layouts and group order and stores the result. It returns the layouts and

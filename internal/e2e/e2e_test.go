@@ -8,7 +8,7 @@ import (
 )
 
 // The cheapest Argon2 settings the check allows, to keep tests fast.
-var testKDF = KDFParams{Alg: "argon2id", Version: 1, Memory: 64 * 1024, Time: 2, Threads: 1}
+var testKDF = KDFParams{Alg: "argon2id", Version: 1, Memory: 64 * 1024, Time: 3, Threads: 4}
 
 func mustSK(t *testing.T) SecretKey {
 	t.Helper()
@@ -83,7 +83,8 @@ func TestDeriveAccountKeys(t *testing.T) {
 func TestKDFParamsChecked(t *testing.T) {
 	for _, p := range []KDFParams{
 		{Alg: "argon2id", Version: 1, Memory: 1024, Time: 3, Threads: 4},
-		{Alg: "argon2id", Version: 1, Memory: 65536, Time: 1, Threads: 4},
+		{Alg: "argon2id", Version: 1, Memory: 65536, Time: 2, Threads: 4},
+		{Alg: "argon2id", Version: 1, Memory: 512 * 1024, Time: 3, Threads: 4}, // 512 MiB: a server can't make us use that
 		{Alg: "scrypt", Version: 1, Memory: 65536, Time: 3, Threads: 4},
 	} {
 		if _, err := DeriveAccountKeys("pw", SecretKey{}, "a@b.c", p); err == nil {

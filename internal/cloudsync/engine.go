@@ -26,6 +26,8 @@ type Engine struct {
 
 	// Applied counts the records the last Sync changed here (so the UI knows to reload).
 	Applied int
+	// AllowDeletes lets this Sync delete more than half of a kind's synced records (see MassDeleteError).
+	AllowDeletes bool
 
 	cache map[string]map[int64][]byte // kind → local id → payload, filled per Sync
 }
@@ -40,6 +42,37 @@ type envelope struct {
 }
 
 const maxAttempts = 5
+
+// Limits on one pull, far above what a vault holds (the service allows 10,000 items), so a broken or hostile server
+// can't keep the app busy forever.
+const (
+	maxPages = 1000
+	maxItems = 100_000
+)
+
+// massDeleteMin is the smallest number of deletions that needs a confirmation when it's more than half of a kind.
+const massDeleteMin = 3
+
+// MassDeleteError stops a push that would delete more than half of a kind's synced records (and at least
+// massDeleteMin) on every computer. That usually means data went missing here (a restored backup, a new hosts.db),
+// not that the user deleted them. The user decides: delete everywhere, or bring them back.
+type MassDeleteError struct {
+	Kind  string
+	Count int
+	Total int
+}
+
+func (e *MassDeleteError) Error() string {
+	return fmt.Sprintf("%d of %d synced %s records were deleted on this computer", e.Count, e.Total, e.Kind)
+}
+
+// readier is implemented by a Local that can't always sync every kind (settings that couldn't be read).
+type readier interface{ Ready(kind string) bool }
+
+func (e *Engine) ready(kind string) bool {
+	r, ok := e.Local.(readier)
+	return !ok || r.Ready(kind)
+}
 
 // Sync pulls remote changes, then pushes local ones. A push that races with another computer pulls again.
 func (e *Engine) Sync(ctx context.Context) error {
@@ -122,35 +155,40 @@ func (e *Engine) remove(kind string, id int64) error {
 }
 
 // pull fetches every change since the cursor, then applies them in kind order (hosts before the tunnels and layouts
-// that point to them), whatever order the server wrote them in.
+// that point to them), whatever order the server wrote them in. Items that can't be stored here yet are kept in the
+// pending list and tried again on every sync.
 func (e *Engine) pull(ctx context.Context) error {
 	v := e.Session.Personal
 	cursor, err := e.State.cursor(v.ID)
 	if err != nil {
 		return err
 	}
-	type change struct {
-		it    RemoteItem
-		env   envelope
-		order int
+	pending, err := e.State.pendingItems()
+	if err != nil {
+		return err
 	}
-	var all []change
+	byID := make(map[string]RemoteItem, len(pending))
+	for _, it := range pending {
+		if it.KeyGen == v.KeyGen { // one sealed with an older vault key has a newer version on the server
+			byID[it.ID] = it
+		}
+	}
 	next := cursor
-	for {
+	for pages := 0; ; pages++ {
+		if pages == maxPages || len(byID) > maxItems {
+			return fmt.Errorf("%w: too many changes", ErrServerData)
+		}
 		page, err := e.Client.changes(ctx, v.ID, next)
 		if err != nil {
 			return err
 		}
 		for _, it := range page.Items {
-			c := change{it: it}
-			if c.env, err = e.open(it); err != nil {
-				return fmt.Errorf("item %s: %w: %w", it.ID, ErrServerData, err)
+			if old, ok := byID[it.ID]; !ok || it.Version >= old.Version {
+				byID[it.ID] = it
 			}
-			c.order = kindOrder(c.env.Kind)
-			if c.env.Deleted {
-				c.order = len(kinds) + 1 // deletions last
-			}
-			all = append(all, c)
+		}
+		if page.More && page.Cursor <= next {
+			return fmt.Errorf("%w: the change list doesn't move on", ErrServerData)
 		}
 		if page.Cursor > next {
 			next = page.Cursor
@@ -159,9 +197,38 @@ func (e *Engine) pull(ctx context.Context) error {
 			break
 		}
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].order < all[j].order })
+	type change struct {
+		it    RemoteItem
+		env   envelope
+		order int
+	}
+	all := make([]change, 0, len(byID))
+	for _, it := range byID {
+		c := change{it: it}
+		if c.env, err = e.open(it); err != nil {
+			return fmt.Errorf("item %s: %w: %w", it.ID, ErrServerData, err)
+		}
+		c.order = kindOrder(c.env.Kind)
+		if c.env.Deleted {
+			c.order = len(kinds) + 1 // deletions last
+		}
+		all = append(all, c)
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].order != all[j].order {
+			return all[i].order < all[j].order
+		}
+		return all[i].it.Seq < all[j].it.Seq
+	})
 	for _, c := range all {
-		if err := e.apply(c.it, c.env); err != nil {
+		err := e.apply(c.it, c.env)
+		switch {
+		case errors.Is(err, ErrSkip):
+			err = e.State.setPending(c.it)
+		case err == nil:
+			err = e.State.dropPending(c.it.ID)
+		}
+		if err != nil {
 			return fmt.Errorf("item %s: %w", c.it.ID, err)
 		}
 	}
@@ -181,7 +248,8 @@ func kindOrder(kind string) int {
 	return len(kinds)
 }
 
-// apply brings one remote change here. env is the opened item; env.Deleted for a (sealed) deletion.
+// apply brings one remote change here. env is the opened item; env.Deleted for a (sealed) deletion. ErrSkip means
+// it can't be stored here yet (kept pending).
 func (e *Engine) apply(it RemoteItem, env envelope) error {
 	m, known, err := e.State.byItem(it.ID)
 	if err != nil {
@@ -206,6 +274,9 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 		if known && m.Kind != env.Kind {
 			return fmt.Errorf("%w: a deletion changed kind", ErrServerData)
 		}
+		if known && !e.ready(m.Kind) {
+			return ErrSkip
+		}
 		if known && exists && !editedHere {
 			if err := e.remove(m.Kind, m.LocalID); err != nil {
 				return err
@@ -218,8 +289,8 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 	if known && m.Kind != env.Kind {
 		return errors.New("item changed kind")
 	}
-	if !knownKind(env.Kind) {
-		return nil // from a newer TuxShell; leave it for that version
+	if !knownKind(env.Kind) || !e.ready(env.Kind) {
+		return ErrSkip // from a newer TuxShell (kept for when this one is updated), or can't be stored right now
 	}
 	if singleton(env.Kind) {
 		return e.applySingleton(it, env)
@@ -238,10 +309,7 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 		localID = m.LocalID
 	}
 	rec, err := e.put(env.Kind, localID, env.Data)
-	if errors.Is(err, ErrSkip) {
-		return nil // can't be stored here (its host isn't on this computer); left out
-	}
-	if err != nil {
+	if err != nil { // ErrSkip: can't be stored here yet (its host isn't on this computer)
 		return err
 	}
 	if editedHere {
@@ -256,9 +324,6 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 // computers made the record before seeing each other's, the item seen last becomes the linked one.
 func (e *Engine) applySingleton(it RemoteItem, env envelope) error {
 	rec, err := e.put(env.Kind, 1, env.Data)
-	if errors.Is(err, ErrSkip) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}
@@ -368,9 +433,34 @@ func (e *Engine) sealEnvelope(itemID string, version uint64, env envelope) ([]by
 	return e2e.SealItem(e.Session.Personal.Key, e.ref(itemID, version), plain)
 }
 
+// RestoreMissing forgets the links of synced records that are gone here and starts the next pull from the beginning,
+// so the next Sync brings them back instead of deleting them everywhere (the answer to a MassDeleteError).
+func RestoreMissing(local Local, state *State, refs Refs, vaultID string) error {
+	for _, kind := range kinds {
+		if r, ok := local.(readier); ok && !r.Ready(kind) {
+			continue
+		}
+		list, err := local.Records(kind, refs)
+		if err != nil {
+			return err
+		}
+		present := make(map[int64]bool, len(list))
+		for _, r := range list {
+			present[r.LocalID] = true
+		}
+		if err := state.forgetMissing(kind, present); err != nil {
+			return err
+		}
+	}
+	return state.setCursor(vaultID, 0)
+}
+
 func (e *Engine) push(ctx context.Context) error {
 	v := e.Session.Personal
 	for _, kind := range kinds {
+		if !e.ready(kind) {
+			continue
+		}
 		// Read again: the hosts just pushed may have made tunnels and layouts ready to send.
 		delete(e.cache, kind)
 		recs, err := e.records(kind)
@@ -384,6 +474,15 @@ func (e *Engine) push(ctx context.Context) error {
 		byLocal := make(map[int64]mapping, len(maps))
 		for _, m := range maps {
 			byLocal[m.LocalID] = m
+		}
+		gone := 0
+		for _, m := range maps {
+			if _, ok := recs[m.LocalID]; !ok {
+				gone++
+			}
+		}
+		if gone >= massDeleteMin && gone*2 > len(maps) && !e.AllowDeletes {
+			return &MassDeleteError{Kind: kind, Count: gone, Total: len(maps)}
 		}
 		for id, data := range recs {
 			m, ok := byLocal[id]

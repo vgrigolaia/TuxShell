@@ -2,6 +2,7 @@ package cloudsync
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -45,7 +46,10 @@ func OpenState(path string) (*State, error) {
 			version  INTEGER NOT NULL,
 			hash     TEXT NOT NULL,
 			UNIQUE (kind, local_id)
-		);`)
+		);
+		-- Remote items that couldn't be stored here yet (a tunnel whose host isn't here, a kind from a newer
+		-- TuxShell, settings that couldn't be read), kept as they came (still encrypted) and tried again each sync.
+		CREATE TABLE IF NOT EXISTS pending (item_id TEXT PRIMARY KEY, item TEXT NOT NULL);`)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
@@ -151,8 +155,59 @@ func (s *State) remove(itemID string) error {
 	return err
 }
 
+func (s *State) pendingItems() ([]RemoteItem, error) {
+	rows, err := s.db.Query(`SELECT item FROM pending`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RemoteItem
+	for rows.Next() {
+		var raw string
+		var it RemoteItem
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		if json.Unmarshal([]byte(raw), &it) == nil {
+			out = append(out, it)
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s *State) setPending(it RemoteItem) error {
+	raw, err := json.Marshal(it)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO pending (item_id, item) VALUES (?, ?) ON CONFLICT (item_id) DO UPDATE SET item = excluded.item`,
+		it.ID, string(raw))
+	return err
+}
+
+func (s *State) dropPending(itemID string) error {
+	_, err := s.db.Exec(`DELETE FROM pending WHERE item_id = ?`, itemID)
+	return err
+}
+
+// forgetMissing drops the links of kind whose local record is gone, so the next full pull brings those records back.
+func (s *State) forgetMissing(kind string, present map[int64]bool) error {
+	maps, err := s.all(kind)
+	if err != nil {
+		return err
+	}
+	for _, m := range maps {
+		if !present[m.LocalID] {
+			if err := s.remove(m.ItemID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // Reset forgets everything (after signing out), so the next sign-in starts clean.
 func (s *State) Reset() error {
-	_, err := s.db.Exec(`DELETE FROM items; DELETE FROM meta;`)
+	_, err := s.db.Exec(`DELETE FROM items; DELETE FROM meta; DELETE FROM pending;`)
 	return err
 }

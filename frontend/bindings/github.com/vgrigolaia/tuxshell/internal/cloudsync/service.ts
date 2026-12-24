@@ -23,6 +23,14 @@ export function ChangePassword(current: string, newPassword: string): $Cancellab
 }
 
 /**
+ * ConfirmDeletions answers a stopped sync (Status.DeleteKind): the records were deleted on purpose, so delete them on
+ * the other computers too.
+ */
+export function ConfirmDeletions(): $CancellablePromise<void> {
+    return $Call.ByID(4089301084);
+}
+
+/**
  * DeleteAccount deletes the sync account and everything stored on the service, after checking the password, and
  * signs this computer out. Hosts and snippets stay on every computer. It can't be undone.
  */
@@ -50,6 +58,14 @@ export function LoadEmergencyKit(): $CancellablePromise<$models.KitInfo> {
  */
 export function ResendCode(): $CancellablePromise<void> {
     return $Call.ByID(3319876269);
+}
+
+/**
+ * RestoreDeleted answers a stopped sync (Status.DeleteKind) the other way: the records went missing here by mistake,
+ * so they come back from the synced copy (and stay on the other computers).
+ */
+export function RestoreDeleted(): $CancellablePromise<void> {
+    return $Call.ByID(3860090164);
 }
 
 /**

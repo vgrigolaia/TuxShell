@@ -42,4 +42,17 @@ export interface Status {
      */
     "needsVerify": boolean;
     "codeNotSent": boolean;
+
+    /**
+     * DeleteKind and DeleteCount: sync stopped before deleting DeleteCount records of DeleteKind on every computer
+     * (more than half of them went missing here). The user picks ConfirmDeletions or RestoreDeleted.
+     */
+    "deleteKind": string;
+    "deleteCount": number;
+
+    /**
+     * SignUpKey: the account was made but signing in failed; the new Secret Key is kept for the next SignIn (empty
+     * key) until TuxShell closes.
+     */
+    "signUpKey": boolean;
 }

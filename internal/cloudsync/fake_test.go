@@ -33,6 +33,10 @@ type fakeServer struct {
 	codesSent     int
 	// lieVersion makes item writes answer a version other than the one written.
 	lieVersion bool
+	// stuckCursor makes the change list say "more" without moving the cursor.
+	stuckCursor bool
+	// failLogins makes that many logins fail with 503.
+	failLogins int
 }
 
 type fakeAccount struct {
@@ -117,6 +121,9 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			a.code = fmt.Sprintf("%06d", 100000+f.codesSent)
 		}
 		reply(w, 201, map[string]any{"accountId": a.id, "vaultId": a.vaultID, "emailSent": true})
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/login" && f.failLogins > 0:
+		f.failLogins--
+		fail(w, 503, "unavailable")
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/login":
 		a, ok := f.accounts[str("email")]
 		if !ok || a.authHash != hexHash(str("authKey")) {
@@ -226,6 +233,9 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				m := map[string]any{"id": id, "version": it.version, "seq": it.seq, "data": it.data, "keyGen": it.keyGen, "deleted": it.deleted}
 				out = append(out, m)
 				cursor = it.seq
+			}
+			if f.stuckCursor {
+				cursor, more = since, true
 			}
 			reply(w, 200, map[string]any{"items": out, "cursor": cursor, "more": more})
 			return

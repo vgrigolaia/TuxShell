@@ -48,6 +48,13 @@ type Status struct {
 	// the vault closed until then. CodeNotSent: the service couldn't send that email (offer Send again).
 	NeedsVerify bool `json:"needsVerify"`
 	CodeNotSent bool `json:"codeNotSent"`
+	// DeleteKind and DeleteCount: sync stopped before deleting DeleteCount records of DeleteKind on every computer
+	// (more than half of them went missing here). The user picks ConfirmDeletions or RestoreDeleted.
+	DeleteKind  string `json:"deleteKind"`
+	DeleteCount int    `json:"deleteCount"`
+	// SignUpKey: the account was made but signing in failed; the new Secret Key is kept for the next SignIn (empty
+	// key) until TuxShell closes.
+	SignUpKey bool `json:"signUpKey"`
 }
 
 // savedAccount is the keyring entry that keeps this computer signed in. It holds the derived keys, not the password:
@@ -77,6 +84,10 @@ type Service struct {
 	client  *Client
 	session *Session
 	kitKey  *e2e.SecretKey // loaded from an Emergency Kit file for the next sign-in; never sent to the frontend
+	// signUpKey: kitKey is the new account's key (sign-in failed right after sign-up); its kit isn't saved yet.
+	signUpKey bool
+	// allowDeletes lets the next sync delete what the user confirmed (ConfirmDeletions).
+	allowDeletes bool
 
 	syncMu sync.Mutex // one sync at a time
 	kick   chan struct{}
@@ -192,6 +203,7 @@ const verifyText = "Type the code from the email we sent to finish setting up sy
 func friendly(err error) string {
 	var a *APIError
 	var n net.Error
+	var md *MassDeleteError
 	switch {
 	case err == nil:
 		return ""
@@ -199,6 +211,9 @@ func friendly(err error) string {
 		return wrongLoginText
 	case errors.Is(err, ErrWrongPassword):
 		return "The password is wrong."
+	case errors.As(err, &md):
+		return fmt.Sprintf("%d %s were deleted on this computer. Sync is waiting for you before deleting them on your other computers.",
+			md.Count, kindLabel(md.Kind))
 	case errors.Is(err, ErrServerData):
 		return "The sync service sent data that doesn't check out, so sync stopped to keep your hosts safe. Try again later."
 	case IsCode(err, "email_unverified"):
@@ -213,12 +228,33 @@ func friendly(err error) string {
 		return "Too many attempts. Wait a minute and try again."
 	case IsCode(err, "email_taken"):
 		return "An account with this email already exists. Sign in instead."
+	case IsCode(err, "verify_locked"):
+		return "Too many codes were sent or typed for this sign-up. Sign out and create the account again."
+	case IsCode(err, "email_limit"):
+		return "No more emails can be sent to this address today. Try again tomorrow."
+	case IsCode(err, "vault_full"):
+		return "Your synced data reached the sync service's size limit. Delete hosts or snippets you don't need."
 	case errors.As(err, &a):
 		return "The sync service answered: " + a.Error()
 	case errors.As(err, &n), strings.Contains(err.Error(), "connection refused"), strings.Contains(err.Error(), "no such host"):
 		return "Can't reach the sync service. Check the connection and the server address."
 	}
 	return err.Error()
+}
+
+// kindLabel names a kind of synced record for the UI.
+func kindLabel(kind string) string {
+	switch kind {
+	case KindHost:
+		return "hosts"
+	case KindSnippet:
+		return "snippets"
+	case KindTunnel:
+		return "tunnels"
+	case KindLayout:
+		return "saved layouts"
+	}
+	return kind + " records"
 }
 
 // SignUp makes an account, signs this computer in and asks for the Emergency Kit next.
@@ -237,7 +273,13 @@ func (s *Service) SignUp(ctx context.Context, server, email, password string) er
 		return errors.New(friendly(err))
 	}
 	if err := s.signIn(ctx, c, server, email, password, sk); err != nil {
-		return err
+		// The account exists now: keep its Secret Key, so Sign in works without it (the kit isn't saved yet).
+		s.mu.Lock()
+		s.kitKey, s.signUpKey = &sk, true
+		s.mu.Unlock()
+		s.update(func(st *Status) { st.SignUpKey = true })
+		return fmt.Errorf("the account was made, but signing in failed: %s Press Sign in to try again (TuxShell keeps the new Secret Key until it closes)",
+			strings.TrimSpace(err.Error()))
 	}
 	s.update(func(st *Status) { st.KitPending, st.CodeNotSent = true, !sent })
 	return nil
@@ -251,9 +293,11 @@ func (s *Service) SignIn(ctx context.Context, server, email, password, secretKey
 		return err
 	}
 	var sk e2e.SecretKey
+	fromSignUp := false
 	if strings.TrimSpace(secretKey) == "" {
 		s.mu.Lock()
 		k := s.kitKey
+		fromSignUp = s.signUpKey
 		s.mu.Unlock()
 		if k == nil {
 			return errors.New("type the Secret Key or load your Emergency Kit")
@@ -266,6 +310,9 @@ func (s *Service) SignIn(ctx context.Context, server, email, password, secretKey
 		return err
 	}
 	s.ForgetEmergencyKit()
+	if fromSignUp {
+		s.update(func(st *Status) { st.KitPending = true })
+	}
 	return nil
 }
 
@@ -289,8 +336,12 @@ func (s *Service) LoadEmergencyKit() (KitInfo, error) {
 // ForgetEmergencyKit drops a Secret Key loaded with LoadEmergencyKit.
 func (s *Service) ForgetEmergencyKit() {
 	s.mu.Lock()
-	s.kitKey = nil
+	had := s.signUpKey
+	s.kitKey, s.signUpKey = nil, false
 	s.mu.Unlock()
+	if had {
+		s.update(func(st *Status) { st.SignUpKey = false })
+	}
 }
 
 func (s *Service) signIn(ctx context.Context, c *Client, server, email, password string, sk e2e.SecretKey) error {
@@ -304,18 +355,21 @@ func (s *Service) signIn(ctx context.Context, c *Client, server, email, password
 	if err := s.kr.Set(keyringService, s.entry, string(raw)); err != nil {
 		return fmt.Errorf("couldn't keep the sign-in in the system keyring: %w", err)
 	}
+	s.syncMu.Lock() // not while a sync uses the old sign-in or the sync state
 	s.mu.Lock()
 	same := s.saved != nil && s.saved.Server == server && s.saved.Email == email
 	s.mu.Unlock()
 	// A different account than last time starts from a clean slate here; signing in again keeps the sync state.
 	if !same {
 		if err := s.state.Reset(); err != nil {
+			s.syncMu.Unlock()
 			return err
 		}
 	}
 	s.mu.Lock()
-	s.saved, s.client, s.session = a, c, sess
+	s.saved, s.client, s.session, s.allowDeletes = a, c, sess, false
 	s.mu.Unlock()
+	s.syncMu.Unlock()
 	s.update(func(st *Status) {
 		*st = Status{SignedIn: true, Email: email, Server: server, NeedsVerify: !sess.EmailVerified}
 	})
@@ -373,19 +427,29 @@ func (s *Service) run(ctx context.Context) error {
 		return err
 	}
 	s.update(func(st *Status) { st.Syncing = true })
+	s.mu.Lock()
+	allow := s.allowDeletes
+	s.mu.Unlock()
 	applied := 0
 	if err == nil {
-		e := &Engine{Client: c, Session: sess, State: s.state, Local: s.local}
+		e := &Engine{Client: c, Session: sess, State: s.state, Local: s.local, AllowDeletes: allow}
 		err = e.Sync(ctx)
 		applied = e.Applied
 		if IsCode(err, "no_session") { // the token expired: sign in again with the saved keys, once
 			if c, sess, err = s.ensure(ctx, true); err == nil {
-				e = &Engine{Client: c, Session: sess, State: s.state, Local: s.local}
+				e = &Engine{Client: c, Session: sess, State: s.state, Local: s.local, AllowDeletes: allow}
 				err = e.Sync(ctx)
 				applied += e.Applied
 			}
 		}
 	}
+	if err == nil && allow {
+		s.mu.Lock()
+		s.allowDeletes = false // a confirmation is for the deletions it was asked about
+		s.mu.Unlock()
+	}
+	var md *MassDeleteError
+	mass := errors.As(err, &md)
 	s.update(func(st *Status) {
 		st.Syncing = false
 		st.LastError = friendly(err)
@@ -395,6 +459,10 @@ func (s *Service) run(ctx context.Context) error {
 		}
 		// The service decides: verified on another computer counts too.
 		st.NeedsVerify = IsCode(err, "email_unverified")
+		st.DeleteKind, st.DeleteCount = "", 0
+		if mass {
+			st.DeleteKind, st.DeleteCount = md.Kind, md.Count
+		}
 		if err == nil {
 			st.LastSync = time.Now().UnixMilli()
 		}
@@ -482,6 +550,8 @@ func (s *Service) ResendCode(ctx context.Context) error {
 // withSession runs f with the signed-in client, signing in again once if the token expired. Errors come back as
 // text for the UI.
 func (s *Service) withSession(ctx context.Context, f func(*Client, *Session) error) error {
+	s.syncMu.Lock() // the client and session aren't swapped by a sync meanwhile
+	defer s.syncMu.Unlock()
 	c, sess, err := s.ensure(ctx, false)
 	if err == nil {
 		err = f(c, sess)
@@ -510,6 +580,30 @@ func (s *Service) SignInAgain(ctx context.Context, password string) error {
 		return err
 	}
 	return s.signIn(ctx, NewClient(a.Server), a.Server, a.Email, password, sk)
+}
+
+// ConfirmDeletions answers a stopped sync (Status.DeleteKind): the records were deleted on purpose, so delete them on
+// the other computers too.
+func (s *Service) ConfirmDeletions(ctx context.Context) error {
+	s.mu.Lock()
+	s.allowDeletes = true
+	s.mu.Unlock()
+	return s.SyncNow(ctx)
+}
+
+// RestoreDeleted answers a stopped sync (Status.DeleteKind) the other way: the records went missing here by mistake,
+// so they come back from the synced copy (and stay on the other computers).
+func (s *Service) RestoreDeleted(ctx context.Context) error {
+	s.syncMu.Lock()
+	_, sess, err := s.ensure(ctx, false)
+	if err == nil {
+		err = RestoreMissing(s.local, s.state, stateRefs{s.state}, sess.Personal.ID)
+	}
+	s.syncMu.Unlock()
+	if err != nil {
+		return errors.New(friendly(err))
+	}
+	return s.SyncNow(ctx)
 }
 
 // SaveEmergencyKit asks where to save the kit, writes it and opens it. Returns the path ("" if cancelled).
@@ -552,6 +646,7 @@ func (s *Service) SignOut(ctx context.Context) error {
 func (s *Service) forget() error {
 	s.mu.Lock()
 	s.saved, s.client, s.session, s.kitKey = nil, nil, nil, nil
+	s.signUpKey, s.allowDeletes = false, false
 	s.mu.Unlock()
 	if err := s.kr.Delete(keyringService, s.entry); err != nil && !strings.Contains(err.Error(), "not found") {
 		return err

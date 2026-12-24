@@ -46,6 +46,9 @@
 
   const st = $derived(cloudSync.status)
 
+  const kindLabels: Record<string, string> = { host: 'hosts', snippet: 'snippets', tunnel: 'tunnels', layout: 'saved layouts' }
+  const kindLabel = (kind: string) => kindLabels[kind] ?? `${kind} records`
+
   function openForm(f: 'signup' | 'signin' | null) {
     if (kitFile) {
       cloudSync.forgetKit()
@@ -68,6 +71,11 @@
     if (ok) {
       password = confirm = secretKey = kitFile = ''
       form = null
+    } else if (form === 'signup' && cloudSync.status.signUpKey) {
+      // The account was made but signing in failed: Go keeps its Secret Key, so Sign in works without typing it.
+      form = 'signin'
+      kitFile = 'the new account'
+      confirm = ''
     }
   }
 
@@ -230,7 +238,9 @@
               <div role="status" class="flex items-center gap-2 rounded-xl border border-success/40 bg-success/10 px-3 py-2.5 text-sm text-success">
                 <Icon name="check" size={15} />
                 <span class="min-w-0 flex-1 truncate">Loaded from <span class="font-semibold">{kitFile}</span></span>
-                <button type="button" class="shrink-0 text-xs font-normal text-muted hover:text-fg hover:underline" onclick={typeKey}>Type it instead</button>
+                {#if !st.signUpKey}
+                  <button type="button" class="shrink-0 text-xs font-normal text-muted hover:text-fg hover:underline" onclick={typeKey}>Type it instead</button>
+                {/if}
               </div>
             </div>
           {:else}
@@ -306,6 +316,24 @@
             <p class="mt-3 text-xs text-subtle">
               Not there? Look in spam. Wrong address? Sign out below and create the account again with the right one.
             </p>
+          </div>
+        </div>
+      </section>
+    {/if}
+    {#if st.deleteKind}
+      <section role="alert" class="rounded-2xl border border-warning/50 bg-warning/10 p-5" aria-labelledby="{id}-deleted">
+        <div class="flex items-start gap-4">
+          <span class="text-warning"><Icon name="trash" size={22} /></span>
+          <div class="min-w-0 flex-1">
+            <h2 id="{id}-deleted" class="text-[15px] font-bold">{st.deleteCount} {kindLabel(st.deleteKind)} were deleted on this computer</h2>
+            <p class="mt-0.5 text-sm text-muted">
+              Sync stopped before deleting them on your other computers too. If you deleted them on purpose, delete them everywhere.
+              If they went missing (for example after restoring a backup), bring them back from the synced copy.
+            </p>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button type="button" class={primary} disabled={cloudSync.busy} onclick={() => void cloudSync.restoreDeleted()}>Bring them back</button>
+              <button type="button" class="{plain} text-danger-text" disabled={cloudSync.busy} onclick={() => void cloudSync.confirmDeletions()}>Delete everywhere</button>
+            </div>
           </div>
         </div>
       </section>

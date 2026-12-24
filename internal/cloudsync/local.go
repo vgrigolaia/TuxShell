@@ -139,6 +139,26 @@ func (l AppLocal) Records(kind string, refs Refs) ([]Record, error) {
 	return out, nil
 }
 
+// Ready reports whether kind can sync now: layouts and the group order wait while the settings file couldn't be read.
+func (l AppLocal) Ready(kind string) bool {
+	if kind == KindLayout || kind == KindGroupOrder {
+		return l.Settings != nil && settings.SyncReady(l.Settings)
+	}
+	return true
+}
+
+// invalid turns a record this TuxShell refuses (made by a newer or broken client) into ErrSkip, so it waits in the
+// pending list instead of stopping sync.
+func invalid(err error) error {
+	var v *hosts.ValidationError
+	var t *json.UnmarshalTypeError
+	var x *json.SyntaxError
+	if errors.As(err, &v) || errors.As(err, &t) || errors.As(err, &x) {
+		return fmt.Errorf("%w: %w", ErrSkip, err)
+	}
+	return err
+}
+
 // nameTaken reports a unique-name clash from the store.
 func nameTaken(err error) bool {
 	var v *hosts.ValidationError
@@ -151,7 +171,7 @@ func (l AppLocal) Put(kind string, id int64, data []byte, refs Refs) (Record, er
 	case KindHost:
 		var h hosts.Host
 		if err := json.Unmarshal(data, &h); err != nil {
-			return Record{}, err
+			return Record{}, invalid(err)
 		}
 		h.ID = id
 		base := h.Name
@@ -162,7 +182,7 @@ func (l AppLocal) Put(kind string, id int64, data []byte, refs Refs) (Record, er
 				continue
 			}
 			if err != nil {
-				return Record{}, err
+				return Record{}, invalid(err)
 			}
 			d, err := hostPayload(saved)
 			return Record{LocalID: saved.ID, Data: d}, err
@@ -170,7 +190,7 @@ func (l AppLocal) Put(kind string, id int64, data []byte, refs Refs) (Record, er
 	case KindSnippet:
 		var s hosts.Snippet
 		if err := json.Unmarshal(data, &s); err != nil {
-			return Record{}, err
+			return Record{}, invalid(err)
 		}
 		s.ID = id
 		base := s.Name
@@ -181,7 +201,7 @@ func (l AppLocal) Put(kind string, id int64, data []byte, refs Refs) (Record, er
 				continue
 			}
 			if err != nil {
-				return Record{}, err
+				return Record{}, invalid(err)
 			}
 			d, err := snippetPayload(saved)
 			return Record{LocalID: saved.ID, Data: d}, err
@@ -196,7 +216,7 @@ func (l AppLocal) Put(kind string, id int64, data []byte, refs Refs) (Record, er
 		}
 		var g groupOrderPayload
 		if err := json.Unmarshal(data, &g); err != nil {
-			return Record{}, err
+			return Record{}, invalid(err)
 		}
 		_, order, err := settings.UpdateSynced(l.Settings, func(ls []settings.Layout, _ []string) ([]settings.Layout, []string) {
 			return ls, g.Groups
@@ -267,7 +287,7 @@ func tunnelPayload(t hosts.Tunnel, refs Refs) ([]byte, error) {
 func (l AppLocal) putTunnel(id int64, data []byte, refs Refs) (Record, error) {
 	var st syncTunnel
 	if err := json.Unmarshal(data, &st); err != nil {
-		return Record{}, err
+		return Record{}, invalid(err)
 	}
 	hostID, ok := refs.LocalOf(KindHost, st.Host)
 	if !ok {
@@ -275,12 +295,8 @@ func (l AppLocal) putTunnel(id int64, data []byte, refs Refs) (Record, error) {
 	}
 	saved, err := l.Store.SaveTunnel(hosts.Tunnel{ID: id, Name: st.Name, HostID: hostID, Kind: st.Kind, BindPort: st.BindPort,
 		TargetHost: st.TargetHost, TargetPort: st.TargetPort})
-	var v *hosts.ValidationError
-	if errors.As(err, &v) {
-		return Record{}, ErrSkip // made by a newer or broken client
-	}
 	if err != nil {
-		return Record{}, err
+		return Record{}, invalid(err)
 	}
 	d, err := tunnelPayload(saved, refs)
 	return Record{LocalID: saved.ID, Data: d}, err
@@ -331,7 +347,7 @@ func (l AppLocal) putLayout(id int64, data []byte, refs Refs) (Record, error) {
 	}
 	var sl syncLayout
 	if err := json.Unmarshal(data, &sl); err != nil {
-		return Record{}, err
+		return Record{}, invalid(err)
 	}
 	in := settings.Layout{ID: id, Name: strings.TrimSpace(sl.Name), Tabs: make([]settings.LayoutTab, 0, len(sl.Tabs))}
 	for _, t := range sl.Tabs {

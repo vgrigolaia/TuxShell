@@ -90,8 +90,10 @@ type KDFParams struct {
 // DefaultKDF must match DEFAULT_KDF on the server.
 var DefaultKDF = KDFParams{Alg: "argon2id", Version: 1, Memory: 64 * 1024, Time: 3, Threads: 4}
 
+// check refuses settings a server could send to weaken the keys (too little work) or to stall this computer (more
+// than 256 MiB of memory).
 func (p KDFParams) check() error {
-	if p.Alg != "argon2id" || p.Version != 1 || p.Memory < 64*1024 || p.Memory > 1024*1024 || p.Time < 2 || p.Time > 10 ||
+	if p.Alg != "argon2id" || p.Version != 1 || p.Memory < 64*1024 || p.Memory > 256*1024 || p.Time < 3 || p.Time > 10 ||
 		p.Threads < 1 || p.Threads > 16 {
 		return fmt.Errorf("unsupported key settings %+v", p)
 	}

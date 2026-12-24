@@ -13,7 +13,7 @@ export const DEFAULT_SYNC_SERVER = 'https://sync.tuxshell.io'
 
 /** Sign-in state of end-to-end encrypted sync. Never holds a key, token or the Secret Key. */
 class CloudSync {
-  status = $state<Status>({ signedIn: false, email: '', server: '', syncing: false, lastSync: 0, lastError: '', kitPending: false, needsPassword: false, needsVerify: false, codeNotSent: false })
+  status = $state<Status>({ signedIn: false, email: '', server: '', syncing: false, lastSync: 0, lastError: '', kitPending: false, needsPassword: false, needsVerify: false, codeNotSent: false, deleteKind: '', deleteCount: 0, signUpKey: false })
   busy = $state(false)
   error = $state('')
 
@@ -115,6 +115,16 @@ class CloudSync {
 
   syncNow() {
     return this.act(() => SyncService.SyncNow())
+  }
+
+  /** Sync stopped before a mass deletion: the user deleted them on purpose. */
+  confirmDeletions() {
+    return this.act(() => SyncService.ConfirmDeletions())
+  }
+
+  /** Sync stopped before a mass deletion: they went missing here, bring them back from the synced copy. */
+  restoreDeleted() {
+    return this.act(() => SyncService.RestoreDeleted())
   }
 
   saveKit() {

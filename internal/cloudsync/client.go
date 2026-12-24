@@ -48,7 +48,10 @@ func NewClient(baseURL string) *Client {
 	if baseURL == "" {
 		baseURL = DefaultURL
 	}
-	return &Client{BaseURL: baseURL, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	// No redirects: a redirect would resend the body (keys) elsewhere, maybe over plain http.
+	return &Client{BaseURL: baseURL, HTTP: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}}
 }
 
 const maxResponse = 16 << 20
@@ -173,7 +176,6 @@ func (c *Client) changes(ctx context.Context, vaultID string, since int64) (chan
 	return r, err
 }
 
-// putItem writes a new version; expected is the version being replaced (0 = create). data nil = delete.
 // putItem writes a sealed item (or a sealed tombstone, deleted true) and returns the new version.
 func (c *Client) putItem(ctx context.Context, vaultID, itemID string, expected, keyGen uint64, data []byte, deleted bool) (uint64, error) {
 	body := map[string]any{"keyGen": keyGen, "data": b64.EncodeToString(data)}
