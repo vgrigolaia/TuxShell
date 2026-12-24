@@ -42,6 +42,26 @@ func TestRealServer(t *testing.T) {
 	bb.sync(t)
 	a.sync(t)
 	equal(t, a.names(t), bb.names(t))
+
+	// Change the password on a: b's session ends, the old password stops working, the new one opens the same vault.
+	const newPass = "a brand new passphrase"
+	if err := ChangePassword(context.Background(), a.engine.Client, a.engine.Session, sk, "wrong password!", newPass); !errors.Is(err, ErrWrongPassword) {
+		t.Fatalf("wrong current password: %v", err)
+	}
+	if err := ChangePassword(context.Background(), a.engine.Client, a.engine.Session, sk, testPass, newPass); err != nil {
+		t.Fatal(err)
+	}
+	if err := bb.engine.Sync(context.Background()); !IsCode(err, "no_session") {
+		t.Fatalf("b after change: %v", err)
+	}
+	if _, err := Login(context.Background(), NewClient(url), email, testPass, sk); !errors.Is(err, ErrWrongLogin) {
+		t.Fatalf("old password: %v", err)
+	}
+	s2, err := Login(context.Background(), NewClient(url), email, newPass, sk)
+	if err != nil || s2.Personal.ID != a.engine.Session.Personal.ID || s2.Personal.Key != a.engine.Session.Personal.Key {
+		t.Fatalf("new password: %v", err)
+	}
+	a.sync(t)
 	if err := a.engine.Client.Logout(context.Background()); err != nil {
 		t.Fatal(err)
 	}
