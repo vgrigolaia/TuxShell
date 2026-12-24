@@ -213,7 +213,11 @@
     reconnect: (key) => workspace.tabs.find((t) => t.key === key)?.paneIds.forEach((id) => panes[id]?.restart()),
     move: (key, index) => workspace.moveTab(key, index),
     newShell: () => workspace.openTab({ kind: 'shell' }, 'Local shell'),
-    home: () => (workspace.activeKey = HOME),
+    // Home while Home is already showing goes back to its first page (from Sync & Teams, Layouts…).
+    home: () => {
+      if (workspace.activeKey === HOME) homePage = 'hosts'
+      else workspace.activeKey = HOME
+    },
     saveLayout: (keys) => {
       const t = keys.length === 1 ? workspace.tabs.find((x) => x.key === keys[0]) : undefined
       savingLayout = { keys, name: t ? workspace.tabTitle(t) : '' }
