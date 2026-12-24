@@ -89,6 +89,9 @@ func TestIdentitySealOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(sealed) != 74 {
+		t.Fatalf("sealed identity is %d bytes", len(sealed))
+	}
 	back, err := OpenIdentity(sealed, keys, "a@b.c")
 	if err != nil || !bytes.Equal(back.EncryptionPublicKey(), id.EncryptionPublicKey()) {
 		t.Fatalf("round trip: %v", err)
@@ -109,6 +112,9 @@ func TestVaultKeyWrap(t *testing.T) {
 	w, err := WrapVaultKey(bob.EncryptionPublicKey(), "vault1", 3, vk)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(w) != 1169 { // the server's test and size limit assume this
+		t.Fatalf("wrapped key is %d bytes", len(w))
 	}
 	got, err := bob.UnwrapVaultKey(w, "vault1", 3)
 	if err != nil || got != vk {
