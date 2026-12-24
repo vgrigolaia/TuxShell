@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 )
 
 // Copy between two locations (two servers, or a server and this computer):
@@ -75,6 +77,9 @@ func (s *Service) scripts(loc Location) (remote, error) {
 // them): then the old item is deleted once the new one has fully arrived.
 // id lets CancelCopy stop it and tags its progress events.
 func (s *Service) Copy(ctx context.Context, id string, from Location, fromDir string, names []string, to Location, toDir string, replace bool) (CopyResult, error) {
+	if err := applock.Guard(); err != nil {
+		return CopyResult{}, err
+	}
 	res := CopyResult{Copied: []string{}, Existing: []string{}, Failed: []string{}}
 	if id == "" || len(id) > 64 {
 		return res, errors.New("bad copy id")

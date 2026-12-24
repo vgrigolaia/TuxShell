@@ -37,6 +37,10 @@ finish-args:
   # Local shell tabs, the 1Password CLI and FreeRDP run on the host
   # (flatpak-spawn --host); ssh itself runs inside the sandbox.
   - --talk-name=org.freedesktop.Flatpak
+  # App lock: lock when the screen locks (GNOME, KDE) or the computer sleeps.
+  - --talk-name=org.gnome.ScreenSaver
+  - --talk-name=org.freedesktop.ScreenSaver
+  - --system-talk-name=org.freedesktop.login1
 
 modules:
   # ping for the host status dots; the GNOME runtime has none.
