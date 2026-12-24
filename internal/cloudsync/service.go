@@ -1,0 +1,365 @@
+package cloudsync
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/vgrigolaia/tuxshell/internal/e2e"
+	"github.com/vgrigolaia/tuxshell/internal/secrets"
+)
+
+// Events sent to the frontend.
+const (
+	EventStatus  = "sync:status"  // data: Status
+	EventChanged = "sync:changed" // hosts or snippets changed here; reload them
+)
+
+const (
+	keyringService = "TuxShell"
+	syncEvery      = 3 * time.Minute
+	afterEdit      = 3 * time.Second
+	minPassword    = 10
+)
+
+// Status is what the frontend shows. It never holds a key, token or the Secret Key.
+type Status struct {
+	SignedIn  bool   `json:"signedIn"`
+	Email     string `json:"email"`
+	Server    string `json:"server"`
+	Syncing   bool   `json:"syncing"`
+	LastSync  int64  `json:"lastSync"` // unix milliseconds, 0 = not yet
+	LastError string `json:"lastError"`
+	// KitPending is true after sign-up until the Emergency Kit was saved.
+	KitPending bool `json:"kitPending"`
+}
+
+// savedAccount is the keyring entry that keeps this computer signed in. It holds the derived keys, not the password:
+// the system keyring (unlocked with the desktop login) protects it, like the saved host passwords.
+type savedAccount struct {
+	Server    string `json:"server"`
+	Email     string `json:"email"`
+	SecretKey string `json:"secretKey"`
+	AuthKey   []byte `json:"authKey"`
+	UnlockKey []byte `json:"unlockKey"`
+}
+
+// Service is bound to the frontend (Preferences → Sync and Teams).
+type Service struct {
+	local      Local
+	state      *State
+	kr         secrets.Keyring
+	entry      string
+	emit       func(name string, data any)
+	saveDialog func(filename string) (string, error)
+	open       func(path string) error
+
+	mu      sync.Mutex
+	st      Status
+	saved   *savedAccount
+	client  *Client
+	session *Session
+
+	syncMu sync.Mutex // one sync at a time
+	kick   chan struct{}
+}
+
+// NewService makes the sync service. dataDir tells installs apart (each data folder is its own sign-in);
+// saveDialog asks where to save the Emergency Kit, open shows it.
+func NewService(local Local, state *State, kr secrets.Keyring, dataDir string,
+	emit func(string, any), saveDialog func(string) (string, error), open func(string) error) *Service {
+	h := sha256.Sum256([]byte(dataDir))
+	return &Service{local: local, state: state, kr: kr, entry: "sync-account:" + hex.EncodeToString(h[:6]),
+		emit: emit, saveDialog: saveDialog, open: open, kick: make(chan struct{}, 1)}
+}
+
+// Start loads a saved sign-in and runs the background sync until ctx ends. Call it once. A function, not a method,
+// so the frontend can't start a second loop.
+func Start(ctx context.Context, s *Service) {
+	if raw, err := s.kr.Get(keyringService, s.entry); err == nil {
+		var a savedAccount
+		if json.Unmarshal([]byte(raw), &a) == nil && a.Email != "" {
+			s.mu.Lock()
+			s.saved = &a
+			s.st = Status{SignedIn: true, Email: a.Email, Server: a.Server}
+			s.mu.Unlock()
+		}
+	}
+	go s.loop(ctx)
+}
+
+// LocalChanged tells the service that hosts or snippets changed here (hosts.Store.OnChange). It's a function, not a
+// method, so it isn't bound to the frontend.
+func LocalChanged(s *Service) {
+	s.mu.Lock()
+	busy := s.st.Syncing || !s.st.SignedIn
+	s.mu.Unlock()
+	if busy {
+		return // our own writes during a sync, or sync is off
+	}
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Service) loop(ctx context.Context) {
+	tick := time.NewTicker(syncEvery)
+	defer tick.Stop()
+	soon := time.NewTimer(time.Second) // first sync shortly after start
+	defer soon.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			_ = s.run(ctx)
+		case <-soon.C:
+			_ = s.run(ctx)
+		case <-s.kick:
+			soon.Reset(afterEdit)
+		}
+	}
+}
+
+// Status returns the current state.
+func (s *Service) Status() Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.st
+}
+
+func (s *Service) update(f func(*Status)) {
+	s.mu.Lock()
+	f(&s.st)
+	st := s.st
+	s.mu.Unlock()
+	s.emit(EventStatus, st)
+}
+
+// checkServer allows https, and plain http only on this computer (a test server).
+func checkServer(raw string) (string, error) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if raw == "" {
+		return DefaultURL, nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return "", errors.New("the server address should look like https://sync.example.com")
+	}
+	host := u.Hostname()
+	local := host == "localhost" || net.ParseIP(host).IsLoopback()
+	if u.Scheme != "https" && (u.Scheme != "http" || !local) {
+		return "", errors.New("the server address must start with https:// (http:// only for a test server on this computer)")
+	}
+	return u.Scheme + "://" + u.Host, nil
+}
+
+func checkAccount(email, password string) error {
+	at := strings.LastIndex(email, "@")
+	if at < 1 || at == len(email)-1 || strings.ContainsAny(email, " \t\n") {
+		return errors.New("enter a valid email address")
+	}
+	if utf8.RuneCountInString(password) < minPassword {
+		return fmt.Errorf("the password needs at least %d characters", minPassword)
+	}
+	return nil
+}
+
+// friendly turns errors into text for the UI.
+func friendly(err error) string {
+	var a *APIError
+	var n net.Error
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, ErrWrongLogin):
+		return ErrWrongLogin.Error()
+	case IsCode(err, "email_taken"):
+		return "An account with this email already exists. Sign in instead."
+	case errors.As(err, &a):
+		return "The sync service answered: " + a.Error()
+	case errors.As(err, &n), strings.Contains(err.Error(), "connection refused"), strings.Contains(err.Error(), "no such host"):
+		return "Can't reach the sync service. Check the connection and the server address."
+	}
+	return err.Error()
+}
+
+// SignUp makes an account, signs this computer in and asks for the Emergency Kit next.
+func (s *Service) SignUp(ctx context.Context, server, email, password string) error {
+	server, err := checkServer(server)
+	if err != nil {
+		return err
+	}
+	email = normEmail(email)
+	if err := checkAccount(email, password); err != nil {
+		return err
+	}
+	c := NewClient(server)
+	sk, err := SignUp(ctx, c, email, password)
+	if err != nil {
+		return errors.New(friendly(err))
+	}
+	if err := s.signIn(ctx, c, server, email, password, sk); err != nil {
+		return err
+	}
+	s.update(func(st *Status) { st.KitPending = true })
+	return nil
+}
+
+// SignIn signs this computer in to an existing account. The Secret Key is as typed (dashes and case don't matter).
+func (s *Service) SignIn(ctx context.Context, server, email, password, secretKey string) error {
+	server, err := checkServer(server)
+	if err != nil {
+		return err
+	}
+	sk, err := e2e.ParseSecretKey(secretKey)
+	if err != nil {
+		return err
+	}
+	return s.signIn(ctx, NewClient(server), server, normEmail(email), password, sk)
+}
+
+func (s *Service) signIn(ctx context.Context, c *Client, server, email, password string, sk e2e.SecretKey) error {
+	sess, err := Login(ctx, c, email, password, sk)
+	if err != nil {
+		return errors.New(friendly(err))
+	}
+	a := &savedAccount{Server: server, Email: email, SecretKey: sk.String(),
+		AuthKey: sess.keys.AuthKey[:], UnlockKey: sess.keys.UnlockKey[:]}
+	raw, _ := json.Marshal(a)
+	if err := s.kr.Set(keyringService, s.entry, string(raw)); err != nil {
+		return fmt.Errorf("couldn't keep the sign-in in the system keyring: %w", err)
+	}
+	// A different account than last time starts from a clean slate here.
+	if err := s.state.Reset(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.saved, s.client, s.session = a, c, sess
+	s.mu.Unlock()
+	s.update(func(st *Status) { *st = Status{SignedIn: true, Email: email, Server: server} })
+	go func() { _ = s.run(context.WithoutCancel(ctx)) }()
+	return nil
+}
+
+// SyncNow syncs right away and returns the error text, if any.
+func (s *Service) SyncNow(ctx context.Context) error {
+	if err := s.run(ctx); err != nil {
+		return errors.New(friendly(err))
+	}
+	return nil
+}
+
+var errSignedOut = errors.New("not signed in")
+
+// ensure returns a client and session, signing in again with the saved keys when needed.
+func (s *Service) ensure(ctx context.Context, force bool) (*Client, *Session, error) {
+	s.mu.Lock()
+	a, c, sess := s.saved, s.client, s.session
+	s.mu.Unlock()
+	if a == nil {
+		return nil, nil, errSignedOut
+	}
+	if sess != nil && !force {
+		return c, sess, nil
+	}
+	var keys e2e.AccountKeys
+	copy(keys.AuthKey[:], a.AuthKey)
+	copy(keys.UnlockKey[:], a.UnlockKey)
+	c = NewClient(a.Server)
+	sess, err := loginWithKeys(ctx, c, a.Email, keys)
+	if err != nil {
+		return nil, nil, err
+	}
+	s.mu.Lock()
+	s.client, s.session = c, sess
+	s.mu.Unlock()
+	return c, sess, nil
+}
+
+func (s *Service) run(ctx context.Context) error {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	c, sess, err := s.ensure(ctx, false)
+	if errors.Is(err, errSignedOut) {
+		return err
+	}
+	s.update(func(st *Status) { st.Syncing = true })
+	applied := 0
+	if err == nil {
+		e := &Engine{Client: c, Session: sess, State: s.state, Local: s.local}
+		err = e.Sync(ctx)
+		applied = e.Applied
+		if IsCode(err, "no_session") { // the token expired: sign in again with the saved keys, once
+			if c, sess, err = s.ensure(ctx, true); err == nil {
+				e = &Engine{Client: c, Session: sess, State: s.state, Local: s.local}
+				err = e.Sync(ctx)
+				applied += e.Applied
+			}
+		}
+	}
+	s.update(func(st *Status) {
+		st.Syncing = false
+		st.LastError = friendly(err)
+		if err == nil {
+			st.LastSync = time.Now().UnixMilli()
+		}
+	})
+	if applied > 0 {
+		s.emit(EventChanged, nil)
+	}
+	return err
+}
+
+// SaveEmergencyKit asks where to save the kit, writes it and opens it. Returns the path ("" if cancelled).
+func (s *Service) SaveEmergencyKit() (string, error) {
+	s.mu.Lock()
+	a := s.saved
+	s.mu.Unlock()
+	if a == nil {
+		return "", errSignedOut
+	}
+	path, err := s.saveDialog("TuxShell Emergency Kit.html")
+	if err != nil || path == "" {
+		return "", err
+	}
+	if err := writeKit(path, a.Email, a.Server, a.SecretKey); err != nil {
+		return "", err
+	}
+	s.update(func(st *Status) { st.KitPending = false })
+	_ = s.open(path)
+	return path, nil
+}
+
+// SignOut forgets the sign-in on this computer. Hosts and snippets stay here; nothing is deleted on the server.
+func (s *Service) SignOut(ctx context.Context) error {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	s.mu.Lock()
+	c := s.client
+	s.saved, s.client, s.session = nil, nil, nil
+	s.mu.Unlock()
+	if c != nil {
+		lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		_ = c.Logout(lctx)
+		cancel()
+	}
+	if err := s.kr.Delete(keyringService, s.entry); err != nil && !strings.Contains(err.Error(), "not found") {
+		return err
+	}
+	if err := s.state.Reset(); err != nil {
+		return err
+	}
+	s.update(func(st *Status) { *st = Status{} })
+	return nil
+}

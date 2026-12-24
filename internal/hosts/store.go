@@ -20,6 +20,15 @@ type Store struct {
 	// OnDelete, when set, is called with the IDs of hosts that were deleted
 	// (to remove their saved passwords).
 	OnDelete func(ids []int64)
+	// OnChange, when set, is called after hosts or snippets were added, changed
+	// or deleted (sync uses it to push soon). Not for local-only fields.
+	OnChange func()
+}
+
+func (s *Store) changed() {
+	if s.OnChange != nil {
+		s.OnChange()
+	}
 }
 
 // migrations run in order; PRAGMA user_version records how many have been applied.
@@ -229,6 +238,9 @@ func (s *Store) Save(h Host) (Host, error) {
 	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: hosts.name") {
 		return h, &ValidationError{Field: "name", Message: "A host with this name already exists"}
 	}
+	if err == nil {
+		s.changed()
+	}
 	return h, err
 }
 
@@ -244,6 +256,7 @@ func (s *Store) Delete(id int64) error {
 	if s.OnDelete != nil {
 		s.OnDelete([]int64{id})
 	}
+	s.changed()
 	return nil
 }
 
@@ -302,7 +315,11 @@ func (s *Store) MoveHost(id int64, group string, before int64) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.changed()
+	return nil
 }
 
 // RenameGroup moves every host of group `from` into group `to` ("" means no
@@ -354,7 +371,13 @@ func (s *Store) RenameGroup(from, to string) (int, error) {
 			return 0, err
 		}
 	}
-	return len(moved), tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if len(moved) > 0 {
+		s.changed()
+	}
+	return len(moved), nil
 }
 
 // SetRDPCert records the certificate fingerprint trusted for a remote desktop.
@@ -408,6 +431,9 @@ func (s *Store) DeleteMany(ids []int64) (int, error) {
 	}
 	if s.OnDelete != nil && deleted > 0 {
 		s.OnDelete(ids)
+	}
+	if deleted > 0 {
+		s.changed()
 	}
 	return deleted, nil
 }

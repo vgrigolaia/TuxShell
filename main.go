@@ -17,6 +17,7 @@ import (
 	"github.com/vgrigolaia/tuxshell/internal/askpass"
 	"github.com/vgrigolaia/tuxshell/internal/backgrounds"
 	"github.com/vgrigolaia/tuxshell/internal/cliphist"
+	"github.com/vgrigolaia/tuxshell/internal/cloudsync"
 	"github.com/vgrigolaia/tuxshell/internal/files"
 	"github.com/vgrigolaia/tuxshell/internal/hostio"
 	"github.com/vgrigolaia/tuxshell/internal/hostkeys"
@@ -200,6 +201,22 @@ func main() {
 	vault := passwordManagers{kpxc: kpxc}
 	login.UseVault(logins, vault)
 	store.OnDelete = logins.HostsDeleted
+
+	// Sync (Preferences → Sync and Teams): off until the user signs in. sync.db sits next to hosts.db.
+	syncState, err := cloudsync.OpenState(filepath.Join(filepath.Dir(dbPath), "sync.db"))
+	if err != nil {
+		log.Fatalf("open sync state: %v", err)
+	}
+	cloudSync := cloudsync.NewService(cloudsync.HostsLocal{Store: store}, syncState, secrets.SystemKeyring(), filepath.Dir(dbPath),
+		func(name string, data any) { app.Event.Emit(name, data) },
+		func(filename string) (string, error) {
+			d := app.Dialog.SaveFile()
+			d.SetOptions(&application.SaveFileDialogOptions{Title: "Save the Emergency Kit", Filename: filename, ButtonText: "Save",
+				CanCreateDirectories: true, Filters: []application.FileFilter{{DisplayName: "Web page", Pattern: "*.html"}}})
+			return d.PromptForSingleSelection()
+		},
+		platform.Open)
+	store.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
 	hostio.UsePasswords(hostFiles, func() bool { return prefs.Get().Settings.SavePasswords }, logins.SavePassword)
 	if exe, err := os.Executable(); err != nil || controlDir == "" {
 		log.Printf("saved passwords unavailable: no executable path or private socket directory")
@@ -296,6 +313,7 @@ func main() {
 			application.NewService(remoteDesktops),
 			application.NewService(&onepassword.Service{}),
 			application.NewService(&keepassxc.Service{Client: kpxc}),
+			application.NewService(cloudSync),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -401,6 +419,7 @@ func main() {
 		}
 	})
 
+	cloudsync.Start(context.Background(), cloudSync)
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

@@ -265,3 +265,25 @@ func TestStaleVersionRetries(t *testing.T) {
 	a.sync(t)
 	equal(t, a.names(t), b.names(t))
 }
+
+func TestSameHostsOnBothLinkInsteadOfCopy(t *testing.T) {
+	_, a, b := setup(t)
+	a.add(t, "web", "10.0.0.1")
+	a.add(t, "db", "10.0.0.2")
+	b.add(t, "web", "10.0.0.1") // same host, made separately (for example imported from ~/.ssh/config)
+	a.sync(t)
+	b.sync(t)
+	a.sync(t)
+	want := []string{"db=10.0.0.2", "web=10.0.0.1"}
+	equal(t, b.names(t), want)
+	equal(t, a.names(t), want)
+
+	// Signing in again (state reset) doesn't duplicate either.
+	if err := b.engine.State.Reset(); err != nil {
+		t.Fatal(err)
+	}
+	b.sync(t)
+	a.sync(t)
+	equal(t, b.names(t), want)
+	equal(t, a.names(t), want)
+}

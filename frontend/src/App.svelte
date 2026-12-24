@@ -29,6 +29,7 @@
   import { hostStatus } from './lib/status.svelte'
   import { perf } from './lib/perf.svelte'
   import { tunnels } from './lib/tunnels.svelte'
+  import { cloudSync } from './lib/cloudsync.svelte'
   import { snippets } from './lib/snippets.svelte'
   import { emptyHost, errorMessage, hostStore, type Host } from './lib/hosts.svelte'
   import { HOME, workspace, type Pane } from './lib/workspace.svelte'
@@ -275,6 +276,7 @@
     })
     const offStatus = hostStatus.start()
     const offTunnels = tunnels.start()
+    const offSync = cloudSync.start()
     const offLogins = logins.start()
     const offEdits = edits.start()
     const offRdp = remoteDesktops.start()
@@ -302,6 +304,7 @@
     return () => {
       offStatus()
       offTunnels()
+      offSync()
       offLogins()
       offEdits()
       offRdp()

@@ -1,0 +1,204 @@
+package cloudsync
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/zalando/go-keyring"
+
+	"github.com/vgrigolaia/tuxshell/internal/hosts"
+)
+
+type memKeyring struct {
+	mu sync.Mutex
+	m  map[string]string
+}
+
+func (k *memKeyring) Set(s, u, p string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.m[s+"/"+u] = p
+	return nil
+}
+
+func (k *memKeyring) Get(s, u string) (string, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if v, ok := k.m[s+"/"+u]; ok {
+		return v, nil
+	}
+	return "", keyring.ErrNotFound
+}
+
+func (k *memKeyring) Delete(s, u string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	delete(k.m, s+"/"+u)
+	return nil
+}
+
+type install struct {
+	svc    *Service
+	store  *hosts.Store
+	dir    string
+	events []string
+	mu     sync.Mutex
+}
+
+func newInstall(t *testing.T, kr *memKeyring) *install {
+	t.Helper()
+	in := &install{dir: t.TempDir()}
+	store, err := hosts.Open(filepath.Join(in.dir, "hosts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	st, err := OpenState(filepath.Join(in.dir, "sync.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	in.store = store
+	in.svc = NewService(HostsLocal{Store: store}, st, kr, in.dir,
+		func(name string, _ any) { in.mu.Lock(); in.events = append(in.events, name); in.mu.Unlock() },
+		func(name string) (string, error) { return filepath.Join(in.dir, name), nil },
+		func(string) error { return nil })
+	return in
+}
+
+func TestServiceFlow(t *testing.T) {
+	f, srv := newFake(t)
+	kr := &memKeyring{m: map[string]string{}}
+	ctx := context.Background()
+	a := newInstall(t, kr)
+	if _, err := a.store.Save(hosts.Host{Name: "web", Hostname: "10.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.svc.SignUp(ctx, srv.URL, "Ana@Example.com", "short"); err == nil {
+		t.Fatal("short password accepted")
+	}
+	if err := a.svc.SignUp(ctx, srv.URL, "Ana@Example.com", testPass); err != nil {
+		t.Fatal(err)
+	}
+	st := a.svc.Status()
+	if !st.SignedIn || st.Email != "ana@example.com" || !st.KitPending {
+		t.Fatalf("status after sign-up: %+v", st)
+	}
+
+	// The kit file holds the Secret Key, is private, and the key never shows up in Status.
+	path, err := a.svc.SaveEmergencyKit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(path)
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("kit mode %v", info.Mode())
+	}
+	kit, _ := os.ReadFile(path)
+	sk := a.svc.saved.SecretKey
+	if !strings.Contains(string(kit), sk) || a.svc.Status().KitPending {
+		t.Fatal("kit missing the key, or still pending")
+	}
+	if err := a.svc.SyncNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// A second computer signs in with the typed key (any case, spaces) and gets the host.
+	b := newInstall(t, kr)
+	if err := b.svc.SignIn(ctx, srv.URL, "ana@example.com", testPass, strings.ToLower(strings.ReplaceAll(sk, "-", " "))); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.svc.SyncNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := b.store.List(); len(list) != 1 || list[0].Name != "web" {
+		t.Fatalf("b hosts: %+v", list)
+	}
+	b.mu.Lock()
+	gotChanged := strings.Contains(strings.Join(b.events, ","), EventChanged)
+	b.mu.Unlock()
+	if !gotChanged {
+		t.Fatal("no sync:changed event after pulling")
+	}
+
+	// Token expired on the server: the next sync signs in again with the saved keys.
+	f.mu.Lock()
+	f.sessions = map[string]string{}
+	f.mu.Unlock()
+	if err := b.svc.SyncNow(ctx); err != nil {
+		t.Fatalf("after expiry: %v", err)
+	}
+
+	// Restart: the sign-in comes back from the keyring.
+	b2 := newInstall(t, kr)
+	b2.svc.entry = b.svc.entry
+	cctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	Start(cctx, b2.svc)
+	if !b2.svc.Status().SignedIn {
+		t.Fatal("not signed in after restart")
+	}
+
+	// Sign out: keyring entry gone, hosts stay.
+	if err := b.svc.SignOut(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kr.Get(keyringService, b.svc.entry); !errors.Is(err, keyring.ErrNotFound) {
+		t.Fatal("keyring entry kept")
+	}
+	if list, _ := b.store.List(); len(list) != 1 {
+		t.Fatal("sign-out deleted hosts")
+	}
+	if err := b.svc.SyncNow(ctx); err == nil {
+		t.Fatal("synced while signed out")
+	}
+}
+
+func TestSignInErrors(t *testing.T) {
+	_, srv := newFake(t)
+	kr := &memKeyring{m: map[string]string{}}
+	a := newInstall(t, kr)
+	ctx := context.Background()
+	if err := a.svc.SignUp(ctx, srv.URL, testEmail, testPass); err != nil {
+		t.Fatal(err)
+	}
+	b := newInstall(t, kr)
+	if err := b.svc.SignIn(ctx, srv.URL, testEmail, testPass, "TS1-AAAA"); err == nil {
+		t.Fatal("mistyped key accepted")
+	}
+	if err := b.svc.SignIn(ctx, srv.URL, testEmail, "wrong password!", a.svc.saved.SecretKey); err == nil ||
+		err.Error() != ErrWrongLogin.Error() {
+		t.Fatalf("wrong password: %v", err)
+	}
+	if err := b.svc.SignUp(ctx, srv.URL, testEmail, testPass); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("taken email: %v", err)
+	}
+	if b.svc.Status().SignedIn {
+		t.Fatal("signed in after errors")
+	}
+}
+
+func TestCheckServer(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                          DefaultURL,
+		"https://sync.example.com/": "https://sync.example.com",
+		"http://127.0.0.1:8787":     "http://127.0.0.1:8787",
+		"http://localhost:8787":     "http://localhost:8787",
+		"http://[::1]:8787":         "http://[::1]:8787",
+	} {
+		if got, err := checkServer(in); err != nil || got != want {
+			t.Errorf("checkServer(%q) = %q, %v", in, got, err)
+		}
+	}
+	for _, bad := range []string{"http://sync.example.com", "ftp://x", "https://u:p@x.com", "https://x.com/path", "https://x.com?a=1", "nonsense"} {
+		if _, err := checkServer(bad); err == nil {
+			t.Errorf("checkServer(%q) accepted", bad)
+		}
+	}
+}

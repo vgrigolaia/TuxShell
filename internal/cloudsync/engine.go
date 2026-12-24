@@ -23,6 +23,9 @@ type Engine struct {
 	State   *State
 	Local   Local
 
+	// Applied counts the records the last Sync changed here (so the UI knows to reload).
+	Applied int
+
 	cache map[string]map[int64][]byte // kind → local id → payload, filled per Sync
 }
 
@@ -36,6 +39,7 @@ const maxAttempts = 5
 
 // Sync pulls remote changes, then pushes local ones. A push that races with another computer pulls again.
 func (e *Engine) Sync(ctx context.Context) error {
+	e.Applied = 0
 	for range maxAttempts {
 		e.cache = map[string]map[int64][]byte{}
 		if err := e.pull(ctx); err != nil {
@@ -85,6 +89,7 @@ func (e *Engine) put(kind string, id int64, data []byte) (Record, error) {
 	if m, ok := e.cache[kind]; ok {
 		m[rec.LocalID] = rec.Data
 	}
+	e.Applied++
 	return rec, nil
 }
 
@@ -95,6 +100,7 @@ func (e *Engine) remove(kind string, id int64) error {
 	if m, ok := e.cache[kind]; ok {
 		delete(m, id)
 	}
+	e.Applied++
 	return nil
 }
 
@@ -165,6 +171,15 @@ func (e *Engine) apply(it RemoteItem) error {
 	if !knownKind(env.Kind) {
 		return nil // from a newer TuxShell; leave it for that version
 	}
+	if !known {
+		// A record here that is exactly the same and not linked yet (first sync on a computer that already has
+		// these hosts, or after signing in again) gets linked instead of copied.
+		if id, ok, err := e.unlinkedTwin(env.Kind, env.Data); err != nil {
+			return err
+		} else if ok {
+			return e.State.put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: id, Version: it.Version, Hash: hashOf(env.Data)})
+		}
+	}
 	localID := int64(0)
 	if known && exists {
 		localID = m.LocalID
@@ -179,6 +194,38 @@ func (e *Engine) apply(it RemoteItem) error {
 		}
 	}
 	return e.State.put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: rec.LocalID, Version: it.Version, Hash: hashOf(rec.Data)})
+}
+
+// unlinkedTwin finds a local record with exactly this payload that no remote item is linked to.
+func (e *Engine) unlinkedTwin(kind string, data []byte) (int64, bool, error) {
+	recs, err := e.records(kind)
+	if err != nil {
+		return 0, false, err
+	}
+	want := hashOf(data)
+	var candidates []int64
+	for id, d := range recs {
+		if hashOf(d) == want {
+			candidates = append(candidates, id)
+		}
+	}
+	if len(candidates) == 0 {
+		return 0, false, nil
+	}
+	maps, err := e.State.all(kind)
+	if err != nil {
+		return 0, false, err
+	}
+	linked := make(map[int64]bool, len(maps))
+	for _, m := range maps {
+		linked[m.LocalID] = true
+	}
+	for _, id := range candidates {
+		if !linked[id] {
+			return id, true, nil
+		}
+	}
+	return 0, false, nil
 }
 
 func knownKind(k string) bool {

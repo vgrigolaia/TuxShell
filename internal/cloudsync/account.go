@@ -26,6 +26,8 @@ type Session struct {
 	ExpiresAt int64
 	Identity  *e2e.Identity
 	Personal  Vault
+
+	keys e2e.AccountKeys // kept to sign in again when the token expires
 }
 
 // ErrWrongLogin covers a wrong email, password or Secret Key: the service and the keys can't tell which.
@@ -96,8 +98,13 @@ func Login(ctx context.Context, c *Client, email, password string, sk e2e.Secret
 	if err != nil {
 		return nil, err
 	}
+	return loginWithKeys(ctx, c, email, keys)
+}
+
+// loginWithKeys signs in with already derived keys (a saved session whose token expired).
+func loginWithKeys(ctx context.Context, c *Client, email string, keys e2e.AccountKeys) (*Session, error) {
 	var r loginReply
-	err = c.do(ctx, "POST", "/v1/login", nil, map[string]string{"email": email, "authKey": b64.EncodeToString(keys.AuthKey[:])}, &r)
+	err := c.do(ctx, "POST", "/v1/login", nil, map[string]string{"email": email, "authKey": b64.EncodeToString(keys.AuthKey[:])}, &r)
 	if IsCode(err, "bad_login") {
 		return nil, ErrWrongLogin
 	}
@@ -112,7 +119,7 @@ func Login(ctx context.Context, c *Client, email, password string, sk e2e.Secret
 	if err != nil {
 		return nil, ErrWrongLogin
 	}
-	s := &Session{Email: email, AccountID: r.AccountID, ExpiresAt: r.ExpiresAt, Identity: id}
+	s := &Session{Email: email, AccountID: r.AccountID, ExpiresAt: r.ExpiresAt, Identity: id, keys: keys}
 	for _, v := range r.Vaults {
 		if v.Kind != "personal" {
 			continue // team vaults come with the team features
