@@ -2,6 +2,7 @@ package cloudsync
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
+	"github.com/vgrigolaia/tuxshell/internal/e2e"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
 )
 
@@ -46,6 +48,7 @@ type install struct {
 	svc    *Service
 	store  *hosts.Store
 	dir    string
+	kit    string // what the open dialog "picks"
 	events []string
 	mu     sync.Mutex
 }
@@ -67,6 +70,7 @@ func newInstall(t *testing.T, kr *memKeyring) *install {
 	in.svc = NewService(HostsLocal{Store: store}, st, kr, in.dir,
 		func(name string, _ any) { in.mu.Lock(); in.events = append(in.events, name); in.mu.Unlock() },
 		func(name string) (string, error) { return filepath.Join(in.dir, name), nil },
+		func() (string, error) { return in.kit, nil },
 		func(string) error { return nil })
 	return in
 }
@@ -200,5 +204,86 @@ func TestCheckServer(t *testing.T) {
 		if _, err := checkServer(bad); err == nil {
 			t.Errorf("checkServer(%q) accepted", bad)
 		}
+	}
+}
+
+func TestLoadEmergencyKit(t *testing.T) {
+	_, srv := newFake(t)
+	kr := &memKeyring{m: map[string]string{}}
+	ctx := context.Background()
+	a := newInstall(t, kr)
+	if err := a.svc.SignUp(ctx, srv.URL, testEmail, testPass); err != nil {
+		t.Fatal(err)
+	}
+	kitPath, err := a.svc.SaveEmergencyKit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sk := a.svc.saved.SecretKey
+
+	b := newInstall(t, kr)
+	if err := b.svc.SignIn(ctx, srv.URL, testEmail, testPass, ""); err == nil {
+		t.Fatal("signed in without a key")
+	}
+	// Cancelled dialog.
+	if info, err := b.svc.LoadEmergencyKit(); err != nil || info.File != "" {
+		t.Fatalf("cancel: %+v %v", info, err)
+	}
+	// The kit gives the email and server; the key stays in Go.
+	b.kit = kitPath
+	info, err := b.svc.LoadEmergencyKit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Email != testEmail || info.Server != srv.URL || info.File != filepath.Base(kitPath) {
+		t.Fatalf("kit info %+v", info)
+	}
+	if raw, _ := json.Marshal(info); strings.Contains(string(raw), sk[4:12]) {
+		t.Fatal("kit info carries the key")
+	}
+	if err := b.svc.SignIn(ctx, info.Server, info.Email, testPass, ""); err != nil {
+		t.Fatal(err)
+	}
+	if b.svc.kitKey != nil {
+		t.Fatal("loaded key kept after sign-in")
+	}
+
+	write := func(name, body string) string {
+		p := filepath.Join(b.dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// A note in a password manager export: lower case, spaces instead of dashes, no email.
+	b.kit = write("note.txt", "tuxshell sync\nkey: "+strings.ToLower(strings.ReplaceAll(sk, "-", " "))+"\n")
+	if info, err := b.svc.LoadEmergencyKit(); err != nil || info.Email != "" || b.svc.kitKey == nil {
+		t.Fatalf("note: %+v %v", info, err)
+	}
+	b.svc.ForgetEmergencyKit()
+	if b.svc.kitKey != nil {
+		t.Fatal("ForgetEmergencyKit kept the key")
+	}
+	b.kit = write("empty.txt", "nothing here")
+	if _, err := b.svc.LoadEmergencyKit(); !errors.Is(err, errNoKitKey) {
+		t.Fatalf("no key: %v", err)
+	}
+	typo := []byte(sk)
+	if typo[10] == 'A' {
+		typo[10] = 'B'
+	} else {
+		typo[10] = 'A'
+	}
+	b.kit = write("typo.txt", string(typo))
+	if _, err := b.svc.LoadEmergencyKit(); !errors.Is(err, e2e.ErrSecretKeyTypo) {
+		t.Fatalf("typo: %v", err)
+	}
+	other, _ := e2e.NewSecretKey()
+	b.kit = write("two.txt", sk+"\n"+other.String())
+	if _, err := b.svc.LoadEmergencyKit(); !errors.Is(err, errManyKitKeys) {
+		t.Fatalf("two keys: %v", err)
+	}
+	if b.svc.kitKey != nil {
+		t.Fatal("a failed load left a key behind")
 	}
 }

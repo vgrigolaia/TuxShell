@@ -215,6 +215,10 @@ func main() {
 				CanCreateDirectories: true, Filters: []application.FileFilter{{DisplayName: "Web page", Pattern: "*.html"}}})
 			return d.PromptForSingleSelection()
 		},
+		func() (string, error) {
+			return app.Dialog.OpenFile().CanChooseFiles(true).SetTitle("Load your Emergency Kit").SetButtonText("Load").
+				AddFilter("Emergency Kit", "*.html;*.htm;*.txt").AddFilter("All files", "*").PromptForSingleSelection()
+		},
 		platform.Open)
 	store.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
 	hostio.UsePasswords(hostFiles, func() bool { return prefs.Get().Settings.SavePasswords }, logins.SavePassword)

@@ -5,7 +5,8 @@
   import Icon from './Icon.svelte'
 
   // Home → Sync & Teams. The password and Secret Key live only in these fields until Go has them; the Secret Key is
-  // never sent back here (the Emergency Kit is a file Go writes and opens in the browser).
+  // never sent back here (the Emergency Kit is a file Go writes and opens in the browser, and a loaded kit is read by
+  // Go, which returns only the file name, email and server).
   const id = $props.id()
   const field = 'h-10 w-full rounded-xl border border-line bg-panel px-3 text-sm text-fg focus:border-accent focus:outline-none'
   const primary = 'h-[42px] rounded-[13px] bg-accent px-[18px] text-sm font-bold text-on-accent hover:bg-accent/90 disabled:opacity-50'
@@ -18,6 +19,7 @@
   let password = $state('')
   let confirm = $state('')
   let secretKey = $state('')
+  let kitFile = $state('') // a Secret Key loaded from this Emergency Kit is waiting in Go
   let showServer = $state(false)
   let confirmSignOut = $state(false)
   let formError = $state('')
@@ -30,7 +32,11 @@
 
   const st = $derived(cloudSync.status)
 
-  function openForm(f: 'signup' | 'signin') {
+  function openForm(f: 'signup' | 'signin' | null) {
+    if (kitFile) {
+      cloudSync.forgetKit()
+      kitFile = ''
+    }
     form = f
     formError = ''
     cloudSync.error = ''
@@ -43,11 +49,29 @@
       formError = "The passwords don't match."
       return
     }
-    const ok = form === 'signup' ? await cloudSync.signUp(server, email, password) : await cloudSync.signIn(server, email, password, secretKey)
+    const ok =
+      form === 'signup' ? await cloudSync.signUp(server, email, password) : await cloudSync.signIn(server, email, password, kitFile ? '' : secretKey)
     if (ok) {
-      password = confirm = secretKey = ''
+      password = confirm = secretKey = kitFile = ''
       form = null
     }
+  }
+
+  async function loadKit() {
+    const info = await cloudSync.loadKit()
+    if (!info) return
+    kitFile = info.file
+    secretKey = ''
+    if (info.email) email = info.email
+    if (info.server) {
+      server = info.server
+      showServer = info.server !== DEFAULT_SYNC_SERVER
+    }
+  }
+
+  function typeKey() {
+    cloudSync.forgetKit()
+    kitFile = ''
   }
 
   const statusLine = $derived(
@@ -89,7 +113,7 @@
     </section>
   {:else if !st.signedIn && form}
     <section class="{card} max-w-xl" aria-labelledby="{id}-form">
-      <button class="text-xs text-muted hover:text-fg" onclick={() => (form = null)}>← Back</button>
+      <button class="text-xs text-muted hover:text-fg" onclick={() => openForm(null)}>← Back</button>
       <h2 id="{id}-form" class="mt-2 font-display text-xl font-bold">{form === 'signup' ? 'Create your sync account' : 'Sign in on this computer'}</h2>
       <p class="mt-1 text-sm text-muted">
         {form === 'signup'
@@ -113,11 +137,25 @@
             <input class={field} type="password" autocomplete="new-password" required bind:value={confirm} />
           </label>
         {:else}
-          <label class="grid gap-1.5 text-xs font-medium text-muted"
-            >Secret Key
-            <input class="{field} font-mono" type="password" autocomplete="off" spellcheck="false" required placeholder="TS1-…" bind:value={secretKey} />
-            <span class="font-normal text-subtle">Copy it from your Emergency Kit and paste it here.</span>
-          </label>
+          {#if kitFile}
+            <div class="grid gap-1.5 text-xs font-medium text-muted">
+              Secret Key
+              <div role="status" class="flex items-center gap-2 rounded-xl border border-success/40 bg-success/10 px-3 py-2.5 text-sm text-success">
+                <Icon name="check" size={15} />
+                <span class="min-w-0 flex-1 truncate">Loaded from <span class="font-semibold">{kitFile}</span></span>
+                <button type="button" class="shrink-0 text-xs font-normal text-muted hover:text-fg hover:underline" onclick={typeKey}>Type it instead</button>
+              </div>
+            </div>
+          {:else}
+            <label class="grid gap-1.5 text-xs font-medium text-muted"
+              >Secret Key
+              <input class="{field} font-mono" type="password" autocomplete="off" spellcheck="false" required placeholder="TS1-…" bind:value={secretKey} />
+              <span class="font-normal text-subtle">Paste it from your Emergency Kit, or load the kit file you saved.</span>
+            </label>
+            <button type="button" class="{plain} flex items-center justify-center gap-2 justify-self-start" disabled={cloudSync.busy} onclick={loadKit}>
+              <Icon name="file" size={15} /> Load from Emergency Kit…
+            </button>
+          {/if}
         {/if}
 
         {#if showServer}

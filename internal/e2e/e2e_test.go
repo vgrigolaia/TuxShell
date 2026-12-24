@@ -22,7 +22,7 @@ func mustSK(t *testing.T) SecretKey {
 func TestSecretKeyRoundTrip(t *testing.T) {
 	sk := mustSK(t)
 	s := sk.String()
-	if !strings.HasPrefix(s, "TS1-") || len(strings.ReplaceAll(s[4:], "-", "")) != 52 {
+	if !strings.HasPrefix(s, "TS1-") || len(strings.ReplaceAll(s[4:], "-", "")) != 55 {
 		t.Fatalf("format %q", s)
 	}
 	for _, typed := range []string{s, strings.ToLower(s), strings.ReplaceAll(s, "-", " "), " " + s + "\n"} {
@@ -35,6 +35,26 @@ func TestSecretKeyRoundTrip(t *testing.T) {
 		if _, err := ParseSecretKey(bad); err == nil {
 			t.Errorf("ParseSecretKey(%q) accepted", bad)
 		}
+	}
+	// Every single-letter typo is caught by the checksum, not taken as another valid key.
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+	for i := 4; i < len(s); i++ {
+		if s[i] == '-' {
+			continue
+		}
+		for _, c := range alphabet {
+			if byte(c) == s[i] {
+				continue
+			}
+			typo := s[:i] + string(c) + s[i+1:]
+			if _, err := ParseSecretKey(typo); err == nil {
+				t.Fatalf("typo at %d (%q) accepted", i, typo)
+			}
+		}
+	}
+	// Two neighbouring groups swapped.
+	if _, err := ParseSecretKey(s[:4] + s[9:13] + "-" + s[4:8] + s[13:]); !errors.Is(err, ErrSecretKeyTypo) {
+		t.Errorf("swapped groups: %v", err)
 	}
 }
 

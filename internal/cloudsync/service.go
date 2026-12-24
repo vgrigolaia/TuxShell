@@ -53,7 +53,7 @@ type savedAccount struct {
 	UnlockKey []byte `json:"unlockKey"`
 }
 
-// Service is bound to the frontend (Preferences → Sync and Teams).
+// Service is bound to the frontend (Home → Sync & Teams).
 type Service struct {
 	local      Local
 	state      *State
@@ -61,6 +61,7 @@ type Service struct {
 	entry      string
 	emit       func(name string, data any)
 	saveDialog func(filename string) (string, error)
+	openDialog func() (string, error)
 	open       func(path string) error
 
 	mu      sync.Mutex
@@ -68,18 +69,19 @@ type Service struct {
 	saved   *savedAccount
 	client  *Client
 	session *Session
+	kitKey  *e2e.SecretKey // loaded from an Emergency Kit file for the next sign-in; never sent to the frontend
 
 	syncMu sync.Mutex // one sync at a time
 	kick   chan struct{}
 }
 
 // NewService makes the sync service. dataDir tells installs apart (each data folder is its own sign-in);
-// saveDialog asks where to save the Emergency Kit, open shows it.
-func NewService(local Local, state *State, kr secrets.Keyring, dataDir string,
-	emit func(string, any), saveDialog func(string) (string, error), open func(string) error) *Service {
+// saveDialog asks where to save the Emergency Kit, openDialog picks a saved one, open shows it.
+func NewService(local Local, state *State, kr secrets.Keyring, dataDir string, emit func(string, any),
+	saveDialog func(string) (string, error), openDialog func() (string, error), open func(string) error) *Service {
 	h := sha256.Sum256([]byte(dataDir))
 	return &Service{local: local, state: state, kr: kr, entry: "sync-account:" + hex.EncodeToString(h[:6]),
-		emit: emit, saveDialog: saveDialog, open: open, kick: make(chan struct{}, 1)}
+		emit: emit, saveDialog: saveDialog, openDialog: openDialog, open: open, kick: make(chan struct{}, 1)}
 }
 
 // Start loads a saved sign-in and runs the background sync until ctx ends. Call it once. A function, not a method,
@@ -218,17 +220,54 @@ func (s *Service) SignUp(ctx context.Context, server, email, password string) er
 	return nil
 }
 
-// SignIn signs this computer in to an existing account. The Secret Key is as typed (dashes and case don't matter).
+// SignIn signs this computer in to an existing account. The Secret Key is as typed (dashes and case don't matter);
+// empty uses the one loaded with LoadEmergencyKit.
 func (s *Service) SignIn(ctx context.Context, server, email, password, secretKey string) error {
 	server, err := checkServer(server)
 	if err != nil {
 		return err
 	}
-	sk, err := e2e.ParseSecretKey(secretKey)
-	if err != nil {
+	var sk e2e.SecretKey
+	if strings.TrimSpace(secretKey) == "" {
+		s.mu.Lock()
+		k := s.kitKey
+		s.mu.Unlock()
+		if k == nil {
+			return errors.New("type the Secret Key or load your Emergency Kit")
+		}
+		sk = *k
+	} else if sk, err = e2e.ParseSecretKey(secretKey); err != nil {
 		return err
 	}
-	return s.signIn(ctx, NewClient(server), server, normEmail(email), password, sk)
+	if err := s.signIn(ctx, NewClient(server), server, normEmail(email), password, sk); err != nil {
+		return err
+	}
+	s.ForgetEmergencyKit()
+	return nil
+}
+
+// LoadEmergencyKit asks for a saved Emergency Kit (or a text file with the Secret Key in it) and keeps the key for
+// the next SignIn. Only the file name, email and server are returned; File is "" if the dialog was cancelled.
+func (s *Service) LoadEmergencyKit() (KitInfo, error) {
+	path, err := s.openDialog()
+	if err != nil || path == "" {
+		return KitInfo{}, err
+	}
+	sk, info, err := readKit(path)
+	if err != nil {
+		return KitInfo{}, err
+	}
+	s.mu.Lock()
+	s.kitKey = &sk
+	s.mu.Unlock()
+	return info, nil
+}
+
+// ForgetEmergencyKit drops a Secret Key loaded with LoadEmergencyKit.
+func (s *Service) ForgetEmergencyKit() {
+	s.mu.Lock()
+	s.kitKey = nil
+	s.mu.Unlock()
 }
 
 func (s *Service) signIn(ctx context.Context, c *Client, server, email, password string, sk e2e.SecretKey) error {

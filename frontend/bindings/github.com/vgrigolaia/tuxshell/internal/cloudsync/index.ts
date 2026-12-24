@@ -7,5 +7,6 @@ export {
 };
 
 export type {
+    KitInfo,
     Status
 } from "./models.js";

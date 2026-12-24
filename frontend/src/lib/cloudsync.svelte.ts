@@ -1,6 +1,6 @@
 import { Events } from '@wailsio/runtime'
 import * as SyncService from '../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/service'
-import type { Status } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/models'
+import type { KitInfo, Status } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/models'
 import { errorMessage, hostStore } from './hosts.svelte'
 import { snippets } from './snippets.svelte'
 
@@ -69,6 +69,24 @@ class CloudSync {
 
   signIn(server: string, email: string, password: string, secretKey: string) {
     return this.act(() => SyncService.SignIn(server, email, password, secretKey))
+  }
+
+  /** Picks a saved Emergency Kit; Go keeps the Secret Key and returns only the file name, email and server.
+   *  null when cancelled or unreadable (the reason is in error). */
+  async loadKit(): Promise<KitInfo | null> {
+    this.error = ''
+    try {
+      const info = await SyncService.LoadEmergencyKit()
+      return info.file ? info : null
+    } catch (e) {
+      const msg = errorMessage(e)
+      this.error = msg.charAt(0).toUpperCase() + msg.slice(1)
+      return null
+    }
+  }
+
+  forgetKit() {
+    void SyncService.ForgetEmergencyKit()
   }
 
   syncNow() {

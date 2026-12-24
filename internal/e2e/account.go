@@ -4,6 +4,7 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base32"
 	"errors"
 	"fmt"
@@ -31,9 +32,19 @@ func NewSecretKey() (SecretKey, error) {
 	return k, err
 }
 
-// String formats the key for the Emergency Kit: "TS1-" then 52 base32 letters in groups of 4.
+// skCheckLen is the number of checksum bytes after the key. Two bytes catch any single mistyped letter and all but
+// 1 in 65536 random errors, so a typo is reported as a typo instead of as a wrong login.
+const skCheckLen = 2
+
+func skChecksum(k []byte) []byte {
+	h := sha256.Sum256(append([]byte("tuxshell secret key v1|"), k...))
+	return h[:skCheckLen]
+}
+
+// String formats the key for the Emergency Kit: "TS1-" then 55 base32 letters in groups of 4 (32 key bytes and a
+// 2-byte checksum).
 func (k SecretKey) String() string {
-	s := skEncoding.EncodeToString(k[:])
+	s := skEncoding.EncodeToString(append(k[:], skChecksum(k[:])...))
 	var b strings.Builder
 	b.WriteString(skPrefix)
 	for i := 0; i < len(s); i += 4 {
@@ -43,18 +54,26 @@ func (k SecretKey) String() string {
 	return b.String()
 }
 
-// ParseSecretKey reads a key as typed or pasted: case, spaces and dashes don't matter.
+// ErrSecretKeyTypo means the text looks like a Secret Key but a letter is wrong or missing.
+var ErrSecretKeyTypo = errors.New("the Secret Key has a typo")
+
+// ParseSecretKey reads a key as typed or pasted: case, spaces and dashes don't matter. The checksum is checked.
 func ParseSecretKey(s string) (SecretKey, error) {
 	var k SecretKey
-	s = strings.ToUpper(strings.NewReplacer("-", "", " ", "", "\n", "", "\t", "").Replace(s))
+	s = strings.ToUpper(strings.NewReplacer("-", "", " ", "", "\n", "", "\r", "", "\t", "").Replace(s))
 	if !strings.HasPrefix(s, skPrefix) {
 		return k, errors.New("not a TuxShell Secret Key")
 	}
-	raw, err := skEncoding.DecodeString(strings.TrimPrefix(s, skPrefix))
-	if err != nil || len(raw) != SecretKeySize {
-		return k, errors.New("the Secret Key is mistyped")
+	body := strings.TrimPrefix(s, skPrefix)
+	raw, err := skEncoding.DecodeString(body)
+	// The last letter has 3 unused bits that the decoder ignores; re-encoding catches a typo there too.
+	if err != nil || len(raw) != SecretKeySize+skCheckLen || skEncoding.EncodeToString(raw) != body {
+		return k, ErrSecretKeyTypo
 	}
-	copy(k[:], raw)
+	if subtle.ConstantTimeCompare(raw[SecretKeySize:], skChecksum(raw[:SecretKeySize])) != 1 {
+		return k, ErrSecretKeyTypo
+	}
+	copy(k[:], raw[:SecretKeySize])
 	return k, nil
 }
 
