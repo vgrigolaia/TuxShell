@@ -5,6 +5,11 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Changed
+
+- Remote desktops in a TuxShell tab are no longer marked beta. USB devices in the own-window mode and the
+  macOS version stay beta.
+
 ## [1.9.0] - 2026-12-18
 
 ### Added
