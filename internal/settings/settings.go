@@ -85,6 +85,9 @@ type Settings struct {
 	Window Window `json:"window"`
 	// Layouts are saved sets of tabs and split panes, opened in one go.
 	Layouts []Layout `json:"layouts"`
+	// SyncRev goes up each time cloud sync changes the layouts or group order. The frontend sends back the value it
+	// got, so Go can tell a save from a copy made before the last sync.
+	SyncRev int64 `json:"syncRev"`
 }
 
 // History says whether and how long connections are remembered.

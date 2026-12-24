@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 
 	"github.com/vgrigolaia/tuxshell/internal/e2e"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
@@ -62,11 +63,21 @@ func hashOf(data []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
+// stateRefs looks host links up in the sync state.
+type stateRefs struct{ s *State }
+
+func (r stateRefs) ItemOf(kind string, localID int64) (string, bool) {
+	return r.s.itemOf(kind, localID)
+}
+func (r stateRefs) LocalOf(kind, itemID string) (int64, bool) { return r.s.localOf(kind, itemID) }
+
+func (e *Engine) refs() Refs { return stateRefs{e.State} }
+
 func (e *Engine) records(kind string) (map[int64][]byte, error) {
 	if m, ok := e.cache[kind]; ok {
 		return m, nil
 	}
-	list, err := e.Local.Records(kind)
+	list, err := e.Local.Records(kind, e.refs())
 	if err != nil {
 		return nil, err
 	}
@@ -79,9 +90,9 @@ func (e *Engine) records(kind string) (map[int64][]byte, error) {
 }
 
 func (e *Engine) put(kind string, id int64, data []byte) (Record, error) {
-	rec, err := e.Local.Put(kind, id, data)
+	rec, err := e.Local.Put(kind, id, data, e.refs())
 	if errors.Is(err, hosts.ErrNotFound) && id != 0 {
-		rec, err = e.Local.Put(kind, 0, data) // deleted here meanwhile: bring it back
+		rec, err = e.Local.Put(kind, 0, data, e.refs()) // deleted here meanwhile: bring it back
 	}
 	if err != nil {
 		return rec, err
@@ -104,35 +115,67 @@ func (e *Engine) remove(kind string, id int64) error {
 	return nil
 }
 
+// pull fetches every change since the cursor, then applies them in kind order (hosts before the tunnels and layouts
+// that point to them), whatever order the server wrote them in.
 func (e *Engine) pull(ctx context.Context) error {
 	v := e.Session.Personal
 	cursor, err := e.State.cursor(v.ID)
 	if err != nil {
 		return err
 	}
+	type change struct {
+		it    RemoteItem
+		env   envelope
+		order int
+	}
+	var all []change
+	next := cursor
 	for {
-		page, err := e.Client.changes(ctx, v.ID, cursor)
+		page, err := e.Client.changes(ctx, v.ID, next)
 		if err != nil {
 			return err
 		}
 		for _, it := range page.Items {
-			if err := e.apply(it); err != nil {
-				return fmt.Errorf("item %s: %w", it.ID, err)
+			c := change{it: it, order: len(kinds)} // deletions last
+			if !it.Deleted {
+				if c.env, err = e.open(it); err != nil {
+					return fmt.Errorf("item %s: %w", it.ID, err)
+				}
+				c.order = kindOrder(c.env.Kind)
 			}
+			all = append(all, c)
 		}
-		if page.Cursor > cursor {
-			cursor = page.Cursor
-			if err := e.State.setCursor(v.ID, cursor); err != nil {
-				return err
-			}
+		if page.Cursor > next {
+			next = page.Cursor
 		}
 		if !page.More {
-			return nil
+			break
 		}
 	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].order < all[j].order })
+	for _, c := range all {
+		if err := e.apply(c.it, c.env); err != nil {
+			return fmt.Errorf("item %s: %w", c.it.ID, err)
+		}
+	}
+	if next > cursor {
+		return e.State.setCursor(v.ID, next)
+	}
+	return nil
 }
 
-func (e *Engine) apply(it RemoteItem) error {
+// kindOrder is the position of kind in kinds; unknown kinds (from a newer TuxShell) go after the known ones.
+func kindOrder(kind string) int {
+	for i, k := range kinds {
+		if k == kind {
+			return i
+		}
+	}
+	return len(kinds)
+}
+
+// apply brings one remote change here. env is the opened item (empty for a deletion).
+func (e *Engine) apply(it RemoteItem, env envelope) error {
 	m, known, err := e.State.byItem(it.ID)
 	if err != nil {
 		return err
@@ -149,7 +192,8 @@ func (e *Engine) apply(it RemoteItem) error {
 		}
 		cur, exists = recs[m.LocalID]
 	}
-	editedHere := exists && hashOf(cur) != m.Hash
+	// cur nil: the record exists here but can't be compared yet (its host has no item); it counts as unchanged.
+	editedHere := exists && cur != nil && hashOf(cur) != m.Hash
 
 	if it.Deleted {
 		if known && exists && !editedHere {
@@ -161,15 +205,14 @@ func (e *Engine) apply(it RemoteItem) error {
 		return e.State.remove(it.ID)
 	}
 
-	env, err := e.open(it)
-	if err != nil {
-		return err
-	}
 	if known && m.Kind != env.Kind {
 		return errors.New("item changed kind")
 	}
 	if !knownKind(env.Kind) {
 		return nil // from a newer TuxShell; leave it for that version
+	}
+	if singleton(env.Kind) {
+		return e.applySingleton(it, env)
 	}
 	if !known {
 		// A record here that is exactly the same and not linked yet (first sync on a computer that already has
@@ -185,12 +228,39 @@ func (e *Engine) apply(it RemoteItem) error {
 		localID = m.LocalID
 	}
 	rec, err := e.put(env.Kind, localID, env.Data)
+	if errors.Is(err, ErrSkip) {
+		return nil // can't be stored here (its host isn't on this computer); left out
+	}
 	if err != nil {
 		return err
 	}
 	if editedHere {
-		if _, err := e.put(env.Kind, 0, conflictCopy(cur)); err != nil {
+		if _, err := e.put(env.Kind, 0, conflictCopy(cur)); err != nil && !errors.Is(err, ErrSkip) {
 			return err
+		}
+	}
+	return e.State.put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: rec.LocalID, Version: it.Version, Hash: hashOf(rec.Data)})
+}
+
+// applySingleton stores the one record of a singleton kind (local id 1). The remote version wins; when two
+// computers made the record before seeing each other's, the item seen last becomes the linked one.
+func (e *Engine) applySingleton(it RemoteItem, env envelope) error {
+	rec, err := e.put(env.Kind, 1, env.Data)
+	if errors.Is(err, ErrSkip) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	maps, err := e.State.all(env.Kind)
+	if err != nil {
+		return err
+	}
+	for _, m := range maps {
+		if m.ItemID != it.ID {
+			if err := e.State.remove(m.ItemID); err != nil {
+				return err
+			}
 		}
 	}
 	return e.State.put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: rec.LocalID, Version: it.Version, Hash: hashOf(rec.Data)})
@@ -287,6 +357,8 @@ func (e *Engine) seal(kind, itemID string, version uint64, data []byte) ([]byte,
 func (e *Engine) push(ctx context.Context) error {
 	v := e.Session.Personal
 	for _, kind := range kinds {
+		// Read again: the hosts just pushed may have made tunnels and layouts ready to send.
+		delete(e.cache, kind)
 		recs, err := e.records(kind)
 		if err != nil {
 			return err
@@ -300,9 +372,12 @@ func (e *Engine) push(ctx context.Context) error {
 			byLocal[m.LocalID] = m
 		}
 		for id, data := range recs {
-			h := hashOf(data)
 			m, ok := byLocal[id]
 			delete(byLocal, id)
+			if data == nil {
+				continue // not ready to send (its host has no item yet)
+			}
+			h := hashOf(data)
 			if ok && m.Hash == h {
 				continue
 			}

@@ -7,6 +7,9 @@ import (
 	"errors"
 	"os"
 	"testing"
+
+	"github.com/vgrigolaia/tuxshell/internal/hosts"
+	"github.com/vgrigolaia/tuxshell/internal/settings"
 )
 
 // TestRealServer runs the two-computer flow against a running sync service, for example the server repo's
@@ -42,6 +45,21 @@ func TestRealServer(t *testing.T) {
 	bb.sync(t)
 	a.sync(t)
 	equal(t, a.names(t), bb.names(t))
+
+	// A tunnel and a layout point to a host by its item id; b links them to its own copy.
+	web := a.byName(t, "webc")
+	if _, err := a.store.SaveTunnel(hosts.Tunnel{HostID: web.ID, Kind: "dynamic", BindPort: 1080}); err != nil {
+		t.Fatal(err)
+	}
+	a.saveLayouts(t, []settings.Layout{{Name: "Ops", Tabs: tab(settings.LayoutPane{Kind: "host", HostID: web.ID})}})
+	a.sync(t)
+	bb.sync(t)
+	if tl := bb.tunnels(t); len(tl) != 1 || tl[0].HostID != bb.byName(t, "webc").ID {
+		t.Fatalf("b tunnels %+v", tl)
+	}
+	if p := bb.layout(t, "Ops").Tabs[0].Panes; p[0].HostID != bb.byName(t, "webc").ID {
+		t.Fatalf("b layout %+v", p)
+	}
 
 	// Change the password on a: b's session ends, the old password stops working, the new one opens the same vault.
 	const newPass = "a brand new passphrase"

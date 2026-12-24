@@ -494,8 +494,12 @@ func TestOnChange(t *testing.T) {
 	_ = s.SetPasswordSaved(h.ID, true) // local-only
 	sn, _ := s.SaveSnippet(Snippet{Name: "x", Command: "ls"})
 	_ = s.DeleteSnippet(sn.ID)
+	tn, _ := s.SaveTunnel(Tunnel{HostID: h.ID, Kind: "dynamic", BindPort: 1080})
+	tn.BindPort = 1081
+	_, _ = s.SaveTunnel(tn)
+	_ = s.DeleteTunnel(tn.ID)
 	_ = s.Delete(h.ID)
-	if n != 6 {
-		t.Fatalf("OnChange ran %d times, want 6", n)
+	if n != 9 {
+		t.Fatalf("OnChange ran %d times, want 9", n)
 	}
 }

@@ -72,6 +72,7 @@ const defaults = (): Settings => ({
   emptyGroups: [],
   favoriteGroups: [],
   layouts: [],
+  syncRev: 0,
   window: { start: 'last', alwaysOnTop: false },
   hiddenSshConfigHosts: [],
   statusTimings: false,
@@ -173,6 +174,18 @@ class Preferences {
 
   private timer: ReturnType<typeof setTimeout> | undefined
   private edits = 0
+
+  /** Takes the layouts and group order a sync just stored (the rest stays as it is here, pending edits too). */
+  async reloadSynced() {
+    try {
+      const { settings } = await SettingsService.Get()
+      this.value.layouts = settings.layouts
+      this.value.groupOrder = settings.groupOrder
+      this.value.syncRev = settings.syncRev
+    } catch (e) {
+      console.error('reload synced settings', e)
+    }
+  }
 
   async load() {
     try {

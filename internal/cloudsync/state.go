@@ -82,6 +82,20 @@ func (s *State) byItem(itemID string) (mapping, bool, error) {
 	return m, err == nil, err
 }
 
+// itemOf returns the item linked to a local record.
+func (s *State) itemOf(kind string, localID int64) (string, bool) {
+	var id string
+	err := s.db.QueryRow(`SELECT item_id FROM items WHERE kind = ? AND local_id = ? ORDER BY version DESC LIMIT 1`, kind, localID).Scan(&id)
+	return id, err == nil
+}
+
+// localOf returns the local record linked to an item of kind.
+func (s *State) localOf(kind, itemID string) (int64, bool) {
+	var id int64
+	err := s.db.QueryRow(`SELECT local_id FROM items WHERE kind = ? AND item_id = ?`, kind, itemID).Scan(&id)
+	return id, err == nil
+}
+
 func (s *State) all(kind string) ([]mapping, error) {
 	rows, err := s.db.Query(`SELECT item_id, local_id, version, hash FROM items WHERE kind = ?`, kind)
 	if err != nil {

@@ -2,7 +2,9 @@ import { Events } from '@wailsio/runtime'
 import * as SyncService from '../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/service'
 import type { KitInfo, Status } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/models'
 import { errorMessage, hostStore } from './hosts.svelte'
+import { prefs } from './settings.svelte'
 import { snippets } from './snippets.svelte'
+import { tunnels } from './tunnels.svelte'
 
 export type { Status as SyncStatus }
 
@@ -32,6 +34,8 @@ class CloudSync {
     const offChanged = Events.On('sync:changed', () => {
       void hostStore.load()
       void snippets.load()
+      void tunnels.load()
+      void prefs.reloadSynced()
     })
     return () => {
       offStatus()

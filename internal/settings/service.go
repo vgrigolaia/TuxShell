@@ -1,7 +1,9 @@
 package settings
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"log"
 	"os/exec"
 	"slices"
@@ -21,6 +23,26 @@ type Service struct {
 	mu         sync.Mutex
 	current    Settings
 	fileExists bool
+
+	// OnChange, when set, runs after the frontend saved a change to what syncs (layouts, group order).
+	OnChange func()
+	// replaced is what sync last replaced. A save from a copy older than that sync (older SyncRev) that still
+	// carries exactly the replaced value keeps the synced one; a real edit in it still counts.
+	replaced *syncedPart
+}
+
+// syncedPart is the part of the settings that cloud sync shares between computers.
+type syncedPart struct {
+	Layouts    []Layout
+	GroupOrder []string
+}
+
+func partOf(s Settings) syncedPart { return syncedPart{Layouts: s.Layouts, GroupOrder: s.GroupOrder} }
+
+func sameJSON(a, b any) bool {
+	x, err1 := json.Marshal(a)
+	y, err2 := json.Marshal(b)
+	return err1 == nil && err2 == nil && bytes.Equal(x, y)
 }
 
 // NewService loads settings from path. A broken file is logged and the
@@ -61,12 +83,53 @@ func (s *Service) Save(in Settings) (Settings, error) {
 		return Settings{}, &ValidationError{Field: "shell", Message: "not a login shell listed in /etc/shells"}
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	if r := s.replaced; r != nil && in.SyncRev != s.current.SyncRev {
+		if sameJSON(in.Layouts, r.Layouts) {
+			in.Layouts = s.current.Layouts
+		}
+		if sameJSON(in.GroupOrder, r.GroupOrder) {
+			in.GroupOrder = s.current.GroupOrder
+		}
+	}
+	in.SyncRev = s.current.SyncRev
+	changed := !sameJSON(partOf(in), partOf(s.current))
 	if err := save(s.path, in); err != nil {
+		s.mu.Unlock()
 		return Settings{}, err
 	}
 	s.current, s.fileExists = in, true
+	onChange := s.OnChange
+	s.mu.Unlock()
+	if changed && onChange != nil {
+		onChange()
+	}
 	return in, nil
+}
+
+// Synced returns the layouts and group order (for cloud sync). A function, not a method, so it isn't bound to the
+// frontend.
+func Synced(s *Service) (layouts []Layout, groupOrder []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.current.Layouts, s.current.GroupOrder
+}
+
+// UpdateSynced lets cloud sync change the layouts and group order and stores the result. It returns the layouts and
+// group order as stored (cleaned: ids filled in, bad entries dropped).
+func UpdateSynced(s *Service, f func(layouts []Layout, groupOrder []string) ([]Layout, []string)) ([]Layout, []string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.current
+	next.Layouts, next.GroupOrder = f(append([]Layout(nil), s.current.Layouts...), append([]string(nil), s.current.GroupOrder...))
+	next.Layouts, next.GroupOrder = cleanLayouts(next.Layouts), cleanGroupOrder(next.GroupOrder)
+	next.SyncRev++
+	if err := save(s.path, next); err != nil {
+		return nil, nil, err
+	}
+	old := partOf(s.current)
+	s.replaced = &old
+	s.current, s.fileExists = next, true
+	return next.Layouts, next.GroupOrder, nil
 }
 
 // Reset restores the defaults.

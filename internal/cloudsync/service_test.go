@@ -67,7 +67,7 @@ func newInstall(t *testing.T, kr *memKeyring) *install {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	in.store = store
-	in.svc = NewService(HostsLocal{Store: store}, st, kr, in.dir,
+	in.svc = NewService(AppLocal{Store: store}, st, kr, in.dir,
 		func(name string, _ any) { in.mu.Lock(); in.events = append(in.events, name); in.mu.Unlock() },
 		func(name string) (string, error) { return filepath.Join(in.dir, name), nil },
 		func() (string, error) { return in.kit, nil },

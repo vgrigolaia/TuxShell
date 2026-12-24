@@ -10,6 +10,7 @@ import (
 
 	"github.com/vgrigolaia/tuxshell/internal/e2e"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
+	"github.com/vgrigolaia/tuxshell/internal/settings"
 )
 
 const (
@@ -20,6 +21,7 @@ const (
 // computer is one TuxShell install: its own hosts.db, sync.db and session.
 type computer struct {
 	store  *hosts.Store
+	prefs  *settings.Service
 	engine *Engine
 }
 
@@ -41,7 +43,8 @@ func newComputer(t *testing.T, url, email string, sk e2e.SecretKey) *computer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &computer{store: store, engine: &Engine{Client: c, Session: s, State: st, Local: HostsLocal{Store: store}}}
+	prefs := settings.NewService(filepath.Join(dir, "settings.json"))
+	return &computer{store: store, prefs: prefs, engine: &Engine{Client: c, Session: s, State: st, Local: AppLocal{Store: store, Settings: prefs}}}
 }
 
 func (c *computer) sync(t *testing.T) {

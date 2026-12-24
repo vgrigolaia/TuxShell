@@ -151,7 +151,7 @@
       <div>
         <h2 id="{id}-hero" class="font-display text-2xl font-bold tracking-[-0.02em]">Your hosts on every computer</h2>
         <p class="mt-1.5 max-w-xl text-sm text-muted">
-          Add a host at work and it's there at home. Sync keeps your hosts and snippets the same everywhere, and nobody
+          Add a host at work and it's there at home. Sync keeps your hosts, snippets, tunnels and layouts the same everywhere, and nobody
           else can read them, not even us.
         </p>
       </div>
@@ -381,8 +381,8 @@
         <h2 id="{id}-what" class="text-xs font-semibold tracking-wider text-subtle uppercase">What syncs</h2>
         <ul class="mt-2 grid gap-1.5 text-sm">
           <li class="flex gap-2"><span class="text-success"><Icon name="check" size={16} /></span>Hosts, groups, jump hosts, 1Password and KeePassXC references</li>
-          <li class="flex gap-2"><span class="text-success"><Icon name="check" size={16} /></span>Snippets</li>
-          <li class="flex gap-2 text-muted"><span class="text-subtle"><Icon name="x" size={16} /></span>Saved passwords, SSH keys, clipboard, recordings, history</li>
+          <li class="flex gap-2"><span class="text-success"><Icon name="check" size={16} /></span>Snippets, tunnels, saved layouts and the order of host groups</li>
+          <li class="flex gap-2 text-muted"><span class="text-subtle"><Icon name="x" size={16} /></span>Saved passwords, SSH keys, clipboard, recordings, history, and preferences such as theme and shortcuts</li>
         </ul>
       </section>
     </div>

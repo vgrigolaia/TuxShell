@@ -34,10 +34,15 @@ export interface History {
  * It names what each pane runs, never anything typed or shown in it.
  */
 export interface Layout {
+    /**
+     * ID stays the same when the layout is renamed or changed, so sync can tell it apart from a new one. Go fills it
+     * in; it fits in a JavaScript number.
+     */
+    "id"?: number;
     "name": string;
 
     /**
-     * Startup opens this layout when TuxShell starts (at most one has it).
+     * Startup opens this layout when TuxShell starts (at most one has it). It belongs to this computer: sync leaves it.
      */
     "startup": boolean;
     "tabs": LayoutTab[] | null;
@@ -384,6 +389,12 @@ export interface Settings {
      * Layouts are saved sets of tabs and split panes, opened in one go.
      */
     "layouts": Layout[] | null;
+
+    /**
+     * SyncRev goes up each time cloud sync changes the layouts or group order. The frontend sends back the value it
+     * got, so Go can tell a save from a copy made before the last sync.
+     */
+    "syncRev": number;
 }
 
 /**

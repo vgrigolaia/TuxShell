@@ -207,7 +207,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("open sync state: %v", err)
 	}
-	cloudSync := cloudsync.NewService(cloudsync.HostsLocal{Store: store}, syncState, secrets.SystemKeyring(), filepath.Dir(dbPath),
+	cloudSync := cloudsync.NewService(cloudsync.AppLocal{Store: store, Settings: prefs}, syncState, secrets.SystemKeyring(), filepath.Dir(dbPath),
 		func(name string, data any) { app.Event.Emit(name, data) },
 		func(filename string) (string, error) {
 			d := app.Dialog.SaveFile()
@@ -221,6 +221,7 @@ func main() {
 		},
 		platform.Open)
 	store.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
+	prefs.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
 	hostio.UsePasswords(hostFiles, func() bool { return prefs.Get().Settings.SavePasswords }, logins.SavePassword)
 	if exe, err := os.Executable(); err != nil || controlDir == "" {
 		log.Printf("saved passwords unavailable: no executable path or private socket directory")
