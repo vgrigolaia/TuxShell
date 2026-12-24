@@ -9,7 +9,7 @@
   interface Props {
     host: Host
     onClose: () => void
-    /** Opens the remote desktop in a TuxShell tab (beta). */
+    /** Opens the remote desktop in a TuxShell tab. */
     onOpenTab: (host: Host) => void
   }
   let { host, onClose, onOpenTab }: Props = $props()
@@ -106,7 +106,7 @@
 
   <div class="px-5 pt-4">
     <div class="flex gap-1 rounded-[10px] bg-ground p-1" role="radiogroup" aria-label="Open in">
-      {#each [['window', 'Own window'], ['tab', 'Tab (beta)']] as const as [m, name] (m)}
+      {#each [['window', 'Own window'], ['tab', 'Tab']] as const as [m, name] (m)}
         <button
           type="button"
           role="radio"

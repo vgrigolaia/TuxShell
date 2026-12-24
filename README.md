@@ -83,7 +83,7 @@ Website: [tuxshell.io](https://tuxshell.io)
 - **Remote desktops (RDP)**: connect to Windows machines like any other host. Open them in
   their own window (FreeRDP 3: shared folders, copy and paste of text and files, sound and
   microphone, printers, smart cards, USB devices (beta), one program only (RemoteApp), quality
-  presets, RD Gateway, multiple monitors) or inside a TuxShell tab (beta, built in: copy and
+  presets, RD Gateway, multiple monitors) or inside a TuxShell tab (built in: copy and
   paste of text and files, resizes with the tab). Certificates are pinned and you're warned if
   one changes. RDP hosts can go through an SSH jump host, and Remmina connections and Windows
   `.rdp` files import with their settings.
