@@ -89,11 +89,12 @@ func TestIdentitySealOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sealed) != 74 {
+	if len(sealed) != 138 { // the server's test assumes this
 		t.Fatalf("sealed identity is %d bytes", len(sealed))
 	}
 	back, err := OpenIdentity(sealed, keys, "a@b.c")
-	if err != nil || !bytes.Equal(back.EncryptionPublicKey(), id.EncryptionPublicKey()) {
+	if err != nil || !bytes.Equal(back.EncryptionPublicKey(), id.EncryptionPublicKey()) ||
+		!bytes.Equal(back.SigningPublicKey(), id.SigningPublicKey()) {
 		t.Fatalf("round trip: %v", err)
 	}
 	wrong, _ := DeriveAccountKeys("pw2", sk, "a@b.c", testKDF)
@@ -183,5 +184,46 @@ func TestItemSealOpen(t *testing.T) {
 func TestContextIsUnambiguous(t *testing.T) {
 	if bytes.Equal(context("x", []byte("ab"), []byte("c")), context("x", []byte("a"), []byte("bc"))) {
 		t.Fatal("length prefixes missing")
+	}
+}
+
+func TestHybridSignature(t *testing.T) {
+	alice, _ := NewIdentity()
+	bob, _ := NewIdentity()
+	pub := alice.SigningPublicKey()
+	if len(pub) != SigningPublicKeySize || SigningPublicKeySize != 1985 {
+		t.Fatalf("public key %d bytes", len(pub))
+	}
+	msg := []byte("vault v1 seq 7 hash abc")
+	sig, err := alice.Sign("vault head", msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sig) != SignatureSize || SignatureSize != 3374 {
+		t.Fatalf("signature %d bytes", len(sig))
+	}
+	if err := Verify(pub, "vault head", msg, sig); err != nil {
+		t.Fatal(err)
+	}
+	flip := func(i int) []byte { b := bytes.Clone(sig); b[i] ^= 1; return b }
+	for name, err := range map[string]error{
+		"other signer":   Verify(bob.SigningPublicKey(), "vault head", msg, sig),
+		"other purpose":  Verify(pub, "membership", msg, sig),
+		"other message":  Verify(pub, "vault head", []byte("vault v1 seq 8 hash abc"), sig),
+		"Ed25519 broken": Verify(pub, "vault head", msg, flip(5)),
+		"ML-DSA broken":  Verify(pub, "vault head", msg, flip(len(sig)-5)),
+		"version byte":   Verify(pub, "vault head", msg, flip(0)),
+		"truncated":      Verify(pub, "vault head", msg, sig[:100]),
+		"short key":      Verify(pub[:40], "vault head", msg, sig),
+	} {
+		if !errors.Is(err, ErrSignature) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Mixing halves from two valid signatures must fail too.
+	other, _ := bob.Sign("vault head", msg)
+	mixed := append(append([]byte{sig[0]}, sig[1:65]...), other[65:]...)
+	if Verify(pub, "vault head", msg, mixed) == nil {
+		t.Fatal("mixed halves verified")
 	}
 }
