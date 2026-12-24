@@ -25,6 +25,7 @@ type fakeServer struct {
 	// beforePut, when set, runs once (unlocked) before the next item write: another computer writing in between.
 	beforePut func()
 	conflicts int
+	tokens    int
 }
 
 type fakeAccount struct {
@@ -108,10 +109,31 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 401, "bad_login")
 			return
 		}
-		token := strings.Repeat("t", 40) + strconv.Itoa(len(f.sessions)+100)
+		f.tokens++
+		token := strings.Repeat("t", 40) + strconv.Itoa(f.tokens+100)
 		f.sessions[token] = str("email")
 		reply(w, 200, map[string]any{"token": token, "expiresAt": 1, "accountId": a.id, "pubEnc": a.pubEnc, "pubSig": a.pubSig,
 			"privateKeys": a.priv, "vaults": []map[string]any{{"id": a.vaultID, "kind": "personal", "keyGen": 1, "wrapped": a.wrapped}}})
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/account/password":
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		email, ok := f.sessions[token]
+		if !ok {
+			fail(w, 401, "no_session")
+			return
+		}
+		a := f.accounts[email]
+		if a.authHash != hexHash(str("authKey")) {
+			fail(w, 401, "bad_login")
+			return
+		}
+		a.authHash, a.kdf, a.priv = hexHash(str("newAuthKey")), body["kdf"], str("privateKeys")
+		f.blobs = append(f.blobs, a.priv)
+		for t, e := range f.sessions {
+			if e == email && t != token {
+				delete(f.sessions, t)
+			}
+		}
+		reply(w, 204, nil)
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/logout":
 		delete(f.sessions, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		reply(w, 204, nil)

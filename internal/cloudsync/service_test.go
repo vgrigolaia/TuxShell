@@ -287,3 +287,84 @@ func TestLoadEmergencyKit(t *testing.T) {
 		t.Fatal("a failed load left a key behind")
 	}
 }
+
+func TestChangePassword(t *testing.T) {
+	_, srv := newFake(t)
+	kr := &memKeyring{m: map[string]string{}}
+	ctx := context.Background()
+	a := newInstall(t, kr)
+	if _, err := a.store.Save(hosts.Host{Name: "web", Hostname: "10.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.svc.SignUp(ctx, srv.URL, testEmail, testPass); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.svc.SyncNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sk := a.svc.saved.SecretKey
+	b := newInstall(t, kr)
+	if err := b.svc.SignIn(ctx, srv.URL, testEmail, testPass, sk); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.svc.SyncNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	const newPass = "a brand new passphrase"
+	for _, c := range []struct{ cur, next, want string }{
+		{"wrong password!", newPass, "current password is wrong"},
+		{testPass, "short", "at least"},
+		{testPass, testPass, "same as the current"},
+	} {
+		if err := a.svc.ChangePassword(ctx, c.cur, c.next); err == nil || !strings.Contains(strings.ToLower(err.Error()), c.want) {
+			t.Fatalf("ChangePassword(%q, %q) = %v, want %q", c.cur, c.next, err, c.want)
+		}
+	}
+	if err := a.svc.ChangePassword(ctx, testPass, newPass); err != nil {
+		t.Fatal(err)
+	}
+	// This computer keeps syncing, also after a restart (the keyring has the new keys).
+	if err := a.svc.SyncNow(ctx); err != nil {
+		t.Fatalf("a after change: %v", err)
+	}
+	a2 := newInstall(t, kr)
+	a2.svc.entry = a.svc.entry
+	cctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	Start(cctx, a2.svc)
+	if err := a2.svc.run(ctx); err != nil {
+		t.Fatalf("a after restart: %v", err)
+	}
+
+	// The other computer is asked for the new password and doesn't keep retrying the old keys.
+	if err := b.svc.SyncNow(ctx); err == nil {
+		t.Fatal("b synced with the old keys")
+	}
+	if st := b.svc.Status(); !st.NeedsPassword || !st.SignedIn || st.LastError != passwordChangedText {
+		t.Fatalf("b status %+v", st)
+	}
+	if err := b.svc.run(ctx); !errors.Is(err, errNeedsPassword) {
+		t.Fatalf("b retried: %v", err)
+	}
+	if err := b.svc.SignInAgain(ctx, testPass); err == nil || err.Error() != wrongLoginText {
+		t.Fatalf("old password: %v", err)
+	}
+	if err := b.svc.SignInAgain(ctx, newPass); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.svc.SyncNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if st := b.svc.Status(); st.NeedsPassword || st.LastError != "" {
+		t.Fatalf("b status after sign-in %+v", st)
+	}
+	if list, _ := b.store.List(); len(list) != 1 {
+		t.Fatalf("b hosts after signing in again: %+v", list)
+	}
+	// The old password no longer opens the account anywhere.
+	c := newInstall(t, kr)
+	if err := c.svc.SignIn(ctx, srv.URL, testEmail, testPass, sk); err == nil {
+		t.Fatal("old password still signs in")
+	}
+}

@@ -1,114 +1,139 @@
-import { Events } from '@wailsio/runtime'
-import * as SyncService from '../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/service'
-import type { KitInfo, Status } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/models'
-import { errorMessage, hostStore } from './hosts.svelte'
-import { snippets } from './snippets.svelte'
+import { Events } from "@wailsio/runtime";
+import * as SyncService from "../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/service";
+import type {
+  KitInfo,
+  Status,
+} from "../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/models";
+import { errorMessage, hostStore } from "./hosts.svelte";
+import { snippets } from "./snippets.svelte";
 
-export type { Status as SyncStatus }
+export type { Status as SyncStatus };
 
 /** The hosted service; the server field in Preferences can point elsewhere (a test server on this computer). */
-export const DEFAULT_SYNC_SERVER = 'https://sync.tuxshell.io'
+export const DEFAULT_SYNC_SERVER = "https://sync.tuxshell.io";
 
 /** Sign-in state of end-to-end encrypted sync. Never holds a key, token or the Secret Key. */
 class CloudSync {
-  status = $state<Status>({ signedIn: false, email: '', server: '', syncing: false, lastSync: 0, lastError: '', kitPending: false })
-  busy = $state(false)
-  error = $state('')
+  status = $state<Status>({
+    signedIn: false,
+    email: "",
+    server: "",
+    syncing: false,
+    lastSync: 0,
+    lastError: "",
+    kitPending: false,
+    needsPassword: false,
+  });
+  busy = $state(false);
+  error = $state("");
 
   /** One word for icons and labels. */
-  state = $derived.by((): 'off' | 'syncing' | 'problem' | 'kit' | 'ok' => {
-    const st = this.status
-    if (!st.signedIn) return 'off'
-    if (st.syncing) return 'syncing'
-    if (st.lastError) return 'problem'
-    if (st.kitPending) return 'kit'
-    return 'ok'
-  })
+  state = $derived.by((): "off" | "syncing" | "problem" | "kit" | "ok" => {
+    const st = this.status;
+    if (!st.signedIn) return "off";
+    if (st.syncing) return "syncing";
+    if (st.lastError) return "problem";
+    if (st.kitPending) return "kit";
+    return "ok";
+  });
 
   start() {
-    void this.refresh()
-    const offStatus = Events.On('sync:status', (ev) => (this.status = ev.data as Status))
+    void this.refresh();
+    const offStatus = Events.On(
+      "sync:status",
+      (ev) => (this.status = ev.data as Status),
+    );
     // Records changed here by a sync: reload the lists.
-    const offChanged = Events.On('sync:changed', () => {
-      void hostStore.load()
-      void snippets.load()
-    })
+    const offChanged = Events.On("sync:changed", () => {
+      void hostStore.load();
+      void snippets.load();
+    });
     return () => {
-      offStatus()
-      offChanged()
-    }
+      offStatus();
+      offChanged();
+    };
   }
 
   async refresh() {
     try {
-      this.status = await SyncService.Status()
+      this.status = await SyncService.Status();
     } catch {
       // keep the last status
     }
   }
 
   private async act(f: () => Promise<unknown>): Promise<boolean> {
-    this.busy = true
-    this.error = ''
+    this.busy = true;
+    this.error = "";
     try {
-      await f()
-      await this.refresh()
-      return true
+      await f();
+      await this.refresh();
+      return true;
     } catch (e) {
-      const msg = errorMessage(e)
-      this.error = msg.charAt(0).toUpperCase() + msg.slice(1)
-      return false
+      const msg = errorMessage(e);
+      this.error = msg.charAt(0).toUpperCase() + msg.slice(1);
+      return false;
     } finally {
-      this.busy = false
+      this.busy = false;
     }
   }
 
   signUp(server: string, email: string, password: string) {
-    return this.act(() => SyncService.SignUp(server, email, password))
+    return this.act(() => SyncService.SignUp(server, email, password));
   }
 
   signIn(server: string, email: string, password: string, secretKey: string) {
-    return this.act(() => SyncService.SignIn(server, email, password, secretKey))
+    return this.act(() =>
+      SyncService.SignIn(server, email, password, secretKey),
+    );
   }
 
   /** Picks a saved Emergency Kit; Go keeps the Secret Key and returns only the file name, email and server.
    *  null when cancelled or unreadable (the reason is in error). */
   async loadKit(): Promise<KitInfo | null> {
-    this.error = ''
+    this.error = "";
     try {
-      const info = await SyncService.LoadEmergencyKit()
-      return info.file ? info : null
+      const info = await SyncService.LoadEmergencyKit();
+      return info.file ? info : null;
     } catch (e) {
-      const msg = errorMessage(e)
-      this.error = msg.charAt(0).toUpperCase() + msg.slice(1)
-      return null
+      const msg = errorMessage(e);
+      this.error = msg.charAt(0).toUpperCase() + msg.slice(1);
+      return null;
     }
   }
 
   forgetKit() {
-    void SyncService.ForgetEmergencyKit()
+    void SyncService.ForgetEmergencyKit();
+  }
+
+  changePassword(current: string, next: string) {
+    return this.act(() => SyncService.ChangePassword(current, next));
+  }
+
+  signInAgain(password: string) {
+    return this.act(() => SyncService.SignInAgain(password));
   }
 
   syncNow() {
-    return this.act(() => SyncService.SyncNow())
+    return this.act(() => SyncService.SyncNow());
   }
 
   saveKit() {
-    return this.act(() => SyncService.SaveEmergencyKit())
+    return this.act(() => SyncService.SaveEmergencyKit());
   }
 
   signOut() {
-    return this.act(() => SyncService.SignOut())
+    return this.act(() => SyncService.SignOut());
   }
 }
 
-export const cloudSync = new CloudSync()
+export const cloudSync = new CloudSync();
 
 /** "just now", "5 min ago", or a date. */
 export function syncedAgo(ms: number, now = Date.now()): string {
-  if (!ms) return 'not yet'
-  const s = Math.round((now - ms) / 1000)
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.round(s / 60)} min ago`
-  return new Date(ms).toLocaleString()
+  if (!ms) return "not yet";
+  const s = Math.round((now - ms) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  return new Date(ms).toLocaleString();
 }

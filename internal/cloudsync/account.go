@@ -3,6 +3,7 @@ package cloudsync
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -140,3 +141,49 @@ func loginWithKeys(ctx context.Context, c *Client, email string, keys e2e.Accoun
 	c.Token = r.Token
 	return s, nil
 }
+
+// ChangePassword sets a new password for the signed-in account. The current password is checked here first (it must
+// give the keys this session already has), then the same private keys are sealed with keys from the new password and
+// the same Secret Key. Vault keys and items stay as they are. The server ends the account's other sessions.
+func ChangePassword(ctx context.Context, c *Client, s *Session, sk e2e.SecretKey, current, newPassword string) error {
+	rawKDF, err := c.prelogin(ctx, s.Email)
+	if err != nil {
+		return err
+	}
+	var p e2e.KDFParams
+	if err := json.Unmarshal(rawKDF, &p); err != nil {
+		return err
+	}
+	old, err := e2e.DeriveAccountKeys(current, sk, s.Email, p)
+	if err != nil {
+		return err
+	}
+	if subtle.ConstantTimeCompare(old.AuthKey[:], s.keys.AuthKey[:]) != 1 {
+		return ErrWrongPassword
+	}
+	keys, err := e2e.DeriveAccountKeys(newPassword, sk, s.Email, e2e.DefaultKDF)
+	if err != nil {
+		return err
+	}
+	sealed, err := e2e.SealIdentity(s.Identity, keys, s.Email)
+	if err != nil {
+		return err
+	}
+	err = c.do(ctx, "POST", "/v1/account/password", nil, changePasswordRequest{
+		AuthKey:     b64.EncodeToString(old.AuthKey[:]),
+		NewAuthKey:  b64.EncodeToString(keys.AuthKey[:]),
+		KDF:         e2e.DefaultKDF,
+		PrivateKeys: b64.EncodeToString(sealed),
+	}, nil)
+	if IsCode(err, "bad_login") {
+		return ErrWrongPassword // changed meanwhile on another computer
+	}
+	if err != nil {
+		return err
+	}
+	s.keys = keys
+	return nil
+}
+
+// ErrWrongPassword is a wrong current password in ChangePassword.
+var ErrWrongPassword = errors.New("the current password is wrong")

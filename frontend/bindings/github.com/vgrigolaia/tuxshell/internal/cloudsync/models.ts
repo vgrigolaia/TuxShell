@@ -29,4 +29,10 @@ export interface Status {
      * KitPending is true after sign-up until the Emergency Kit was saved.
      */
     "kitPending": boolean;
+
+    /**
+     * NeedsPassword is true when the saved sign-in stopped working (the password was changed on another computer):
+     * sync waits until the user types the new password (SignInAgain).
+     */
+    "needsPassword": boolean;
 }

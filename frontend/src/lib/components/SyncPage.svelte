@@ -22,6 +22,13 @@
   let kitFile = $state('') // a Secret Key loaded from this Emergency Kit is waiting in Go
   let showServer = $state(false)
   let confirmSignOut = $state(false)
+  let pwForm = $state(false)
+  let pwCurrent = $state('')
+  let pwNew = $state('')
+  let pwAgain = $state('')
+  let pwError = $state('')
+  let pwDone = $state(false)
+  let againPassword = $state('')
   let formError = $state('')
   let now = $state(Date.now())
 
@@ -54,6 +61,37 @@
     if (ok) {
       password = confirm = secretKey = kitFile = ''
       form = null
+    }
+  }
+
+  function openPasswordForm(open: boolean) {
+    pwForm = open
+    pwCurrent = pwNew = pwAgain = pwError = ''
+    pwDone = false
+    cloudSync.error = ''
+  }
+
+  async function changePassword(e: SubmitEvent) {
+    e.preventDefault()
+    pwError = ''
+    if (pwNew !== pwAgain) {
+      pwError = "The new passwords don't match."
+      return
+    }
+    if (await cloudSync.changePassword(pwCurrent, pwNew)) {
+      openPasswordForm(false)
+      pwDone = true
+    } else {
+      pwError = cloudSync.error
+      cloudSync.error = ''
+    }
+  }
+
+  async function signInAgain(e: SubmitEvent) {
+    e.preventDefault()
+    if (await cloudSync.signInAgain(againPassword)) {
+      againPassword = ''
+      void cloudSync.syncNow()
     }
   }
 
@@ -184,6 +222,24 @@
       </form>
     </section>
   {:else}
+    {#if st.needsPassword}
+      <section role="alert" class="rounded-2xl border border-warning/50 bg-warning/10 p-5" aria-labelledby="{id}-again">
+        <div class="flex items-start gap-4">
+          <span class="text-warning"><Icon name="lock" size={22} /></span>
+          <div class="min-w-0 flex-1">
+            <h2 id="{id}-again" class="text-[15px] font-bold">Your password was changed on another computer</h2>
+            <p class="mt-0.5 text-sm text-muted">Sync is paused here until you type the new password. Your hosts and snippets stay as they are.</p>
+            <form class="mt-3 flex flex-wrap items-end gap-2" onsubmit={signInAgain}>
+              <label class="grid min-w-64 flex-1 gap-1.5 text-xs font-medium text-muted"
+                >New password for {st.email}
+                <input class={field} type="password" autocomplete="current-password" required bind:value={againPassword} />
+              </label>
+              <button type="submit" class={primary} disabled={cloudSync.busy}>{cloudSync.busy ? 'Working…' : 'Sign in'}</button>
+            </form>
+          </div>
+        </div>
+      </section>
+    {/if}
     {#if st.kitPending}
       <section role="alert" class="flex flex-wrap items-center gap-4 rounded-2xl border border-warning/50 bg-warning/10 p-5" aria-labelledby="{id}-kit">
         <span class="text-warning"><Icon name="alert" size={22} /></span>
@@ -223,8 +279,39 @@
         {#if st.server !== DEFAULT_SYNC_SERVER}<p class="mt-0.5 font-mono text-xs text-subtle">{st.server}</p>{/if}
         <div class="mt-4 flex flex-wrap gap-2">
           {#if !st.kitPending}<button class={plain} disabled={cloudSync.busy} onclick={() => void cloudSync.saveKit()}>Save Emergency Kit…</button>{/if}
+          {#if !st.needsPassword}<button class={plain} disabled={cloudSync.busy} onclick={() => openPasswordForm(true)}>Change password…</button>{/if}
           <button class={plain} disabled={cloudSync.busy} onclick={() => (confirmSignOut = true)}>Sign out…</button>
         </div>
+        {#if pwDone}
+          <p role="status" class="mt-3 rounded-xl border border-success/40 bg-success/10 px-3 py-2 text-xs text-success">
+            ✓ Password changed. Your other computers will ask for the new one. Your Emergency Kit is still valid.
+          </p>
+        {/if}
+        {#if pwForm}
+          <form class="mt-3 grid gap-3 rounded-xl border border-line bg-panel p-3" aria-labelledby="{id}-pw" onsubmit={changePassword}>
+            <h3 id="{id}-pw" class="text-sm font-semibold">Change password</h3>
+            <label class="grid gap-1.5 text-xs font-medium text-muted"
+              >Current password
+              <input class={field} type="password" autocomplete="current-password" required bind:value={pwCurrent} />
+            </label>
+            <label class="grid gap-1.5 text-xs font-medium text-muted"
+              >New password
+              <input class={field} type="password" autocomplete="new-password" required minlength="10" bind:value={pwNew} />
+              <span class="font-normal text-subtle">At least 10 characters. Your other computers will ask for it once.</span>
+            </label>
+            <label class="grid gap-1.5 text-xs font-medium text-muted"
+              >New password again
+              <input class={field} type="password" autocomplete="new-password" required bind:value={pwAgain} />
+            </label>
+            {#if pwError}<p role="alert" class="text-sm text-warning">{pwError}</p>{/if}
+            <div class="flex gap-2">
+              <button type="submit" class="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-on-accent hover:bg-accent/90 disabled:opacity-50" disabled={cloudSync.busy}
+                >{cloudSync.busy ? 'Changing…' : 'Change password'}</button
+              >
+              <button type="button" class="rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-raised hover:text-fg" onclick={() => openPasswordForm(false)}>Cancel</button>
+            </div>
+          </form>
+        {/if}
         {#if confirmSignOut}
           <div role="alertdialog" aria-labelledby="{id}-out" class="mt-3 rounded-xl border border-line bg-panel p-3 text-sm">
             <p id="{id}-out">Sign out on this computer? Your hosts and snippets stay here, and your other computers keep syncing.</p>

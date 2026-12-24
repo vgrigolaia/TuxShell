@@ -41,6 +41,9 @@ type Status struct {
 	LastError string `json:"lastError"`
 	// KitPending is true after sign-up until the Emergency Kit was saved.
 	KitPending bool `json:"kitPending"`
+	// NeedsPassword is true when the saved sign-in stopped working (the password was changed on another computer):
+	// sync waits until the user types the new password (SignInAgain).
+	NeedsPassword bool `json:"needsPassword"`
 }
 
 // savedAccount is the keyring entry that keeps this computer signed in. It holds the derived keys, not the password:
@@ -188,6 +191,8 @@ func friendly(err error) string {
 		return ""
 	case errors.Is(err, ErrWrongLogin):
 		return wrongLoginText
+	case errors.Is(err, ErrWrongPassword):
+		return "The current password is wrong."
 	case IsCode(err, "email_taken"):
 		return "An account with this email already exists. Sign in instead."
 	case errors.As(err, &a):
@@ -281,9 +286,14 @@ func (s *Service) signIn(ctx context.Context, c *Client, server, email, password
 	if err := s.kr.Set(keyringService, s.entry, string(raw)); err != nil {
 		return fmt.Errorf("couldn't keep the sign-in in the system keyring: %w", err)
 	}
-	// A different account than last time starts from a clean slate here.
-	if err := s.state.Reset(); err != nil {
-		return err
+	s.mu.Lock()
+	same := s.saved != nil && s.saved.Server == server && s.saved.Email == email
+	s.mu.Unlock()
+	// A different account than last time starts from a clean slate here; signing in again keeps the sync state.
+	if !same {
+		if err := s.state.Reset(); err != nil {
+			return err
+		}
 	}
 	s.mu.Lock()
 	s.saved, s.client, s.session = a, c, sess
@@ -295,7 +305,11 @@ func (s *Service) signIn(ctx context.Context, c *Client, server, email, password
 
 // SyncNow syncs right away and returns the error text, if any.
 func (s *Service) SyncNow(ctx context.Context) error {
-	if err := s.run(ctx); err != nil {
+	err := s.run(ctx)
+	if s.Status().NeedsPassword {
+		return errNeedsPassword
+	}
+	if err != nil {
 		return errors.New(friendly(err))
 	}
 	return nil
@@ -331,6 +345,9 @@ func (s *Service) ensure(ctx context.Context, force bool) (*Client, *Session, er
 func (s *Service) run(ctx context.Context) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
+	if s.Status().NeedsPassword {
+		return errNeedsPassword
+	}
 	c, sess, err := s.ensure(ctx, false)
 	if errors.Is(err, errSignedOut) {
 		return err
@@ -352,6 +369,10 @@ func (s *Service) run(ctx context.Context) error {
 	s.update(func(st *Status) {
 		st.Syncing = false
 		st.LastError = friendly(err)
+		if errors.Is(err, ErrWrongLogin) { // the saved keys no longer sign in
+			st.NeedsPassword = true
+			st.LastError = passwordChangedText
+		}
 		if err == nil {
 			st.LastSync = time.Now().UnixMilli()
 		}
@@ -360,6 +381,71 @@ func (s *Service) run(ctx context.Context) error {
 		s.emit(EventChanged, nil)
 	}
 	return err
+}
+
+const passwordChangedText = "The password was changed on another computer. Type the new one to keep syncing."
+
+var errNeedsPassword = errors.New("the password was changed on another computer; type the new one to keep syncing")
+
+// ChangePassword changes the account password from this computer. The other computers stop syncing until the new
+// password is typed there. The Emergency Kit stays valid: it doesn't hold the password.
+func (s *Service) ChangePassword(ctx context.Context, current, newPassword string) error {
+	s.mu.Lock()
+	a := s.saved
+	s.mu.Unlock()
+	if a == nil {
+		return errSignedOut
+	}
+	if err := checkAccount(a.Email, newPassword); err != nil {
+		return err
+	}
+	if current == newPassword {
+		return errors.New("the new password is the same as the current one")
+	}
+	sk, err := e2e.ParseSecretKey(a.SecretKey)
+	if err != nil {
+		return err
+	}
+	s.syncMu.Lock() // no sync (or silent sign-in with the old keys) while the keys change
+	defer s.syncMu.Unlock()
+	c, sess, err := s.ensure(ctx, false)
+	if err != nil {
+		return errors.New(friendly(err))
+	}
+	err = ChangePassword(ctx, c, sess, sk, current, newPassword)
+	if IsCode(err, "no_session") {
+		if c, sess, err = s.ensure(ctx, true); err == nil {
+			err = ChangePassword(ctx, c, sess, sk, current, newPassword)
+		}
+	}
+	if err != nil {
+		return errors.New(friendly(err))
+	}
+	n := *a
+	n.AuthKey, n.UnlockKey = sess.keys.AuthKey[:], sess.keys.UnlockKey[:]
+	raw, _ := json.Marshal(&n)
+	s.mu.Lock()
+	s.saved = &n
+	s.mu.Unlock()
+	if err := s.kr.Set(keyringService, s.entry, string(raw)); err != nil {
+		return fmt.Errorf("the password was changed, but the system keyring couldn't keep the new sign-in; sign in again after a restart: %w", err)
+	}
+	return nil
+}
+
+// SignInAgain signs in with the new password after it was changed on another computer.
+func (s *Service) SignInAgain(ctx context.Context, password string) error {
+	s.mu.Lock()
+	a := s.saved
+	s.mu.Unlock()
+	if a == nil {
+		return errSignedOut
+	}
+	sk, err := e2e.ParseSecretKey(a.SecretKey)
+	if err != nil {
+		return err
+	}
+	return s.signIn(ctx, NewClient(a.Server), a.Server, a.Email, password, sk)
 }
 
 // SaveEmergencyKit asks where to save the kit, writes it and opens it. Returns the path ("" if cancelled).

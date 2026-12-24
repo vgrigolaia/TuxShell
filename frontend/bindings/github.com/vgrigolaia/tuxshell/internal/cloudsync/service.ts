@@ -15,6 +15,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * ChangePassword changes the account password from this computer. The other computers stop syncing until the new
+ * password is typed there. The Emergency Kit stays valid: it doesn't hold the password.
+ */
+export function ChangePassword(current: string, newPassword: string): $CancellablePromise<void> {
+    return $Call.ByID(2475130134, current, newPassword);
+}
+
+/**
  * ForgetEmergencyKit drops a Secret Key loaded with LoadEmergencyKit.
  */
 export function ForgetEmergencyKit(): $CancellablePromise<void> {
@@ -42,6 +50,13 @@ export function SaveEmergencyKit(): $CancellablePromise<string> {
  */
 export function SignIn(server: string, email: string, password: string, secretKey: string): $CancellablePromise<void> {
     return $Call.ByID(2643360969, server, email, password, secretKey);
+}
+
+/**
+ * SignInAgain signs in with the new password after it was changed on another computer.
+ */
+export function SignInAgain(password: string): $CancellablePromise<void> {
+    return $Call.ByID(408278619, password);
 }
 
 /**

@@ -116,6 +116,13 @@ type signupRequest struct {
 	PersonalVaultKey string `json:"personalVaultKey"`
 }
 
+type changePasswordRequest struct {
+	AuthKey     string `json:"authKey"`
+	NewAuthKey  string `json:"newAuthKey"`
+	KDF         any    `json:"kdf"`
+	PrivateKeys string `json:"privateKeys"`
+}
+
 type vaultReply struct {
 	ID      string `json:"id"`
 	Kind    string `json:"kind"`
