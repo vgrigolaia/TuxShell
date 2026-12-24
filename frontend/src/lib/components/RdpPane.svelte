@@ -327,7 +327,7 @@
           void connect()
         }}
       >
-        <p class="flex items-center gap-2 text-[13px] font-semibold"><Icon name="monitor" size={14} />{host?.name ?? 'Remote desktop'} <span class="rounded bg-hop px-1.5 text-[10px] text-muted">beta</span></p>
+        <p class="flex items-center gap-2 text-[13px] font-semibold"><Icon name="monitor" size={14} />{host?.name ?? 'Remote desktop'}</p>
         {#if phase === 'connecting'}
           <p class="mt-3 text-[13px] text-muted">Connecting…</p>
         {:else}

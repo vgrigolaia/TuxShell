@@ -25,7 +25,7 @@ class RemoteDesktops {
   /** The host whose connect window is open. */
   connecting = $state<Host | null>(null)
 
-  /** Where remote desktops open: FreeRDP's window, or a TuxShell tab (beta). */
+  /** Where remote desktops open: FreeRDP's window, or a TuxShell tab. */
   mode = $state<'window' | 'tab'>(readMode())
 
   setMode(m: 'window' | 'tab') {
