@@ -1,0 +1,181 @@
+package e2e
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+)
+
+// The cheapest Argon2 settings the check allows, to keep tests fast.
+var testKDF = KDFParams{Alg: "argon2id", Version: 1, Memory: 64 * 1024, Time: 2, Threads: 1}
+
+func mustSK(t *testing.T) SecretKey {
+	t.Helper()
+	sk, err := NewSecretKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sk
+}
+
+func TestSecretKeyRoundTrip(t *testing.T) {
+	sk := mustSK(t)
+	s := sk.String()
+	if !strings.HasPrefix(s, "TS1-") || len(strings.ReplaceAll(s[4:], "-", "")) != 52 {
+		t.Fatalf("format %q", s)
+	}
+	for _, typed := range []string{s, strings.ToLower(s), strings.ReplaceAll(s, "-", " "), " " + s + "\n"} {
+		got, err := ParseSecretKey(typed)
+		if err != nil || got != sk {
+			t.Fatalf("ParseSecretKey(%q) = %v, %v", typed, got, err)
+		}
+	}
+	for _, bad := range []string{"", "TS1-AAAA", "XX1-" + s[4:], s[:len(s)-1]} {
+		if _, err := ParseSecretKey(bad); err == nil {
+			t.Errorf("ParseSecretKey(%q) accepted", bad)
+		}
+	}
+}
+
+func TestDeriveAccountKeys(t *testing.T) {
+	sk := mustSK(t)
+	a, err := DeriveAccountKeys("correct horse", sk, "Ana@Example.com ", testKDF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := DeriveAccountKeys("correct horse", sk, "ana@example.com", testKDF)
+	if a != b {
+		t.Fatal("email case/space must not change the keys")
+	}
+	if a.AuthKey == a.UnlockKey {
+		t.Fatal("auth and unlock keys must differ")
+	}
+	other, _ := DeriveAccountKeys("correct horse", mustSK(t), "ana@example.com", testKDF)
+	wrongPw, _ := DeriveAccountKeys("correct horsf", sk, "ana@example.com", testKDF)
+	for _, k := range []AccountKeys{other, wrongPw} {
+		if k.AuthKey == a.AuthKey || k.UnlockKey == a.UnlockKey {
+			t.Fatal("password and Secret Key must both matter")
+		}
+	}
+}
+
+func TestKDFParamsChecked(t *testing.T) {
+	for _, p := range []KDFParams{
+		{Alg: "argon2id", Version: 1, Memory: 1024, Time: 3, Threads: 4},
+		{Alg: "argon2id", Version: 1, Memory: 65536, Time: 1, Threads: 4},
+		{Alg: "scrypt", Version: 1, Memory: 65536, Time: 3, Threads: 4},
+	} {
+		if _, err := DeriveAccountKeys("pw", SecretKey{}, "a@b.c", p); err == nil {
+			t.Errorf("%+v accepted", p)
+		}
+	}
+	if err := DefaultKDF.check(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIdentitySealOpen(t *testing.T) {
+	sk := mustSK(t)
+	keys, _ := DeriveAccountKeys("pw", sk, "a@b.c", testKDF)
+	id, err := NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(id.EncryptionPublicKey()); n != 1216 {
+		t.Fatalf("X-Wing public key is %d bytes", n)
+	}
+	sealed, err := SealIdentity(id, keys, "a@b.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := OpenIdentity(sealed, keys, "a@b.c")
+	if err != nil || !bytes.Equal(back.EncryptionPublicKey(), id.EncryptionPublicKey()) {
+		t.Fatalf("round trip: %v", err)
+	}
+	wrong, _ := DeriveAccountKeys("pw2", sk, "a@b.c", testKDF)
+	if _, err := OpenIdentity(sealed, wrong, "a@b.c"); !errors.Is(err, ErrDecrypt) {
+		t.Fatalf("wrong password: %v", err)
+	}
+	if _, err := OpenIdentity(sealed, keys, "x@b.c"); !errors.Is(err, ErrDecrypt) {
+		t.Fatalf("other account: %v", err)
+	}
+}
+
+func TestVaultKeyWrap(t *testing.T) {
+	alice, _ := NewIdentity()
+	bob, _ := NewIdentity()
+	vk, _ := NewVaultKey()
+	w, err := WrapVaultKey(bob.EncryptionPublicKey(), "vault1", 3, vk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := bob.UnwrapVaultKey(w, "vault1", 3)
+	if err != nil || got != vk {
+		t.Fatalf("bob: %v", err)
+	}
+	if _, err := alice.UnwrapVaultKey(w, "vault1", 3); !errors.Is(err, ErrDecrypt) {
+		t.Fatal("someone else opened it")
+	}
+	if _, err := bob.UnwrapVaultKey(w, "vault2", 3); !errors.Is(err, ErrDecrypt) {
+		t.Fatal("replayed for another vault")
+	}
+	if _, err := bob.UnwrapVaultKey(w, "vault1", 2); !errors.Is(err, ErrDecrypt) {
+		t.Fatal("replayed for another generation")
+	}
+	if _, err := WrapVaultKey([]byte("short"), "v", 1, vk); err == nil {
+		t.Fatal("bad public key accepted")
+	}
+	w2, _ := WrapVaultKey(bob.EncryptionPublicKey(), "vault1", 3, vk)
+	if bytes.Equal(w, w2) {
+		t.Fatal("wrapping must be randomized")
+	}
+}
+
+func TestItemSealOpen(t *testing.T) {
+	vk, _ := NewVaultKey()
+	ref := ItemRef{VaultID: "v", ItemID: "i", Version: 2, KeyGen: 1}
+	plain := []byte(`{"name":"web1","address":"10.0.0.5"}`)
+	ct, err := SealItem(vk, ref, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(ct, []byte("web1")) {
+		t.Fatal("plaintext visible")
+	}
+	got, err := OpenItem(vk, ref, ct)
+	if err != nil || !bytes.Equal(got, plain) {
+		t.Fatalf("round trip: %v", err)
+	}
+	other, _ := NewVaultKey()
+	for name, try := range map[string]func() error{
+		"other key":     func() error { _, err := OpenItem(other, ref, ct); return err },
+		"other vault":   func() error { r := ref; r.VaultID = "w"; _, err := OpenItem(vk, r, ct); return err },
+		"other item":    func() error { r := ref; r.ItemID = "j"; _, err := OpenItem(vk, r, ct); return err },
+		"other version": func() error { r := ref; r.Version = 3; _, err := OpenItem(vk, r, ct); return err },
+		"other keygen":  func() error { r := ref; r.KeyGen = 2; _, err := OpenItem(vk, r, ct); return err },
+		"tampered": func() error {
+			bad := bytes.Clone(ct)
+			bad[len(bad)-1] ^= 1
+			_, err := OpenItem(vk, ref, bad)
+			return err
+		},
+		"truncated": func() error { _, err := OpenItem(vk, ref, ct[:10]); return err },
+		"unknown version": func() error {
+			bad := bytes.Clone(ct)
+			bad[0] = 9
+			_, err := OpenItem(vk, ref, bad)
+			return err
+		},
+	} {
+		if err := try(); !errors.Is(err, ErrDecrypt) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestContextIsUnambiguous(t *testing.T) {
+	if bytes.Equal(context("x", []byte("ab"), []byte("c")), context("x", []byte("a"), []byte("bc"))) {
+		t.Fatal("length prefixes missing")
+	}
+}
