@@ -1,0 +1,118 @@
+package cloudsync
+
+import (
+	"database/sql"
+	"errors"
+	"os"
+	"strconv"
+
+	_ "modernc.org/sqlite"
+)
+
+// State is the local bookkeeping in sync.db: which local record is which remote item, at which version, and what it
+// looked like when last synced (a hash, to tell local edits apart). No host data is stored here.
+type State struct{ db *sql.DB }
+
+// mapping links one local record to one remote item.
+type mapping struct {
+	ItemID  string
+	Kind    string
+	LocalID int64
+	Version uint64
+	Hash    string // SHA-256 of the record's payload when last synced
+}
+
+// OpenState opens (creating if needed) sync.db at path with 0600 permissions.
+func OpenState(path string) (*State, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	_ = f.Close()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`
+		CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+		CREATE TABLE IF NOT EXISTS items (
+			item_id  TEXT PRIMARY KEY,
+			kind     TEXT NOT NULL,
+			local_id INTEGER NOT NULL,
+			version  INTEGER NOT NULL,
+			hash     TEXT NOT NULL,
+			UNIQUE (kind, local_id)
+		);`)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return &State{db: db}, nil
+}
+
+// Close closes sync.db.
+func (s *State) Close() error { return s.db.Close() }
+
+func (s *State) cursor(vaultID string) (int64, error) {
+	var v string
+	err := s.db.QueryRow(`SELECT value FROM meta WHERE key = ?`, "cursor:"+vaultID).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(v, 10, 64)
+}
+
+func (s *State) setCursor(vaultID string, c int64) error {
+	_, err := s.db.Exec(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+		"cursor:"+vaultID, strconv.FormatInt(c, 10))
+	return err
+}
+
+func (s *State) byItem(itemID string) (mapping, bool, error) {
+	m := mapping{ItemID: itemID}
+	err := s.db.QueryRow(`SELECT kind, local_id, version, hash FROM items WHERE item_id = ?`, itemID).
+		Scan(&m.Kind, &m.LocalID, &m.Version, &m.Hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return m, false, nil
+	}
+	return m, err == nil, err
+}
+
+func (s *State) all(kind string) ([]mapping, error) {
+	rows, err := s.db.Query(`SELECT item_id, local_id, version, hash FROM items WHERE kind = ?`, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []mapping
+	for rows.Next() {
+		m := mapping{Kind: kind}
+		if err := rows.Scan(&m.ItemID, &m.LocalID, &m.Version, &m.Hash); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (s *State) put(m mapping) error {
+	_, err := s.db.Exec(`INSERT INTO items (item_id, kind, local_id, version, hash) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (item_id) DO UPDATE SET kind = excluded.kind, local_id = excluded.local_id,
+		version = excluded.version, hash = excluded.hash`, m.ItemID, m.Kind, m.LocalID, m.Version, m.Hash)
+	return err
+}
+
+func (s *State) remove(itemID string) error {
+	_, err := s.db.Exec(`DELETE FROM items WHERE item_id = ?`, itemID)
+	return err
+}
+
+// Reset forgets everything (after signing out), so the next sign-in starts clean.
+func (s *State) Reset() error {
+	_, err := s.db.Exec(`DELETE FROM items; DELETE FROM meta;`)
+	return err
+}

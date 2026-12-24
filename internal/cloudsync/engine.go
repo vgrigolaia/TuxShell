@@ -1,0 +1,289 @@
+package cloudsync
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/vgrigolaia/tuxshell/internal/e2e"
+	"github.com/vgrigolaia/tuxshell/internal/hosts"
+)
+
+// Engine syncs the local records with the personal vault.
+//
+// Rules: a remote change replaces a record that wasn't edited here since the last sync. When both sides changed it,
+// the remote version is kept under the name and the local one is saved as a "(conflict)" copy, so nothing is lost.
+// A record deleted on one side and edited on the other is kept.
+type Engine struct {
+	Client  *Client
+	Session *Session
+	State   *State
+	Local   Local
+
+	cache map[string]map[int64][]byte // kind → local id → payload, filled per Sync
+}
+
+// envelope is what gets encrypted: the kind is inside, so the server can't tell hosts from snippets.
+type envelope struct {
+	Kind string          `json:"k"`
+	Data json.RawMessage `json:"d"`
+}
+
+const maxAttempts = 5
+
+// Sync pulls remote changes, then pushes local ones. A push that races with another computer pulls again.
+func (e *Engine) Sync(ctx context.Context) error {
+	for range maxAttempts {
+		e.cache = map[string]map[int64][]byte{}
+		if err := e.pull(ctx); err != nil {
+			return fmt.Errorf("pull: %w", err)
+		}
+		err := e.push(ctx)
+		if IsCode(err, "version_conflict") {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("push: %w", err)
+		}
+		return nil
+	}
+	return errors.New("sync: other computers keep changing the same records; try again")
+}
+
+func hashOf(data []byte) string {
+	h := sha256.Sum256(data)
+	return hex.EncodeToString(h[:])
+}
+
+func (e *Engine) records(kind string) (map[int64][]byte, error) {
+	if m, ok := e.cache[kind]; ok {
+		return m, nil
+	}
+	list, err := e.Local.Records(kind)
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[int64][]byte, len(list))
+	for _, r := range list {
+		m[r.LocalID] = r.Data
+	}
+	e.cache[kind] = m
+	return m, nil
+}
+
+func (e *Engine) put(kind string, id int64, data []byte) (Record, error) {
+	rec, err := e.Local.Put(kind, id, data)
+	if errors.Is(err, hosts.ErrNotFound) && id != 0 {
+		rec, err = e.Local.Put(kind, 0, data) // deleted here meanwhile: bring it back
+	}
+	if err != nil {
+		return rec, err
+	}
+	if m, ok := e.cache[kind]; ok {
+		m[rec.LocalID] = rec.Data
+	}
+	return rec, nil
+}
+
+func (e *Engine) remove(kind string, id int64) error {
+	if err := e.Local.Remove(kind, id); err != nil {
+		return err
+	}
+	if m, ok := e.cache[kind]; ok {
+		delete(m, id)
+	}
+	return nil
+}
+
+func (e *Engine) pull(ctx context.Context) error {
+	v := e.Session.Personal
+	cursor, err := e.State.cursor(v.ID)
+	if err != nil {
+		return err
+	}
+	for {
+		page, err := e.Client.changes(ctx, v.ID, cursor)
+		if err != nil {
+			return err
+		}
+		for _, it := range page.Items {
+			if err := e.apply(it); err != nil {
+				return fmt.Errorf("item %s: %w", it.ID, err)
+			}
+		}
+		if page.Cursor > cursor {
+			cursor = page.Cursor
+			if err := e.State.setCursor(v.ID, cursor); err != nil {
+				return err
+			}
+		}
+		if !page.More {
+			return nil
+		}
+	}
+}
+
+func (e *Engine) apply(it RemoteItem) error {
+	m, known, err := e.State.byItem(it.ID)
+	if err != nil {
+		return err
+	}
+	if known && m.Version >= it.Version {
+		return nil // our own write coming back, or already applied
+	}
+	var cur []byte
+	var exists bool
+	if known {
+		recs, err := e.records(m.Kind)
+		if err != nil {
+			return err
+		}
+		cur, exists = recs[m.LocalID]
+	}
+	editedHere := exists && hashOf(cur) != m.Hash
+
+	if it.Deleted {
+		if known && exists && !editedHere {
+			if err := e.remove(m.Kind, m.LocalID); err != nil {
+				return err
+			}
+		}
+		// Edited here: forget the link, and the record is pushed as a new item.
+		return e.State.remove(it.ID)
+	}
+
+	env, err := e.open(it)
+	if err != nil {
+		return err
+	}
+	if known && m.Kind != env.Kind {
+		return errors.New("item changed kind")
+	}
+	if !knownKind(env.Kind) {
+		return nil // from a newer TuxShell; leave it for that version
+	}
+	localID := int64(0)
+	if known && exists {
+		localID = m.LocalID
+	}
+	rec, err := e.put(env.Kind, localID, env.Data)
+	if err != nil {
+		return err
+	}
+	if editedHere {
+		if _, err := e.put(env.Kind, 0, conflictCopy(cur)); err != nil {
+			return err
+		}
+	}
+	return e.State.put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: rec.LocalID, Version: it.Version, Hash: hashOf(rec.Data)})
+}
+
+func knownKind(k string) bool {
+	for _, x := range kinds {
+		if x == k {
+			return true
+		}
+	}
+	return false
+}
+
+// conflictCopy renames a record's payload to "<name> (conflict)".
+func conflictCopy(data []byte) []byte {
+	var m map[string]any
+	if json.Unmarshal(data, &m) != nil {
+		return data
+	}
+	if name, ok := m["name"].(string); ok {
+		m["name"] = name + " (conflict)"
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return data
+	}
+	return out
+}
+
+func (e *Engine) ref(itemID string, version uint64) e2e.ItemRef {
+	v := e.Session.Personal
+	return e2e.ItemRef{VaultID: v.ID, ItemID: itemID, Version: version, KeyGen: v.KeyGen}
+}
+
+func (e *Engine) open(it RemoteItem) (envelope, error) {
+	var env envelope
+	raw, err := b64.DecodeString(it.Data)
+	if err != nil {
+		return env, err
+	}
+	v := e.Session.Personal
+	if it.KeyGen != v.KeyGen {
+		return env, errors.New("item uses another key generation")
+	}
+	plain, err := e2e.OpenItem(v.Key, e2e.ItemRef{VaultID: v.ID, ItemID: it.ID, Version: it.Version, KeyGen: it.KeyGen}, raw)
+	if err != nil {
+		return env, err
+	}
+	err = json.Unmarshal(plain, &env)
+	return env, err
+}
+
+func (e *Engine) seal(kind, itemID string, version uint64, data []byte) ([]byte, error) {
+	plain, err := json.Marshal(envelope{Kind: kind, Data: data})
+	if err != nil {
+		return nil, err
+	}
+	return e2e.SealItem(e.Session.Personal.Key, e.ref(itemID, version), plain)
+}
+
+func (e *Engine) push(ctx context.Context) error {
+	v := e.Session.Personal
+	for _, kind := range kinds {
+		recs, err := e.records(kind)
+		if err != nil {
+			return err
+		}
+		maps, err := e.State.all(kind)
+		if err != nil {
+			return err
+		}
+		byLocal := make(map[int64]mapping, len(maps))
+		for _, m := range maps {
+			byLocal[m.LocalID] = m
+		}
+		for id, data := range recs {
+			h := hashOf(data)
+			m, ok := byLocal[id]
+			delete(byLocal, id)
+			if ok && m.Hash == h {
+				continue
+			}
+			if !ok {
+				m = mapping{ItemID: newID(), Kind: kind, LocalID: id}
+			}
+			sealed, err := e.seal(kind, m.ItemID, m.Version+1, data)
+			if err != nil {
+				return err
+			}
+			ver, err := e.Client.putItem(ctx, v.ID, m.ItemID, m.Version, v.KeyGen, sealed)
+			if err != nil {
+				return err
+			}
+			m.Version, m.Hash = ver, h
+			if err := e.State.put(m); err != nil {
+				return err
+			}
+		}
+		// Linked records that are gone here were deleted here.
+		for _, m := range byLocal {
+			if _, err := e.Client.putItem(ctx, v.ID, m.ItemID, m.Version, v.KeyGen, nil); err != nil {
+				return err
+			}
+			if err := e.State.remove(m.ItemID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

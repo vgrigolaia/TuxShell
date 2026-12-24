@@ -1,0 +1,180 @@
+// Package cloudsync keeps hosts and snippets in step with the TuxShell sync service. Everything sent is
+// encrypted by internal/e2e first; this package only moves ciphertext and keeps track of versions.
+package cloudsync
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+)
+
+// DefaultURL is the hosted service.
+const DefaultURL = "https://sync.tuxshell.io"
+
+var b64 = base64.RawURLEncoding
+
+// APIError is an error answer from the service, for example 409 "version_conflict".
+type APIError struct {
+	Status int
+	Code   string
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("sync service: %d %s", e.Status, e.Code) }
+
+// IsCode reports whether err is an APIError with this code.
+func IsCode(err error, code string) bool {
+	var a *APIError
+	return errors.As(err, &a) && a.Code == code
+}
+
+// Client talks to the sync API. It never logs bodies: they hold key material and ciphertext.
+type Client struct {
+	BaseURL string
+	HTTP    *http.Client
+	// Token is the session token from Login; empty before.
+	Token string
+}
+
+// NewClient returns a client for baseURL ("" means DefaultURL).
+func NewClient(baseURL string) *Client {
+	if baseURL == "" {
+		baseURL = DefaultURL
+	}
+	return &Client{BaseURL: baseURL, HTTP: &http.Client{Timeout: 30 * time.Second}}
+}
+
+const maxResponse = 16 << 20
+
+func (c *Client) do(ctx context.Context, method, path string, headers map[string]string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponse))
+	if err != nil {
+		return err
+	}
+	if res.StatusCode >= 300 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(data, &e)
+		return &APIError{Status: res.StatusCode, Code: e.Error}
+	}
+	if out != nil && len(data) > 0 {
+		return json.Unmarshal(data, out)
+	}
+	return nil
+}
+
+type kdfReply struct {
+	KDF json.RawMessage `json:"kdf"`
+}
+
+func (c *Client) prelogin(ctx context.Context, email string) (json.RawMessage, error) {
+	var r kdfReply
+	err := c.do(ctx, http.MethodPost, "/v1/prelogin", nil, map[string]string{"email": email}, &r)
+	return r.KDF, err
+}
+
+type signupRequest struct {
+	Email            string `json:"email"`
+	AuthKey          string `json:"authKey"`
+	KDF              any    `json:"kdf"`
+	PubEnc           string `json:"pubEnc"`
+	PubSig           string `json:"pubSig"`
+	PrivateKeys      string `json:"privateKeys"`
+	VaultID          string `json:"vaultId"`
+	PersonalVaultKey string `json:"personalVaultKey"`
+}
+
+type vaultReply struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	KeyGen  uint64 `json:"keyGen"`
+	Wrapped string `json:"wrapped"`
+}
+
+type loginReply struct {
+	Token       string       `json:"token"`
+	ExpiresAt   int64        `json:"expiresAt"`
+	AccountID   string       `json:"accountId"`
+	PubEnc      string       `json:"pubEnc"`
+	PubSig      string       `json:"pubSig"`
+	PrivateKeys string       `json:"privateKeys"`
+	Vaults      []vaultReply `json:"vaults"`
+}
+
+// RemoteItem is one entry of a changes page. Data is nil for a deleted item.
+type RemoteItem struct {
+	ID      string `json:"id"`
+	Version uint64 `json:"version"`
+	KeyGen  uint64 `json:"keyGen"`
+	Data    string `json:"data"`
+	Deleted bool   `json:"deleted"`
+	Seq     int64  `json:"seq"`
+}
+
+type changesReply struct {
+	Items  []RemoteItem `json:"items"`
+	Cursor int64        `json:"cursor"`
+	More   bool         `json:"more"`
+}
+
+func (c *Client) changes(ctx context.Context, vaultID string, since int64) (changesReply, error) {
+	var r changesReply
+	path := "/v1/vaults/" + url.PathEscape(vaultID) + "/changes?since=" + strconv.FormatInt(since, 10)
+	err := c.do(ctx, http.MethodGet, path, nil, nil, &r)
+	return r, err
+}
+
+// putItem writes a new version; expected is the version being replaced (0 = create). data nil = delete.
+func (c *Client) putItem(ctx context.Context, vaultID, itemID string, expected, keyGen uint64, data []byte) (uint64, error) {
+	body := map[string]any{"keyGen": keyGen}
+	if data == nil {
+		body["deleted"] = true
+	} else {
+		body["data"] = b64.EncodeToString(data)
+	}
+	var r struct {
+		Version uint64 `json:"version"`
+	}
+	path := "/v1/vaults/" + url.PathEscape(vaultID) + "/items/" + url.PathEscape(itemID)
+	err := c.do(ctx, http.MethodPut, path, map[string]string{"If-Match": strconv.FormatUint(expected, 10)}, body, &r)
+	return r.Version, err
+}
+
+// Logout ends the session on the server.
+func (c *Client) Logout(ctx context.Context) error {
+	err := c.do(ctx, http.MethodPost, "/v1/logout", nil, nil, nil)
+	c.Token = ""
+	return err
+}

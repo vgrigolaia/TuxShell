@@ -1,0 +1,135 @@
+package cloudsync
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"github.com/vgrigolaia/tuxshell/internal/e2e"
+)
+
+// Vault is a vault this session can read, with its key.
+type Vault struct {
+	ID     string
+	Kind   string
+	KeyGen uint64
+	Key    e2e.VaultKey
+}
+
+// Session is a signed-in account: the token for the server and the keys to read the data. It lives only in memory;
+// what gets stored between runs (in the system keyring) is decided by the caller.
+type Session struct {
+	Email     string
+	AccountID string
+	ExpiresAt int64
+	Identity  *e2e.Identity
+	Personal  Vault
+}
+
+// ErrWrongLogin covers a wrong email, password or Secret Key: the service and the keys can't tell which.
+var ErrWrongLogin = errors.New("the email, password or Secret Key is wrong")
+
+func normEmail(e string) string { return strings.ToLower(strings.TrimSpace(e)) }
+
+func newID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return b64.EncodeToString(b)
+}
+
+// SignUp makes a new account and its personal vault. It returns the Secret Key, which the caller must show the user
+// (Emergency Kit) and keep in the keyring: without it and the password the synced data can't be read.
+func SignUp(ctx context.Context, c *Client, email, password string) (e2e.SecretKey, error) {
+	email = normEmail(email)
+	sk, err := e2e.NewSecretKey()
+	if err != nil {
+		return sk, err
+	}
+	keys, err := e2e.DeriveAccountKeys(password, sk, email, e2e.DefaultKDF)
+	if err != nil {
+		return sk, err
+	}
+	id, err := e2e.NewIdentity()
+	if err != nil {
+		return sk, err
+	}
+	sealed, err := e2e.SealIdentity(id, keys, email)
+	if err != nil {
+		return sk, err
+	}
+	vk, err := e2e.NewVaultKey()
+	if err != nil {
+		return sk, err
+	}
+	vaultID := newID()
+	wrapped, err := e2e.WrapVaultKey(id.EncryptionPublicKey(), vaultID, 1, vk)
+	if err != nil {
+		return sk, err
+	}
+	err = c.do(ctx, "POST", "/v1/signup", nil, signupRequest{
+		Email:            email,
+		AuthKey:          b64.EncodeToString(keys.AuthKey[:]),
+		KDF:              e2e.DefaultKDF,
+		PubEnc:           b64.EncodeToString(id.EncryptionPublicKey()),
+		PubSig:           b64.EncodeToString(id.SigningPublicKey()),
+		PrivateKeys:      b64.EncodeToString(sealed),
+		VaultID:          vaultID,
+		PersonalVaultKey: b64.EncodeToString(wrapped),
+	}, nil)
+	return sk, err
+}
+
+// Login signs in, sets c.Token and opens the account's keys.
+func Login(ctx context.Context, c *Client, email, password string, sk e2e.SecretKey) (*Session, error) {
+	email = normEmail(email)
+	rawKDF, err := c.prelogin(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+	var p e2e.KDFParams
+	if err := json.Unmarshal(rawKDF, &p); err != nil {
+		return nil, err
+	}
+	keys, err := e2e.DeriveAccountKeys(password, sk, email, p)
+	if err != nil {
+		return nil, err
+	}
+	var r loginReply
+	err = c.do(ctx, "POST", "/v1/login", nil, map[string]string{"email": email, "authKey": b64.EncodeToString(keys.AuthKey[:])}, &r)
+	if IsCode(err, "bad_login") {
+		return nil, ErrWrongLogin
+	}
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := b64.DecodeString(r.PrivateKeys)
+	if err != nil {
+		return nil, err
+	}
+	id, err := e2e.OpenIdentity(sealed, keys, email)
+	if err != nil {
+		return nil, ErrWrongLogin
+	}
+	s := &Session{Email: email, AccountID: r.AccountID, ExpiresAt: r.ExpiresAt, Identity: id}
+	for _, v := range r.Vaults {
+		if v.Kind != "personal" {
+			continue // team vaults come with the team features
+		}
+		w, err := b64.DecodeString(v.Wrapped)
+		if err != nil {
+			return nil, err
+		}
+		k, err := id.UnwrapVaultKey(w, v.ID, v.KeyGen)
+		if err != nil {
+			return nil, err
+		}
+		s.Personal = Vault{ID: v.ID, Kind: v.Kind, KeyGen: v.KeyGen, Key: k}
+	}
+	if s.Personal.ID == "" {
+		return nil, errors.New("the account has no personal vault")
+	}
+	c.Token = r.Token
+	return s, nil
+}

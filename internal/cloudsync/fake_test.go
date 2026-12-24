@@ -1,0 +1,184 @@
+package cloudsync
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// fakeServer follows the sync API rules of the real service (tuxshell-sync) closely enough for client tests:
+// hashed auth keys, opaque blobs, If-Match versions, seq cursors and pages. It pages after 2 items to exercise
+// "more".
+type fakeServer struct {
+	mu       sync.Mutex
+	accounts map[string]*fakeAccount // by email
+	sessions map[string]string       // token → email
+	vaults   map[string]*fakeVault
+	blobs    []string // every blob received, to check nothing readable arrives
+	// beforePut, when set, runs once (unlocked) before the next item write: another computer writing in between.
+	beforePut func()
+	conflicts int
+}
+
+type fakeAccount struct {
+	id, authHash, pubEnc, pubSig, priv, vaultID, wrapped string
+	kdf                                                  json.RawMessage
+}
+
+type fakeItem struct {
+	version, keyGen uint64
+	data            string
+	deleted         bool
+	seq             int64
+}
+
+type fakeVault struct {
+	seq   int64
+	items map[string]*fakeItem
+}
+
+func newFake(t *testing.T) (*fakeServer, *httptest.Server) {
+	f := &fakeServer{accounts: map[string]*fakeAccount{}, sessions: map[string]string{}, vaults: map[string]*fakeVault{}}
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+	return f, srv
+}
+
+func hexHash(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
+}
+
+func reply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if v != nil {
+		_ = json.NewEncoder(w).Encode(v)
+	}
+}
+
+func fail(w http.ResponseWriter, status int, code string) {
+	reply(w, status, map[string]string{"error": code})
+}
+
+func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	if hook := f.beforePut; hook != nil && r.Method == http.MethodPut {
+		f.beforePut = nil
+		f.mu.Unlock()
+		hook()
+		f.mu.Lock()
+	}
+	defer f.mu.Unlock()
+	var body map[string]json.RawMessage
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	str := func(k string) string {
+		var s string
+		_ = json.Unmarshal(body[k], &s)
+		return s
+	}
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/prelogin":
+		if a, ok := f.accounts[str("email")]; ok {
+			reply(w, 200, map[string]any{"kdf": a.kdf})
+			return
+		}
+		reply(w, 200, map[string]any{"kdf": map[string]any{"alg": "argon2id", "v": 1, "m": 65536, "t": 3, "p": 4}})
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/signup":
+		if _, ok := f.accounts[str("email")]; ok {
+			fail(w, 409, "email_taken")
+			return
+		}
+		a := &fakeAccount{id: "acct" + strconv.Itoa(len(f.accounts)), authHash: hexHash(str("authKey")), kdf: body["kdf"],
+			pubEnc: str("pubEnc"), pubSig: str("pubSig"), priv: str("privateKeys"), vaultID: str("vaultId"), wrapped: str("personalVaultKey")}
+		f.accounts[str("email")] = a
+		f.vaults[a.vaultID] = &fakeVault{items: map[string]*fakeItem{}}
+		f.blobs = append(f.blobs, a.priv, a.wrapped)
+		reply(w, 201, map[string]string{"accountId": a.id, "vaultId": a.vaultID})
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/login":
+		a, ok := f.accounts[str("email")]
+		if !ok || a.authHash != hexHash(str("authKey")) {
+			fail(w, 401, "bad_login")
+			return
+		}
+		token := strings.Repeat("t", 40) + strconv.Itoa(len(f.sessions)+100)
+		f.sessions[token] = str("email")
+		reply(w, 200, map[string]any{"token": token, "expiresAt": 1, "accountId": a.id, "pubEnc": a.pubEnc, "pubSig": a.pubSig,
+			"privateKeys": a.priv, "vaults": []map[string]any{{"id": a.vaultID, "kind": "personal", "keyGen": 1, "wrapped": a.wrapped}}})
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/logout":
+		delete(f.sessions, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		reply(w, 204, nil)
+	case strings.HasPrefix(r.URL.Path, "/v1/vaults/"):
+		email, ok := f.sessions[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+		if !ok {
+			fail(w, 401, "no_session")
+			return
+		}
+		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/vaults/"), "/")
+		v, ok := f.vaults[parts[0]]
+		if !ok || f.accounts[email].vaultID != parts[0] {
+			fail(w, 404, "no_vault")
+			return
+		}
+		if r.Method == http.MethodGet && len(parts) == 2 && parts[1] == "changes" {
+			since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+			var ids []string
+			for id, it := range v.items {
+				if it.seq > since {
+					ids = append(ids, id)
+				}
+			}
+			sort.Slice(ids, func(i, j int) bool { return v.items[ids[i]].seq < v.items[ids[j]].seq })
+			more := len(ids) > 2
+			if more {
+				ids = ids[:2]
+			}
+			out := []map[string]any{}
+			cursor := since
+			for _, id := range ids {
+				it := v.items[id]
+				m := map[string]any{"id": id, "version": it.version, "seq": it.seq}
+				if it.deleted {
+					m["deleted"] = true
+				} else {
+					m["data"], m["keyGen"] = it.data, it.keyGen
+				}
+				out = append(out, m)
+				cursor = it.seq
+			}
+			reply(w, 200, map[string]any{"items": out, "cursor": cursor, "more": more})
+			return
+		}
+		if r.Method == http.MethodPut && len(parts) == 3 && parts[1] == "items" {
+			expected, err := strconv.ParseUint(r.Header.Get("If-Match"), 10, 64)
+			if err != nil {
+				fail(w, 428, "if_match_required")
+				return
+			}
+			it, exists := v.items[parts[2]]
+			if (expected == 0 && exists) || (expected > 0 && (!exists || it.version != expected)) {
+				f.conflicts++
+				fail(w, 409, "version_conflict")
+				return
+			}
+			var keyGen uint64
+			_ = json.Unmarshal(body["keyGen"], &keyGen)
+			v.seq++
+			n := &fakeItem{version: expected + 1, keyGen: keyGen, data: str("data"), deleted: string(body["deleted"]) == "true", seq: v.seq}
+			v.items[parts[2]] = n
+			f.blobs = append(f.blobs, n.data)
+			reply(w, 200, map[string]any{"id": parts[2], "version": n.version})
+			return
+		}
+		fail(w, 404, "not_found")
+	default:
+		fail(w, 404, "not_found")
+	}
+}
