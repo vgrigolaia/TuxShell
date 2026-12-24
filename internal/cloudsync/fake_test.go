@@ -31,13 +31,15 @@ type fakeServer struct {
 	// verified at once, as most tests don't care).
 	requireVerify bool
 	codesSent     int
+	// lieVersion makes item writes answer a version other than the one written.
+	lieVersion bool
 }
 
 type fakeAccount struct {
-	id, authHash, pubEnc, pubSig, priv, vaultID, wrapped string
-	kdf                                                  json.RawMessage
-	verified                                             bool
-	code                                                 string
+	id, authHash, pubEnc, pubSig, priv, vaultID, wrapped, sig string
+	kdf                                                       json.RawMessage
+	verified                                                  bool
+	code                                                      string
 }
 
 type fakeItem struct {
@@ -105,7 +107,7 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a := &fakeAccount{id: "acct" + strconv.Itoa(len(f.accounts)), authHash: hexHash(str("authKey")), kdf: body["kdf"],
-			pubEnc: str("pubEnc"), pubSig: str("pubSig"), priv: str("privateKeys"), vaultID: str("vaultId"), wrapped: str("personalVaultKey")}
+			pubEnc: str("pubEnc"), pubSig: str("pubSig"), priv: str("privateKeys"), vaultID: str("vaultId"), wrapped: str("personalVaultKey"), sig: str("personalVaultKeySig")}
 		f.accounts[str("email")] = a
 		f.vaults[a.vaultID] = &fakeVault{items: map[string]*fakeItem{}}
 		f.blobs = append(f.blobs, a.priv, a.wrapped)
@@ -125,7 +127,7 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		token := strings.Repeat("t", 40) + strconv.Itoa(f.tokens+100)
 		f.sessions[token] = str("email")
 		reply(w, 200, map[string]any{"token": token, "expiresAt": 1, "accountId": a.id, "pubEnc": a.pubEnc, "pubSig": a.pubSig,
-			"privateKeys": a.priv, "emailVerified": a.verified, "vaults": []map[string]any{{"id": a.vaultID, "kind": "personal", "keyGen": 1, "wrapped": a.wrapped}}})
+			"privateKeys": a.priv, "emailVerified": a.verified, "vaults": []map[string]any{{"id": a.vaultID, "kind": "personal", "keyGen": 1, "wrapped": a.wrapped, "sig": a.sig}}})
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/account/password":
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		email, ok := f.sessions[token]
@@ -221,12 +223,7 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			cursor := since
 			for _, id := range ids {
 				it := v.items[id]
-				m := map[string]any{"id": id, "version": it.version, "seq": it.seq}
-				if it.deleted {
-					m["deleted"] = true
-				} else {
-					m["data"], m["keyGen"] = it.data, it.keyGen
-				}
+				m := map[string]any{"id": id, "version": it.version, "seq": it.seq, "data": it.data, "keyGen": it.keyGen, "deleted": it.deleted}
 				out = append(out, m)
 				cursor = it.seq
 			}
@@ -247,11 +244,19 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			var keyGen uint64
 			_ = json.Unmarshal(body["keyGen"], &keyGen)
+			if str("data") == "" { // a deletion is a sealed tombstone too
+				fail(w, 400, "missing_data")
+				return
+			}
 			v.seq++
 			n := &fakeItem{version: expected + 1, keyGen: keyGen, data: str("data"), deleted: string(body["deleted"]) == "true", seq: v.seq}
 			v.items[parts[2]] = n
 			f.blobs = append(f.blobs, n.data)
-			reply(w, 200, map[string]any{"id": parts[2], "version": n.version})
+			ver := n.version
+			if f.lieVersion {
+				ver += 1000
+			}
+			reply(w, 200, map[string]any{"id": parts[2], "version": ver})
 			return
 		}
 		fail(w, 404, "not_found")

@@ -105,6 +105,10 @@ func (c *Client) prelogin(ctx context.Context, email string) (json.RawMessage, e
 	return r.KDF, err
 }
 
+// ErrServerData means the sync service sent something that doesn't check out (a signature, a sealed item or a
+// version that doesn't match). Sync stops rather than use it.
+var ErrServerData = errors.New("the sync service sent data that doesn't check out")
+
 type signupRequest struct {
 	Email            string `json:"email"`
 	AuthKey          string `json:"authKey"`
@@ -114,6 +118,8 @@ type signupRequest struct {
 	PrivateKeys      string `json:"privateKeys"`
 	VaultID          string `json:"vaultId"`
 	PersonalVaultKey string `json:"personalVaultKey"`
+	// PersonalVaultKeySig is the identity's grant signature over the wrapped key.
+	PersonalVaultKeySig string `json:"personalVaultKeySig"`
 }
 
 type changePasswordRequest struct {
@@ -128,6 +134,7 @@ type vaultReply struct {
 	Kind    string `json:"kind"`
 	KeyGen  uint64 `json:"keyGen"`
 	Wrapped string `json:"wrapped"`
+	Sig     string `json:"sig"` // the owner's grant signature over the wrapped key
 }
 
 type loginReply struct {
@@ -148,8 +155,9 @@ type RemoteItem struct {
 	Version uint64 `json:"version"`
 	KeyGen  uint64 `json:"keyGen"`
 	Data    string `json:"data"`
-	Deleted bool   `json:"deleted"`
-	Seq     int64  `json:"seq"`
+	// Deleted is the server's label only; what counts is the sealed tombstone in Data.
+	Deleted bool  `json:"deleted"`
+	Seq     int64 `json:"seq"`
 }
 
 type changesReply struct {
@@ -166,18 +174,21 @@ func (c *Client) changes(ctx context.Context, vaultID string, since int64) (chan
 }
 
 // putItem writes a new version; expected is the version being replaced (0 = create). data nil = delete.
-func (c *Client) putItem(ctx context.Context, vaultID, itemID string, expected, keyGen uint64, data []byte) (uint64, error) {
-	body := map[string]any{"keyGen": keyGen}
-	if data == nil {
+// putItem writes a sealed item (or a sealed tombstone, deleted true) and returns the new version.
+func (c *Client) putItem(ctx context.Context, vaultID, itemID string, expected, keyGen uint64, data []byte, deleted bool) (uint64, error) {
+	body := map[string]any{"keyGen": keyGen, "data": b64.EncodeToString(data)}
+	if deleted {
 		body["deleted"] = true
-	} else {
-		body["data"] = b64.EncodeToString(data)
 	}
 	var r struct {
 		Version uint64 `json:"version"`
 	}
 	path := "/v1/vaults/" + url.PathEscape(vaultID) + "/items/" + url.PathEscape(itemID)
 	err := c.do(ctx, http.MethodPut, path, map[string]string{"If-Match": strconv.FormatUint(expected, 10)}, body, &r)
+	if err == nil && r.Version != expected+1 {
+		// The item was sealed for version expected+1; any other number means the service is broken or lying.
+		return 0, fmt.Errorf("%w: wrote version %d, service says %d", ErrServerData, expected+1, r.Version)
+	}
 	return r.Version, err
 }
 

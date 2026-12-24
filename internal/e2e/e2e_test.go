@@ -247,3 +247,39 @@ func TestHybridSignature(t *testing.T) {
 		t.Fatal("mixed halves verified")
 	}
 }
+
+func TestVaultGrant(t *testing.T) {
+	owner, _ := NewIdentity()
+	server, _ := NewIdentity() // stands for anyone else, e.g. a server making its own key
+	vk, _ := NewVaultKey()
+	wrapped, err := WrapVaultKey(owner.EncryptionPublicKey(), "vault0000000000000001", 1, vk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := owner.SignVaultGrant("vault0000000000000001", 1, wrapped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyVaultGrant(owner.SigningPublicKey(), "vault0000000000000001", 1, wrapped, sig); err != nil {
+		t.Fatal(err)
+	}
+	// A key wrapped by someone else to the owner's public key, even with their own signature, is refused.
+	evil, _ := NewVaultKey()
+	evilWrapped, _ := WrapVaultKey(owner.EncryptionPublicKey(), "vault0000000000000001", 1, evil)
+	evilSig, _ := server.SignVaultGrant("vault0000000000000001", 1, evilWrapped)
+	for name, c := range map[string]struct {
+		vault   string
+		gen     uint64
+		wrapped []byte
+		sig     []byte
+	}{
+		"someone else's key":   {"vault0000000000000001", 1, evilWrapped, evilSig},
+		"owner sig, other key": {"vault0000000000000001", 1, evilWrapped, sig},
+		"other vault":          {"vault0000000000000002", 1, wrapped, sig},
+		"other generation":     {"vault0000000000000001", 2, wrapped, sig},
+	} {
+		if err := VerifyVaultGrant(owner.SigningPublicKey(), c.vault, c.gen, c.wrapped, c.sig); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

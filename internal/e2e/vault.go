@@ -73,3 +73,22 @@ func SealItem(key VaultKey, ref ItemRef, plaintext []byte) ([]byte, error) {
 func OpenItem(key VaultKey, ref ItemRef, sealed []byte) ([]byte, error) {
 	return open(key[:], sealed, ref.aad())
 }
+
+// grantPurpose is the signature purpose for "this wrapped key is the vault key I (or a vault admin) handed out".
+const grantPurpose = "vault key grant"
+
+func grantMessage(vaultID string, gen uint64, wrapped []byte) []byte {
+	return context("tuxshell-sync v1 vault grant", []byte(vaultID), u64(gen), wrapped)
+}
+
+// SignVaultGrant signs a wrapped vault key. HPKE alone doesn't say who wrapped a key (anyone with the public key
+// can), so a client only uses a wrapped key whose grant signature checks out; otherwise a server could hand out a
+// key of its own and read what is encrypted with it.
+func (id *Identity) SignVaultGrant(vaultID string, gen uint64, wrapped []byte) ([]byte, error) {
+	return id.Sign(grantPurpose, grantMessage(vaultID, gen, wrapped))
+}
+
+// VerifyVaultGrant checks a grant signature made with SignVaultGrant by the holder of signingPublicKey.
+func VerifyVaultGrant(signingPublicKey []byte, vaultID string, gen uint64, wrapped, sig []byte) error {
+	return Verify(signingPublicKey, grantPurpose, grantMessage(vaultID, gen, wrapped), sig)
+}

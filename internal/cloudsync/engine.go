@@ -33,7 +33,10 @@ type Engine struct {
 // envelope is what gets encrypted: the kind is inside, so the server can't tell hosts from snippets.
 type envelope struct {
 	Kind string          `json:"k"`
-	Data json.RawMessage `json:"d"`
+	Data json.RawMessage `json:"d,omitempty"`
+	// Deleted marks a sealed tombstone. Only a member with the vault key can make one, so the server can't fake a
+	// deletion.
+	Deleted bool `json:"x,omitempty"`
 }
 
 const maxAttempts = 5
@@ -41,6 +44,9 @@ const maxAttempts = 5
 // Sync pulls remote changes, then pushes local ones. A push that races with another computer pulls again.
 func (e *Engine) Sync(ctx context.Context) error {
 	e.Applied = 0
+	if err := e.State.pinVault(e.Session.AccountID, e.Session.Personal.ID, e.Session.Personal.KeyGen); err != nil {
+		return err
+	}
 	for range maxAttempts {
 		e.cache = map[string]map[int64][]byte{}
 		if err := e.pull(ctx); err != nil {
@@ -136,12 +142,13 @@ func (e *Engine) pull(ctx context.Context) error {
 			return err
 		}
 		for _, it := range page.Items {
-			c := change{it: it, order: len(kinds)} // deletions last
-			if !it.Deleted {
-				if c.env, err = e.open(it); err != nil {
-					return fmt.Errorf("item %s: %w", it.ID, err)
-				}
-				c.order = kindOrder(c.env.Kind)
+			c := change{it: it}
+			if c.env, err = e.open(it); err != nil {
+				return fmt.Errorf("item %s: %w: %w", it.ID, ErrServerData, err)
+			}
+			c.order = kindOrder(c.env.Kind)
+			if c.env.Deleted {
+				c.order = len(kinds) + 1 // deletions last
 			}
 			all = append(all, c)
 		}
@@ -174,7 +181,7 @@ func kindOrder(kind string) int {
 	return len(kinds)
 }
 
-// apply brings one remote change here. env is the opened item (empty for a deletion).
+// apply brings one remote change here. env is the opened item; env.Deleted for a (sealed) deletion.
 func (e *Engine) apply(it RemoteItem, env envelope) error {
 	m, known, err := e.State.byItem(it.ID)
 	if err != nil {
@@ -195,7 +202,10 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 	// cur nil: the record exists here but can't be compared yet (its host has no item); it counts as unchanged.
 	editedHere := exists && cur != nil && hashOf(cur) != m.Hash
 
-	if it.Deleted {
+	if env.Deleted {
+		if known && m.Kind != env.Kind {
+			return fmt.Errorf("%w: a deletion changed kind", ErrServerData)
+		}
 		if known && exists && !editedHere {
 			if err := e.remove(m.Kind, m.LocalID); err != nil {
 				return err
@@ -347,7 +357,11 @@ func (e *Engine) open(it RemoteItem) (envelope, error) {
 }
 
 func (e *Engine) seal(kind, itemID string, version uint64, data []byte) ([]byte, error) {
-	plain, err := json.Marshal(envelope{Kind: kind, Data: data})
+	return e.sealEnvelope(itemID, version, envelope{Kind: kind, Data: data})
+}
+
+func (e *Engine) sealEnvelope(itemID string, version uint64, env envelope) ([]byte, error) {
+	plain, err := json.Marshal(env)
 	if err != nil {
 		return nil, err
 	}
@@ -388,7 +402,7 @@ func (e *Engine) push(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			ver, err := e.Client.putItem(ctx, v.ID, m.ItemID, m.Version, v.KeyGen, sealed)
+			ver, err := e.Client.putItem(ctx, v.ID, m.ItemID, m.Version, v.KeyGen, sealed, false)
 			if err != nil {
 				return err
 			}
@@ -399,7 +413,11 @@ func (e *Engine) push(ctx context.Context) error {
 		}
 		// Linked records that are gone here were deleted here.
 		for _, m := range byLocal {
-			if _, err := e.Client.putItem(ctx, v.ID, m.ItemID, m.Version, v.KeyGen, nil); err != nil {
+			tomb, err := e.sealEnvelope(m.ItemID, m.Version+1, envelope{Kind: m.Kind, Deleted: true})
+			if err != nil {
+				return err
+			}
+			if _, err := e.Client.putItem(ctx, v.ID, m.ItemID, m.Version, v.KeyGen, tomb, true); err != nil {
 				return err
 			}
 			if err := e.State.remove(m.ItemID); err != nil {

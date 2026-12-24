@@ -3,8 +3,10 @@ package cloudsync
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -80,6 +82,30 @@ func (s *State) byItem(itemID string) (mapping, bool, error) {
 		return m, false, nil
 	}
 	return m, err == nil, err
+}
+
+// pinVault remembers the personal vault and the highest key generation seen for an account, and refuses another
+// vault or an older generation later (a server swapping in an old or different, still validly signed, vault).
+func (s *State) pinVault(accountID, vaultID string, gen uint64) error {
+	key := "vault:" + accountID
+	var v string
+	err := s.db.QueryRow(`SELECT value FROM meta WHERE key = ?`, key).Scan(&v)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil {
+		id, g, _ := strings.Cut(v, " ")
+		old, _ := strconv.ParseUint(g, 10, 64)
+		if id != vaultID || gen < old {
+			return fmt.Errorf("%w: the personal vault changed", ErrServerData)
+		}
+		if gen == old {
+			return nil
+		}
+	}
+	_, err = s.db.Exec(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+		key, vaultID+" "+strconv.FormatUint(gen, 10))
+	return err
 }
 
 // itemOf returns the item linked to a local record.

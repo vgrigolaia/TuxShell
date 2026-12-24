@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/vgrigolaia/tuxshell/internal/e2e"
@@ -79,18 +80,23 @@ func signUp(ctx context.Context, c *Client, email, password string) (e2e.SecretK
 	if err != nil {
 		return sk, false, err
 	}
+	grant, err := id.SignVaultGrant(vaultID, 1, wrapped)
+	if err != nil {
+		return sk, false, err
+	}
 	var reply struct {
 		EmailSent bool `json:"emailSent"`
 	}
 	err = c.do(ctx, "POST", "/v1/signup", nil, signupRequest{
-		Email:            email,
-		AuthKey:          b64.EncodeToString(keys.AuthKey[:]),
-		KDF:              e2e.DefaultKDF,
-		PubEnc:           b64.EncodeToString(id.EncryptionPublicKey()),
-		PubSig:           b64.EncodeToString(id.SigningPublicKey()),
-		PrivateKeys:      b64.EncodeToString(sealed),
-		VaultID:          vaultID,
-		PersonalVaultKey: b64.EncodeToString(wrapped),
+		Email:               email,
+		AuthKey:             b64.EncodeToString(keys.AuthKey[:]),
+		KDF:                 e2e.DefaultKDF,
+		PubEnc:              b64.EncodeToString(id.EncryptionPublicKey()),
+		PubSig:              b64.EncodeToString(id.SigningPublicKey()),
+		PrivateKeys:         b64.EncodeToString(sealed),
+		VaultID:             vaultID,
+		PersonalVaultKey:    b64.EncodeToString(wrapped),
+		PersonalVaultKeySig: b64.EncodeToString(grant),
 	}, &reply)
 	return sk, reply.EmailSent, err
 }
@@ -139,6 +145,12 @@ func loginWithKeys(ctx context.Context, c *Client, email string, keys e2e.Accoun
 		w, err := b64.DecodeString(v.Wrapped)
 		if err != nil {
 			return nil, err
+		}
+		// Only a key this account's own identity signed: the signing key comes from the sealed identity, not from
+		// the server.
+		sig, err := b64.DecodeString(v.Sig)
+		if err != nil || e2e.VerifyVaultGrant(id.SigningPublicKey(), v.ID, v.KeyGen, w, sig) != nil {
+			return nil, fmt.Errorf("%w: the vault key isn't signed by this account", ErrServerData)
 		}
 		k, err := id.UnwrapVaultKey(w, v.ID, v.KeyGen)
 		if err != nil {

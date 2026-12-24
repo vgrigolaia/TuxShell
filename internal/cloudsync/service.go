@@ -199,6 +199,8 @@ func friendly(err error) string {
 		return wrongLoginText
 	case errors.Is(err, ErrWrongPassword):
 		return "The password is wrong."
+	case errors.Is(err, ErrServerData):
+		return "The sync service sent data that doesn't check out, so sync stopped to keep your hosts safe. Try again later."
 	case IsCode(err, "email_unverified"):
 		return verifyText
 	case IsCode(err, "bad_code"):
