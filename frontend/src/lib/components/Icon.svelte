@@ -2,6 +2,10 @@
   // Small inline stroke icons, so no icon library is needed.
   const paths = {
     terminal: 'M4 17l6-6-6-6M12 19h8',
+    cloud: 'M7 18h10a4 4 0 0 0 .6-8A6 6 0 0 0 6.1 9.1 4.5 4.5 0 0 0 7 18z',
+    cloudCheck: 'M7 18h10a4 4 0 0 0 .6-8A6 6 0 0 0 6.1 9.1 4.5 4.5 0 0 0 7 18zM9.5 13.5l2 2 3.5-3.5',
+    cloudOff: 'M3 3l18 18M9 5.6A6 6 0 0 1 17.6 10a4 4 0 0 1 2.6 6.4M17 18H7a4.5 4.5 0 0 1-.9-8.9',
+    users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.1a4 4 0 0 1 0 7.8M18 14a7 7 0 0 1 4 7',
     search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',
     clipboard: 'M9 4h6v3H9zM9 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-3',
     plus: 'M12 5v14M5 12h14',

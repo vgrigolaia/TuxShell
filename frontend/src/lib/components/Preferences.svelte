@@ -17,7 +17,6 @@
   import ExportHosts from './ExportHosts.svelte'
   import ShortcutsSettings from './ShortcutsSettings.svelte'
   import SshKeys from './SshKeys.svelte'
-  import SyncSettings from './SyncSettings.svelte'
   import { keybindings } from '../keybindings.svelte'
   import { logins } from '../logins.svelte'
   import { onePassword } from '../onepassword.svelte'
@@ -39,7 +38,7 @@
   }
   let { onClose, onImport }: Props = $props()
 
-  type Section = 'profiles' | 'text' | 'cursor' | 'colours' | 'scrolling' | 'bell' | 'command' | 'general' | 'appearance' | 'hosts' | 'sync' | 'security' | 'shortcuts' | 'about'
+  type Section = 'profiles' | 'text' | 'cursor' | 'colours' | 'scrolling' | 'bell' | 'command' | 'general' | 'appearance' | 'hosts' | 'security' | 'shortcuts' | 'about'
   // Profile sections edit the profile chosen at their top; app sections apply everywhere.
   const groups: { label: string; sections: { id: Section; label: string }[] }[] = [
     {
@@ -60,7 +59,6 @@
         { id: 'general', label: 'General' },
         { id: 'appearance', label: 'Appearance' },
         { id: 'hosts', label: 'Hosts' },
-        { id: 'sync', label: 'Sync and Teams' },
         { id: 'security', label: 'Security' },
         { id: 'shortcuts', label: 'Shortcuts' },
         { id: 'about', label: 'About' },
@@ -909,8 +907,6 @@
           {#if templateSaved}<p role="status" class="mt-2 truncate text-xs text-success" title={templateSaved}>Template saved to {templateSaved}</p>{/if}
         </section>
         <ExportHosts />
-      {:else if section === 'sync'}
-        <SyncSettings />
       {:else if section === 'security'}
         <h3 class="sr-only">Security</h3>
         <section aria-labelledby="{id}-how">

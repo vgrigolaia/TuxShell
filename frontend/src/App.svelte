@@ -220,6 +220,7 @@
     },
   }
   const home = $derived(workspace.activeKey === HOME)
+  let homePage = $state<'hosts' | 'layouts' | 'snippets' | 'tunnels' | 'history' | 'sync'>('hosts')
 
   // Next/previous open tab, wrapping around; from Home it goes to the first or last tab.
   function cycleTab(step: 1 | -1) {
@@ -567,6 +568,10 @@
     onSearch={() => openQuick(null)}
     onToggleClipboard={toggleClipboard}
     onPreferences={() => (prefsOpen = true)}
+    onOpenSync={() => {
+      homePage = 'sync'
+      workspace.activeKey = HOME
+    }}
     homeActive={home}
   />
 
@@ -588,6 +593,7 @@
         onPreferences={() => (prefsOpen = true)}
         onSaveTabs={workspace.tabs.length ? () => tabActions.saveLayout(workspace.tabs.map((t) => t.key)) : undefined}
         openTabs={tabsLeft ? openTabsList : undefined}
+        bind:page={homePage}
       >
         {#snippet editor()}
           {#if panel.kind === 'host'}{@render hostEditor(panel.host)}{/if}

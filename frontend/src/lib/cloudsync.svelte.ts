@@ -15,6 +15,16 @@ class CloudSync {
   busy = $state(false)
   error = $state('')
 
+  /** One word for icons and labels. */
+  state = $derived.by((): 'off' | 'syncing' | 'problem' | 'kit' | 'ok' => {
+    const st = this.status
+    if (!st.signedIn) return 'off'
+    if (st.syncing) return 'syncing'
+    if (st.lastError) return 'problem'
+    if (st.kitPending) return 'kit'
+    return 'ok'
+  })
+
   start() {
     void this.refresh()
     const offStatus = Events.On('sync:status', (ev) => (this.status = ev.data as Status))
@@ -45,7 +55,8 @@ class CloudSync {
       await this.refresh()
       return true
     } catch (e) {
-      this.error = errorMessage(e)
+      const msg = errorMessage(e)
+      this.error = msg.charAt(0).toUpperCase() + msg.slice(1)
       return false
     } finally {
       this.busy = false
@@ -74,3 +85,12 @@ class CloudSync {
 }
 
 export const cloudSync = new CloudSync()
+
+/** "just now", "5 min ago", or a date. */
+export function syncedAgo(ms: number, now = Date.now()): string {
+  if (!ms) return 'not yet'
+  const s = Math.round((now - ms) / 1000)
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.round(s / 60)} min ago`
+  return new Date(ms).toLocaleString()
+}

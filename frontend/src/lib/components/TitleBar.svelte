@@ -2,6 +2,7 @@
   import { isMac, keys } from '../platform'
   import { onMount } from 'svelte'
   import { Browser, Window } from '@wailsio/runtime'
+  import SyncButton from './SyncButton.svelte'
   import Icon from './Icon.svelte'
   import Logo from './Logo.svelte'
   import ContextMenu from './ContextMenu.svelte'
@@ -30,11 +31,13 @@
     onSearch: () => void
     onToggleClipboard: () => void
     onPreferences: () => void
+    /** Opens Home → Sync & Teams. */
+    onOpenSync: () => void
     /** The Home screen (hosts launchpad) is showing. */
     homeActive: boolean
   }
 
-  let { tabs, activeKey, clipboardOpen, hostsOpen, onToggleHosts, filesOpen, onToggleFiles, showTabs, actions, onSearch, onToggleClipboard, onPreferences, homeActive }: Props = $props()
+  let { tabs, activeKey, clipboardOpen, hostsOpen, onToggleHosts, filesOpen, onToggleFiles, showTabs, actions, onSearch, onToggleClipboard, onPreferences, onOpenSync, homeActive }: Props = $props()
 
   let rdpOpen = $state(false)
 
@@ -218,6 +221,7 @@
         {#if rdpOpen}<RdpSessions onClose={() => (rdpOpen = false)} />{/if}
       </span>
     {/if}
+    <SyncButton onOpen={onOpenSync} />
     <button
       class="{wc} {clipboardOpen ? 'bg-accent-chip text-accent-ink' : ''}"
       aria-label="Clipboard history"

@@ -175,6 +175,8 @@ func checkAccount(email, password string) error {
 	return nil
 }
 
+const wrongLoginText = "The email, password or Secret Key is wrong."
+
 // friendly turns errors into text for the UI.
 func friendly(err error) string {
 	var a *APIError
@@ -183,7 +185,7 @@ func friendly(err error) string {
 	case err == nil:
 		return ""
 	case errors.Is(err, ErrWrongLogin):
-		return ErrWrongLogin.Error()
+		return wrongLoginText
 	case IsCode(err, "email_taken"):
 		return "An account with this email already exists. Sign in instead."
 	case errors.As(err, &a):

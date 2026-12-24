@@ -1,0 +1,236 @@
+<script lang="ts">
+  import { cloudSync, DEFAULT_SYNC_SERVER, syncedAgo } from '../cloudsync.svelte'
+  import { hostStore } from '../hosts.svelte'
+  import { snippets } from '../snippets.svelte'
+  import Icon from './Icon.svelte'
+
+  // Home → Sync & Teams. The password and Secret Key live only in these fields until Go has them; the Secret Key is
+  // never sent back here (the Emergency Kit is a file Go writes and opens in the browser).
+  const id = $props.id()
+  const field = 'h-10 w-full rounded-xl border border-line bg-panel px-3 text-sm text-fg focus:border-accent focus:outline-none'
+  const primary = 'h-[42px] rounded-[13px] bg-accent px-[18px] text-sm font-bold text-on-accent hover:bg-accent/90 disabled:opacity-50'
+  const plain = 'h-[42px] rounded-[13px] border border-strong bg-panel px-4 text-sm font-semibold hover:bg-raised disabled:opacity-50'
+  const card = 'rounded-2xl border border-line bg-raised p-5'
+
+  let form = $state<'signup' | 'signin' | null>(null)
+  let server = $state(DEFAULT_SYNC_SERVER)
+  let email = $state('')
+  let password = $state('')
+  let confirm = $state('')
+  let secretKey = $state('')
+  let showServer = $state(false)
+  let confirmSignOut = $state(false)
+  let formError = $state('')
+  let now = $state(Date.now())
+
+  $effect(() => {
+    const t = setInterval(() => (now = Date.now()), 30_000)
+    return () => clearInterval(t)
+  })
+
+  const st = $derived(cloudSync.status)
+
+  function openForm(f: 'signup' | 'signin') {
+    form = f
+    formError = ''
+    cloudSync.error = ''
+  }
+
+  async function submit(e: SubmitEvent) {
+    e.preventDefault()
+    formError = ''
+    if (form === 'signup' && password !== confirm) {
+      formError = "The passwords don't match."
+      return
+    }
+    const ok = form === 'signup' ? await cloudSync.signUp(server, email, password) : await cloudSync.signIn(server, email, password, secretKey)
+    if (ok) {
+      password = confirm = secretKey = ''
+      form = null
+    }
+  }
+
+  const statusLine = $derived(
+    st.syncing ? 'Syncing…' : st.lastError ? st.lastError : st.lastSync ? `Synced ${syncedAgo(st.lastSync, now)}` : 'Getting ready…',
+  )
+</script>
+
+<main class="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto rounded-panel border border-line bg-ground px-7 py-6">
+  <header class="flex flex-wrap items-center gap-3.5">
+    <h1 class="font-display text-3xl font-bold tracking-[-0.03em]">Sync & Teams</h1>
+    <span class="rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-semibold text-accent-text">beta</span>
+  </header>
+
+  {#if !st.signedIn && !form}
+    <!-- Welcome: what it is, in three points, and two ways in. -->
+    <section class="{card} flex flex-col items-start gap-5 p-7" aria-labelledby="{id}-hero">
+      <span class="grid size-14 place-items-center rounded-2xl bg-accent/15 text-accent-text"><Icon name="cloud" size={30} /></span>
+      <div>
+        <h2 id="{id}-hero" class="font-display text-2xl font-bold tracking-[-0.02em]">Your hosts on every computer</h2>
+        <p class="mt-1.5 max-w-xl text-sm text-muted">
+          Add a host at work and it's there at home. Sync keeps your hosts and snippets the same everywhere, and nobody
+          else can read them, not even us.
+        </p>
+      </div>
+      <ul class="grid w-full gap-3 sm:grid-cols-3">
+        {#each [['lock', 'End-to-end encrypted', 'Encrypted on your computer with your password and a Secret Key only you have.'], ['refresh', 'Automatic', 'Changes go out a few seconds after you make them. Works offline and catches up later.'], ['shield', 'Passwords stay put', 'Saved passwords, SSH keys and history never leave this computer.']] as const as [icon, title, text] (title)}
+          <li class="rounded-xl border border-line bg-panel p-3.5">
+            <span class="text-accent-text"><Icon name={icon} size={17} /></span>
+            <p class="mt-2 text-[13px] font-semibold">{title}</p>
+            <p class="mt-0.5 text-xs leading-relaxed text-subtle">{text}</p>
+          </li>
+        {/each}
+      </ul>
+      <div class="flex flex-wrap gap-2.5">
+        <button class={primary} onclick={() => openForm('signup')}>Create an account</button>
+        <button class={plain} onclick={() => openForm('signin')}>I have an account</button>
+      </div>
+      <p class="text-xs text-subtle">Free for your own computers. Sync stays off until you sign in.</p>
+    </section>
+  {:else if !st.signedIn && form}
+    <section class="{card} max-w-xl" aria-labelledby="{id}-form">
+      <button class="text-xs text-muted hover:text-fg" onclick={() => (form = null)}>← Back</button>
+      <h2 id="{id}-form" class="mt-2 font-display text-xl font-bold">{form === 'signup' ? 'Create your sync account' : 'Sign in on this computer'}</h2>
+      <p class="mt-1 text-sm text-muted">
+        {form === 'signup'
+          ? "You'll get an Emergency Kit with your Secret Key right after."
+          : 'Use the email and password of your account, and the Secret Key from your Emergency Kit.'}
+      </p>
+
+      <form class="mt-4 grid gap-3.5" onsubmit={submit}>
+        <label class="grid gap-1.5 text-xs font-medium text-muted"
+          >Email
+          <input class={field} type="email" autocomplete="username" required bind:value={email} />
+        </label>
+        <label class="grid gap-1.5 text-xs font-medium text-muted"
+          >Password
+          <input class={field} type="password" autocomplete={form === 'signup' ? 'new-password' : 'current-password'} required minlength="10" bind:value={password} />
+          {#if form === 'signup'}<span class="font-normal text-subtle">At least 10 characters. A few words make a strong password that's easy to remember.</span>{/if}
+        </label>
+        {#if form === 'signup'}
+          <label class="grid gap-1.5 text-xs font-medium text-muted"
+            >Password again
+            <input class={field} type="password" autocomplete="new-password" required bind:value={confirm} />
+          </label>
+        {:else}
+          <label class="grid gap-1.5 text-xs font-medium text-muted"
+            >Secret Key
+            <input class="{field} font-mono" type="password" autocomplete="off" spellcheck="false" required placeholder="TS1-…" bind:value={secretKey} />
+            <span class="font-normal text-subtle">Copy it from your Emergency Kit and paste it here.</span>
+          </label>
+        {/if}
+
+        {#if showServer}
+          <label class="grid gap-1.5 text-xs font-medium text-muted"
+            >Sync server
+            <input class="{field} font-mono" type="url" spellcheck="false" bind:value={server} />
+            <span class="font-normal text-subtle">Only change this for your own or a test server (http:// works only on this computer).</span>
+          </label>
+        {:else}
+          <button type="button" class="justify-self-start text-xs text-subtle hover:text-fg hover:underline" onclick={() => (showServer = true)}>Use another server…</button>
+        {/if}
+
+        {#if form === 'signup'}
+          <p class="rounded-xl border border-line bg-panel p-3 text-xs leading-relaxed text-muted">
+            <span class="font-semibold text-fg">There is no password reset.</span> Your data is encrypted with your password and
+            the Secret Key, which nobody else has. If you lose both, the synced copy can't be opened (the hosts on your
+            computers stay).
+          </p>
+        {/if}
+        {#if formError || cloudSync.error}<p role="alert" class="text-sm text-warning">{formError || cloudSync.error}</p>{/if}
+        <div>
+          <button type="submit" class={primary} disabled={cloudSync.busy}>
+            {cloudSync.busy ? 'Working…' : form === 'signup' ? 'Create account' : 'Sign in'}
+          </button>
+        </div>
+      </form>
+    </section>
+  {:else}
+    {#if st.kitPending}
+      <section role="alert" class="flex flex-wrap items-center gap-4 rounded-2xl border border-warning/50 bg-warning/10 p-5" aria-labelledby="{id}-kit">
+        <span class="text-warning"><Icon name="alert" size={22} /></span>
+        <div class="min-w-0 flex-1">
+          <h2 id="{id}-kit" class="text-[15px] font-bold">Save your Emergency Kit now</h2>
+          <p class="mt-0.5 text-sm text-muted">
+            It has your Secret Key. You need it with your password on your other computers, and nobody can reset it for you.
+            Print it or keep it in your password manager, then delete the file.
+          </p>
+        </div>
+        <button class={primary} disabled={cloudSync.busy} onclick={() => void cloudSync.saveKit()}>Save Emergency Kit…</button>
+      </section>
+    {/if}
+
+    <section class="{card} flex flex-wrap items-center gap-4" aria-labelledby="{id}-status">
+      <span
+        class="grid size-12 place-items-center rounded-2xl {cloudSync.state === 'problem' ? 'bg-warning/15 text-warning' : 'bg-success/15 text-success'}"
+        class:animate-pulse={st.syncing}
+      >
+        <Icon name={cloudSync.state === 'problem' ? 'cloudOff' : 'cloudCheck'} size={26} />
+      </span>
+      <div class="min-w-0 flex-1">
+        <h2 id="{id}-status" class="text-[15px] font-bold" role="status">{statusLine}</h2>
+        <p class="mt-0.5 text-sm text-subtle">
+          {hostStore.list.length} {hostStore.list.length === 1 ? 'host' : 'hosts'} and {snippets.list.length}
+          {snippets.list.length === 1 ? 'snippet' : 'snippets'} · syncs a few seconds after each change and every few minutes
+        </p>
+      </div>
+      <button class={primary} disabled={cloudSync.busy || st.syncing} onclick={() => void cloudSync.syncNow()}>Sync now</button>
+    </section>
+    {#if cloudSync.error}<p role="alert" class="-mt-2 text-sm text-warning">{cloudSync.error}</p>{/if}
+
+    <div class="grid gap-4 lg:grid-cols-2">
+      <section class={card} aria-labelledby="{id}-acct">
+        <h2 id="{id}-acct" class="text-xs font-semibold tracking-wider text-subtle uppercase">Account</h2>
+        <p class="mt-2 text-[15px] font-semibold">{st.email}</p>
+        {#if st.server !== DEFAULT_SYNC_SERVER}<p class="mt-0.5 font-mono text-xs text-subtle">{st.server}</p>{/if}
+        <div class="mt-4 flex flex-wrap gap-2">
+          {#if !st.kitPending}<button class={plain} disabled={cloudSync.busy} onclick={() => void cloudSync.saveKit()}>Save Emergency Kit…</button>{/if}
+          <button class={plain} disabled={cloudSync.busy} onclick={() => (confirmSignOut = true)}>Sign out…</button>
+        </div>
+        {#if confirmSignOut}
+          <div role="alertdialog" aria-labelledby="{id}-out" class="mt-3 rounded-xl border border-line bg-panel p-3 text-sm">
+            <p id="{id}-out">Sign out on this computer? Your hosts and snippets stay here, and your other computers keep syncing.</p>
+            <div class="mt-3 flex gap-2">
+              <button class="rounded-lg px-3 py-1.5 text-muted hover:bg-raised hover:text-fg" onclick={() => (confirmSignOut = false)}>Cancel</button>
+              <button
+                class="rounded-lg bg-accent px-3 py-1.5 font-semibold text-on-accent hover:bg-accent/90"
+                onclick={async () => {
+                  confirmSignOut = false
+                  await cloudSync.signOut()
+                }}>Sign out</button
+              >
+            </div>
+          </div>
+        {/if}
+      </section>
+
+      <section class={card} aria-labelledby="{id}-what">
+        <h2 id="{id}-what" class="text-xs font-semibold tracking-wider text-subtle uppercase">What syncs</h2>
+        <ul class="mt-2 grid gap-1.5 text-sm">
+          <li class="flex gap-2"><span class="text-success"><Icon name="check" size={16} /></span>Hosts, groups, jump hosts, 1Password and KeePassXC references</li>
+          <li class="flex gap-2"><span class="text-success"><Icon name="check" size={16} /></span>Snippets</li>
+          <li class="flex gap-2 text-muted"><span class="text-subtle"><Icon name="x" size={16} /></span>Saved passwords, SSH keys, clipboard, recordings, history</li>
+        </ul>
+      </section>
+    </div>
+  {/if}
+
+  <!-- Teams: visible from the start, so people know it's coming. -->
+  <section class="{card} relative overflow-hidden" aria-labelledby="{id}-teams">
+    <div class="flex flex-wrap items-center gap-3">
+      <span class="grid size-11 place-items-center rounded-2xl bg-accent/15 text-accent-text"><Icon name="users" size={22} /></span>
+      <h2 id="{id}-teams" class="font-display text-xl font-bold">TuxShell for Teams</h2>
+      <span class="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">Coming soon</span>
+    </div>
+    <p class="mt-2 max-w-2xl text-sm text-muted">One host list for the whole team, with the same end-to-end encryption. Your sync account will be your Teams account.</p>
+    <ul class="mt-4 grid gap-3 sm:grid-cols-3">
+      {#each [['server', 'Shared hosts', 'Groups of servers the whole team sees and keeps up to date.'], ['users', 'Members and permissions', 'Invite people, choose who sees what, remove access in one place.'], ['clock', 'Activity log', 'Who connected where and when. Never commands or output.']] as const as [icon, title, text] (title)}
+        <li class="rounded-xl border border-line bg-panel p-3.5">
+          <span class="text-accent-text"><Icon name={icon} size={17} /></span>
+          <p class="mt-2 text-[13px] font-semibold">{title}</p>
+          <p class="mt-0.5 text-xs leading-relaxed text-subtle">{text}</p>
+        </li>
+      {/each}
+    </ul>
+  </section>
+</main>

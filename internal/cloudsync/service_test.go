@@ -173,7 +173,7 @@ func TestSignInErrors(t *testing.T) {
 		t.Fatal("mistyped key accepted")
 	}
 	if err := b.svc.SignIn(ctx, srv.URL, testEmail, "wrong password!", a.svc.saved.SecretKey); err == nil ||
-		err.Error() != ErrWrongLogin.Error() {
+		err.Error() != wrongLoginText {
 		t.Fatalf("wrong password: %v", err)
 	}
 	if err := b.svc.SignUp(ctx, srv.URL, testEmail, testPass); err == nil || !strings.Contains(err.Error(), "already exists") {
