@@ -19,6 +19,7 @@ import (
 
 	"github.com/creack/pty"
 
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/platform"
 	"github.com/vgrigolaia/tuxshell/internal/recordings"
 	"github.com/vgrigolaia/tuxshell/internal/sshcmd"
@@ -140,6 +141,9 @@ func SetRecordings(s *Service, dir string) { s.recDir = dir }
 // StartRecording records a session's output (never its input) to a new file
 // and returns the file's name. title names the file and the recording.
 func (s *Service) StartRecording(id, title string) (string, error) {
+	if err := applock.Guard(); err != nil {
+		return "", err
+	}
 	if s.recDir == "" {
 		return "", errors.New("recordings aren't available")
 	}
@@ -202,6 +206,9 @@ func NewService(emit Emitter, resolver Resolver, shell func() string) *Service {
 
 // StartShell starts the user's login shell and returns the session ID.
 func (s *Service) StartShell(cols, rows int) (string, error) {
+	if err := applock.Guard(); err != nil {
+		return "", err
+	}
 	shell := ""
 	if s.shell != nil {
 		shell = s.shell()
@@ -226,6 +233,9 @@ func (s *Service) StartShell(cols, rows int) (string, error) {
 
 // StartHost connects to a saved host and returns the session ID.
 func (s *Service) StartHost(hostID int64, cols, rows int) (string, error) {
+	if err := applock.Guard(); err != nil {
+		return "", err
+	}
 	cmd, err := s.resolver.HostCommand(hostID)
 	if err != nil {
 		return "", err
@@ -235,6 +245,9 @@ func (s *Service) StartHost(hostID int64, cols, rows int) (string, error) {
 
 // StartHostAs connects to a saved host as user, overriding its saved user.
 func (s *Service) StartHostAs(hostID int64, user string, cols, rows int) (string, error) {
+	if err := applock.Guard(); err != nil {
+		return "", err
+	}
 	cmd, err := s.resolver.HostCommandAs(hostID, user)
 	if err != nil {
 		return "", err
@@ -244,6 +257,9 @@ func (s *Service) StartHostAs(hostID int64, user string, cols, rows int) (string
 
 // StartTarget connects to an ad-hoc "[user@]host[:port]" and returns the session ID.
 func (s *Service) StartTarget(target string, cols, rows int) (string, error) {
+	if err := applock.Guard(); err != nil {
+		return "", err
+	}
 	cmd, err := s.resolver.TargetCommand(target)
 	if err != nil {
 		return "", err
@@ -400,6 +416,9 @@ func (s *Service) record(id string, data []byte) {
 
 // Write sends keyboard input to a session.
 func (s *Service) Write(id, data string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	sess, err := s.get(id)
 	if err != nil {
 		return err

@@ -5,6 +5,13 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- App lock (Preferences → Security, off by default): a password that hides TuxShell when it opens (every time,
+  the first time after login, or never), after a while without use, when the screen locks or the computer sleeps
+  (Linux), or with the lock button and shortcut. Sessions keep running; connections, saved passwords and the
+  clipboard history stay closed until it's unlocked.
+
 ## [1.9.1] - 2026-12-24
 
 ### Changed

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 )
 
 // Status is what Preferences and Home show about 1Password.
@@ -45,6 +47,9 @@ func (s *Service) Status(ctx context.Context) Status {
 // Check reads ref and returns "" if it worked, else why not. 1Password may
 // ask the user to approve the request. The value is discarded.
 func (s *Service) Check(ctx context.Context, ref string) string {
+	if err := applock.Guard(); err != nil {
+		return err.Error()
+	}
 	if _, err := s.Client.Read(ctx, strings.TrimSpace(ref)); err != nil {
 		return err.Error()
 	}

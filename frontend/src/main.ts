@@ -8,6 +8,6 @@ import { showStartupError } from './lib/startupError'
 
 // Loaded with import(), so an error while the app's modules load shows on screen
 // instead of an empty window (1.4.1 and 1.4.2 on macOS).
-import('./App.svelte')
-  .then(({ default: App }) => mount(App, { target: document.getElementById('app')! }))
+import('./Root.svelte')
+  .then(({ default: Root }) => mount(Root, { target: document.getElementById('app')! }))
   .catch(showStartupError)
