@@ -11,6 +11,7 @@
   let error = $state('')
   let busy = $state(false)
   let input = $state<HTMLInputElement>()
+  let dialog = $state<HTMLDialogElement>()
   // Counts down a wait after wrong passwords.
   let waitUntil = $state(0)
   let now = $state(Date.now())
@@ -21,15 +22,30 @@
     if (appLock.status.retryInMs > 0) waitUntil = Date.now() + appLock.status.retryInMs
   })
 
-  onMount(() => {
+  // Modal dialogs (Preferences, Quick connect…) live in the browser's top layer, above any z-index. The lock screen is
+  // a modal dialog too, and goes back on top whenever another one opens while it's shown.
+  function raise() {
+    if (!dialog) return
+    if (dialog.open) dialog.close()
+    dialog.showModal()
     input?.focus()
+  }
+
+  onMount(() => {
+    raise()
+    const others = new MutationObserver((changes) => {
+      if (changes.some((c) => c.target !== dialog && c.target instanceof HTMLDialogElement && c.target.open)) raise()
+    })
+    others.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
     const t = setInterval(() => (now = Date.now()), 500)
     // Focus back to the password box when the window comes back.
     const refocus = () => input?.focus()
     window.addEventListener('focus', refocus)
     return () => {
+      others.disconnect()
       clearInterval(t)
       window.removeEventListener('focus', refocus)
+      dialog?.close()
     }
   })
 
@@ -46,7 +62,16 @@
   const wc = 'no-drag grid size-[30px] place-items-center rounded-[10px] bg-hop text-muted transition-colors hover:text-fg'
 </script>
 
-<div class="fixed inset-0 z-[1000] flex flex-col bg-ground" role="dialog" aria-modal="true" aria-labelledby="{id}-title">
+<!-- Esc can't close it; if anything closes it anyway while locked, it opens again. -->
+<dialog
+  bind:this={dialog}
+  class="m-0 flex size-full max-h-none max-w-none flex-col border-0 bg-ground p-0 text-fg backdrop:bg-ground"
+  aria-labelledby="{id}-title"
+  oncancel={(e) => e.preventDefault()}
+  onclose={() => {
+    if (appLock.locked && dialog && !dialog.open) raise()
+  }}
+>
   <div class="drag flex h-12 shrink-0 items-center justify-end gap-1.5 px-2.5">
     {#if !isMac}
       <button class={wc} aria-label="Minimize" onclick={() => Window.Minimise()}>
@@ -90,4 +115,4 @@
       </p>
     </form>
   </div>
-</div>
+</dialog>

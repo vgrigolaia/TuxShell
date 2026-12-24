@@ -19,7 +19,8 @@
 </script>
 
 {#if started}
-  <div class="contents" inert={appLock.locked} aria-hidden={appLock.locked ? 'true' : undefined}>
+  <!-- Hidden, not removed or resized: terminals keep their size and sessions keep running. -->
+  <div class="contents" inert={appLock.locked} aria-hidden={appLock.locked ? 'true' : undefined} style:visibility={appLock.locked ? 'hidden' : undefined}>
     <App />
   </div>
 {/if}
