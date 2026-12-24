@@ -23,6 +23,14 @@ export function ChangePassword(current: string, newPassword: string): $Cancellab
 }
 
 /**
+ * DeleteAccount deletes the sync account and everything stored on the service, after checking the password, and
+ * signs this computer out. Hosts and snippets stay on every computer. It can't be undone.
+ */
+export function DeleteAccount(password: string): $CancellablePromise<void> {
+    return $Call.ByID(2659073463, password);
+}
+
+/**
  * ForgetEmergencyKit drops a Secret Key loaded with LoadEmergencyKit.
  */
 export function ForgetEmergencyKit(): $CancellablePromise<void> {

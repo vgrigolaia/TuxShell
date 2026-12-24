@@ -192,7 +192,9 @@ func friendly(err error) string {
 	case errors.Is(err, ErrWrongLogin):
 		return wrongLoginText
 	case errors.Is(err, ErrWrongPassword):
-		return "The current password is wrong."
+		return "The password is wrong."
+	case IsCode(err, "too_many_requests"):
+		return "Too many attempts. Wait a minute and try again."
 	case IsCode(err, "email_taken"):
 		return "An account with this email already exists. Sign in instead."
 	case errors.As(err, &a):
@@ -383,9 +385,9 @@ func (s *Service) run(ctx context.Context) error {
 	return err
 }
 
-const passwordChangedText = "The password was changed on another computer. Type the new one to keep syncing."
+const passwordChangedText = "This computer can't sign in anymore: the password was changed, or the account deleted, on another computer."
 
-var errNeedsPassword = errors.New("the password was changed on another computer; type the new one to keep syncing")
+var errNeedsPassword = errors.New("this computer can't sign in anymore: the password was changed, or the account deleted, on another computer")
 
 // ChangePassword changes the account password from this computer. The other computers stop syncing until the new
 // password is typed there. The Emergency Kit stays valid: it doesn't hold the password.
@@ -481,6 +483,14 @@ func (s *Service) SignOut(ctx context.Context) error {
 		_ = c.Logout(lctx)
 		cancel()
 	}
+	return s.forget()
+}
+
+// forget removes this computer's sign-in (keyring entry, sync state, status). Hosts and snippets stay.
+func (s *Service) forget() error {
+	s.mu.Lock()
+	s.saved, s.client, s.session, s.kitKey = nil, nil, nil, nil
+	s.mu.Unlock()
 	if err := s.kr.Delete(keyringService, s.entry); err != nil && !strings.Contains(err.Error(), "not found") {
 		return err
 	}
@@ -489,4 +499,35 @@ func (s *Service) SignOut(ctx context.Context) error {
 	}
 	s.update(func(st *Status) { *st = Status{} })
 	return nil
+}
+
+// DeleteAccount deletes the sync account and everything stored on the service, after checking the password, and
+// signs this computer out. Hosts and snippets stay on every computer. It can't be undone.
+func (s *Service) DeleteAccount(ctx context.Context, password string) error {
+	s.mu.Lock()
+	a := s.saved
+	s.mu.Unlock()
+	if a == nil {
+		return errSignedOut
+	}
+	sk, err := e2e.ParseSecretKey(a.SecretKey)
+	if err != nil {
+		return err
+	}
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	c, sess, err := s.ensure(ctx, false)
+	if err != nil {
+		return errors.New(friendly(err))
+	}
+	err = DeleteAccount(ctx, c, sess, sk, password)
+	if IsCode(err, "no_session") {
+		if c, sess, err = s.ensure(ctx, true); err == nil {
+			err = DeleteAccount(ctx, c, sess, sk, password)
+		}
+	}
+	if err != nil {
+		return errors.New(friendly(err))
+	}
+	return s.forget()
 }

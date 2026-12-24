@@ -62,7 +62,15 @@ func TestRealServer(t *testing.T) {
 		t.Fatalf("new password: %v", err)
 	}
 	a.sync(t)
-	if err := a.engine.Client.Logout(context.Background()); err != nil {
+
+	// Delete the account: the password is checked, then nothing of it is left to sign in to.
+	if err := DeleteAccount(context.Background(), a.engine.Client, a.engine.Session, sk, testPass); !errors.Is(err, ErrWrongPassword) {
+		t.Fatalf("delete with the old password: %v", err)
+	}
+	if err := DeleteAccount(context.Background(), a.engine.Client, a.engine.Session, sk, newPass); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := Login(context.Background(), NewClient(url), email, newPass, sk); !errors.Is(err, ErrWrongLogin) {
+		t.Fatalf("login after delete: %v", err)
 	}
 }

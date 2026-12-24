@@ -110,6 +110,10 @@ class CloudSync {
     return this.act(() => SyncService.ChangePassword(current, next));
   }
 
+  deleteAccount(password: string) {
+    return this.act(() => SyncService.DeleteAccount(password));
+  }
+
   signInAgain(password: string) {
     return this.act(() => SyncService.SignInAgain(password));
   }

@@ -134,6 +134,26 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		reply(w, 204, nil)
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/account/delete":
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		email, ok := f.sessions[token]
+		if !ok {
+			fail(w, 401, "no_session")
+			return
+		}
+		a := f.accounts[email]
+		if a.authHash != hexHash(str("authKey")) {
+			fail(w, 401, "bad_login")
+			return
+		}
+		delete(f.accounts, email)
+		delete(f.vaults, a.vaultID)
+		for t, e := range f.sessions {
+			if e == email {
+				delete(f.sessions, t)
+			}
+		}
+		reply(w, 204, nil)
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/logout":
 		delete(f.sessions, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		reply(w, 204, nil)

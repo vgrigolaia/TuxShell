@@ -313,7 +313,7 @@ func TestChangePassword(t *testing.T) {
 
 	const newPass = "a brand new passphrase"
 	for _, c := range []struct{ cur, next, want string }{
-		{"wrong password!", newPass, "current password is wrong"},
+		{"wrong password!", newPass, "password is wrong"},
 		{testPass, "short", "at least"},
 		{testPass, testPass, "same as the current"},
 	} {
@@ -366,5 +366,60 @@ func TestChangePassword(t *testing.T) {
 	c := newInstall(t, kr)
 	if err := c.svc.SignIn(ctx, srv.URL, testEmail, testPass, sk); err == nil {
 		t.Fatal("old password still signs in")
+	}
+}
+
+func TestDeleteAccount(t *testing.T) {
+	f, srv := newFake(t)
+	kr := &memKeyring{m: map[string]string{}}
+	ctx := context.Background()
+	a := newInstall(t, kr)
+	if _, err := a.store.Save(hosts.Host{Name: "web", Hostname: "10.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.svc.SignUp(ctx, srv.URL, testEmail, testPass); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.svc.SyncNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b := newInstall(t, kr)
+	if err := b.svc.SignIn(ctx, srv.URL, testEmail, testPass, a.svc.saved.SecretKey); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.svc.DeleteAccount(ctx, "wrong password!"); err == nil || err.Error() != "The password is wrong." {
+		t.Fatalf("wrong password: %v", err)
+	}
+	if err := a.svc.DeleteAccount(ctx, testPass); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	_, kept := f.accounts[testEmail]
+	f.mu.Unlock()
+	if kept {
+		t.Fatal("account still on the server")
+	}
+	if a.svc.Status().SignedIn {
+		t.Fatal("still signed in")
+	}
+	if _, err := kr.Get(keyringService, a.svc.entry); !errors.Is(err, keyring.ErrNotFound) {
+		t.Fatal("keyring entry kept")
+	}
+	if list, _ := a.store.List(); len(list) != 1 {
+		t.Fatal("hosts deleted on this computer")
+	}
+	// The other computer stops and can sign out; its hosts stay too.
+	if err := b.svc.SyncNow(ctx); !errors.Is(err, errNeedsPassword) {
+		t.Fatalf("b after delete: %v", err)
+	}
+	if err := b.svc.SignOut(ctx); err != nil || b.svc.Status().SignedIn {
+		t.Fatalf("b sign-out: %v", err)
+	}
+}
+
+func TestFriendlyTooMany(t *testing.T) {
+	if got := friendly(&APIError{Status: 429, Code: "too_many_requests"}); !strings.HasPrefix(got, "Too many attempts") {
+		t.Fatal(got)
 	}
 }

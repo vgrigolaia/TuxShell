@@ -146,20 +146,9 @@ func loginWithKeys(ctx context.Context, c *Client, email string, keys e2e.Accoun
 // give the keys this session already has), then the same private keys are sealed with keys from the new password and
 // the same Secret Key. Vault keys and items stay as they are. The server ends the account's other sessions.
 func ChangePassword(ctx context.Context, c *Client, s *Session, sk e2e.SecretKey, current, newPassword string) error {
-	rawKDF, err := c.prelogin(ctx, s.Email)
+	old, err := checkPassword(ctx, c, s, sk, current)
 	if err != nil {
 		return err
-	}
-	var p e2e.KDFParams
-	if err := json.Unmarshal(rawKDF, &p); err != nil {
-		return err
-	}
-	old, err := e2e.DeriveAccountKeys(current, sk, s.Email, p)
-	if err != nil {
-		return err
-	}
-	if subtle.ConstantTimeCompare(old.AuthKey[:], s.keys.AuthKey[:]) != 1 {
-		return ErrWrongPassword
 	}
 	keys, err := e2e.DeriveAccountKeys(newPassword, sk, s.Email, e2e.DefaultKDF)
 	if err != nil {
@@ -185,5 +174,38 @@ func ChangePassword(ctx context.Context, c *Client, s *Session, sk e2e.SecretKey
 	return nil
 }
 
-// ErrWrongPassword is a wrong current password in ChangePassword.
+// ErrWrongPassword is a wrong current password (ChangePassword, DeleteAccount).
 var ErrWrongPassword = errors.New("the current password is wrong")
+
+// checkPassword derives the account keys from password and checks they are this session's.
+func checkPassword(ctx context.Context, c *Client, s *Session, sk e2e.SecretKey, password string) (e2e.AccountKeys, error) {
+	rawKDF, err := c.prelogin(ctx, s.Email)
+	if err != nil {
+		return e2e.AccountKeys{}, err
+	}
+	var p e2e.KDFParams
+	if err := json.Unmarshal(rawKDF, &p); err != nil {
+		return e2e.AccountKeys{}, err
+	}
+	keys, err := e2e.DeriveAccountKeys(password, sk, s.Email, p)
+	if err != nil {
+		return e2e.AccountKeys{}, err
+	}
+	if subtle.ConstantTimeCompare(keys.AuthKey[:], s.keys.AuthKey[:]) != 1 {
+		return e2e.AccountKeys{}, ErrWrongPassword
+	}
+	return keys, nil
+}
+
+// DeleteAccount deletes the account and all its data on the service. The password is checked here first.
+func DeleteAccount(ctx context.Context, c *Client, s *Session, sk e2e.SecretKey, password string) error {
+	keys, err := checkPassword(ctx, c, s, sk, password)
+	if err != nil {
+		return err
+	}
+	err = c.do(ctx, "POST", "/v1/account/delete", nil, map[string]string{"authKey": b64.EncodeToString(keys.AuthKey[:])}, nil)
+	if IsCode(err, "bad_login") {
+		return ErrWrongPassword
+	}
+	return err
+}

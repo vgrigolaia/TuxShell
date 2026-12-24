@@ -29,6 +29,9 @@
   let pwError = $state('')
   let pwDone = $state(false)
   let againPassword = $state('')
+  let delForm = $state(false)
+  let delPassword = $state('')
+  let delError = $state('')
   let formError = $state('')
   let now = $state(Date.now())
 
@@ -66,6 +69,7 @@
 
   function openPasswordForm(open: boolean) {
     pwForm = open
+    if (open) delForm = false
     pwCurrent = pwNew = pwAgain = pwError = ''
     pwDone = false
     cloudSync.error = ''
@@ -83,6 +87,23 @@
       pwDone = true
     } else {
       pwError = cloudSync.error
+      cloudSync.error = ''
+    }
+  }
+
+  function openDeleteForm(open: boolean) {
+    delForm = open
+    delPassword = delError = ''
+    if (open) pwForm = confirmSignOut = false
+  }
+
+  async function deleteAccount(e: SubmitEvent) {
+    e.preventDefault()
+    delError = ''
+    if (await cloudSync.deleteAccount(delPassword)) {
+      openDeleteForm(false)
+    } else {
+      delError = cloudSync.error
       cloudSync.error = ''
     }
   }
@@ -227,14 +248,18 @@
         <div class="flex items-start gap-4">
           <span class="text-warning"><Icon name="lock" size={22} /></span>
           <div class="min-w-0 flex-1">
-            <h2 id="{id}-again" class="text-[15px] font-bold">Your password was changed on another computer</h2>
-            <p class="mt-0.5 text-sm text-muted">Sync is paused here until you type the new password. Your hosts and snippets stay as they are.</p>
+            <h2 id="{id}-again" class="text-[15px] font-bold">Sign in again</h2>
+            <p class="mt-0.5 text-sm text-muted">
+              The password was changed, or the account deleted, on another computer. Sync is paused here; your hosts and snippets
+              stay as they are. Type the new password, or sign out if the account is gone.
+            </p>
             <form class="mt-3 flex flex-wrap items-end gap-2" onsubmit={signInAgain}>
               <label class="grid min-w-64 flex-1 gap-1.5 text-xs font-medium text-muted"
-                >New password for {st.email}
+                >Password for {st.email}
                 <input class={field} type="password" autocomplete="current-password" required bind:value={againPassword} />
               </label>
               <button type="submit" class={primary} disabled={cloudSync.busy}>{cloudSync.busy ? 'Working…' : 'Sign in'}</button>
+              <button type="button" class={plain} disabled={cloudSync.busy} onclick={() => void cloudSync.signOut()}>Sign out</button>
             </form>
           </div>
         </div>
@@ -281,7 +306,30 @@
           {#if !st.kitPending}<button class={plain} disabled={cloudSync.busy} onclick={() => void cloudSync.saveKit()}>Save Emergency Kit…</button>{/if}
           {#if !st.needsPassword}<button class={plain} disabled={cloudSync.busy} onclick={() => openPasswordForm(true)}>Change password…</button>{/if}
           <button class={plain} disabled={cloudSync.busy} onclick={() => (confirmSignOut = true)}>Sign out…</button>
+          {#if !st.needsPassword}
+            <button class="{plain} text-danger-text" disabled={cloudSync.busy} onclick={() => openDeleteForm(true)}>Delete account…</button>
+          {/if}
         </div>
+        {#if delForm}
+          <form class="mt-3 grid gap-3 rounded-xl border border-danger/50 bg-danger/10 p-3" aria-labelledby="{id}-del" onsubmit={deleteAccount}>
+            <h3 id="{id}-del" class="text-sm font-semibold">Delete your sync account?</h3>
+            <p class="text-xs leading-relaxed text-muted">
+              Your account and everything synced to the service are deleted for good. Hosts and snippets stay on every
+              computer, but they stop syncing. This can't be undone.
+            </p>
+            <label class="grid gap-1.5 text-xs font-medium text-muted"
+              >Password for {st.email}
+              <input class={field} type="password" autocomplete="current-password" required bind:value={delPassword} />
+            </label>
+            {#if delError}<p role="alert" class="text-sm text-warning">{delError}</p>{/if}
+            <div class="flex gap-2">
+              <button type="submit" class="rounded-lg bg-danger px-3 py-1.5 text-sm font-semibold text-white hover:bg-danger/90 disabled:opacity-50" disabled={cloudSync.busy}
+                >{cloudSync.busy ? 'Deleting…' : 'Delete account'}</button
+              >
+              <button type="button" class="rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-raised hover:text-fg" onclick={() => openDeleteForm(false)}>Cancel</button>
+            </div>
+          </form>
+        {/if}
         {#if pwDone}
           <p role="status" class="mt-3 rounded-xl border border-success/40 bg-success/10 px-3 py-2 text-xs text-success">
             ✓ Password changed. Your other computers will ask for the new one. Your Emergency Kit is still valid.
