@@ -29,6 +29,9 @@
   let pwError = $state('')
   let pwDone = $state(false)
   let againPassword = $state('')
+  let code = $state('')
+  let codeError = $state('')
+  let resentAt = $state(0)
   let delForm = $state(false)
   let delPassword = $state('')
   let delError = $state('')
@@ -36,7 +39,8 @@
   let now = $state(Date.now())
 
   $effect(() => {
-    const t = setInterval(() => (now = Date.now()), 30_000)
+    // Every second while "Send again" counts down, otherwise every 30 s for "Synced 5 min ago".
+    const t = setInterval(() => (now = Date.now()), st.needsVerify ? 1000 : 30_000)
     return () => clearInterval(t)
   })
 
@@ -107,6 +111,30 @@
       cloudSync.error = ''
     }
   }
+
+  async function verifyEmail(e: SubmitEvent) {
+    e.preventDefault()
+    codeError = ''
+    if (await cloudSync.verifyEmail(code)) {
+      code = ''
+    } else {
+      codeError = cloudSync.error
+      cloudSync.error = ''
+    }
+  }
+
+  async function resendCode() {
+    codeError = ''
+    if (await cloudSync.resendCode()) {
+      resentAt = Date.now()
+    } else {
+      codeError = cloudSync.error
+      cloudSync.error = ''
+    }
+  }
+
+  // "Send again" waits a minute between emails, like the service.
+  const resendWait = $derived(Math.max(0, 60 - Math.floor((now - resentAt) / 1000)))
 
   async function signInAgain(e: SubmitEvent) {
     e.preventDefault()
@@ -243,6 +271,45 @@
       </form>
     </section>
   {:else}
+    {#if st.needsVerify}
+      <section role="alert" class="rounded-2xl border border-accent/50 bg-accent/10 p-5" aria-labelledby="{id}-verify">
+        <div class="flex items-start gap-4">
+          <span class="text-accent-text"><Icon name="mail" size={22} /></span>
+          <div class="min-w-0 flex-1">
+            <h2 id="{id}-verify" class="text-[15px] font-bold">Check your email</h2>
+            <p class="mt-0.5 text-sm text-muted">
+              {#if st.codeNotSent}
+                We couldn't send the code to <span class="font-semibold text-fg">{st.email}</span>. Press Send again.
+              {:else}
+                We sent a 6-digit code to <span class="font-semibold text-fg">{st.email}</span>. Type it here to start syncing.
+              {/if}
+            </p>
+            <form class="mt-3 flex flex-wrap items-end gap-2" onsubmit={verifyEmail}>
+              <label class="grid w-40 gap-1.5 text-xs font-medium text-muted"
+                >Code
+                <input
+                  class="{field} font-mono tracking-[0.3em]"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  maxlength="7"
+                  placeholder="123456"
+                  required
+                  bind:value={code}
+                />
+              </label>
+              <button type="submit" class={primary} disabled={cloudSync.busy}>{cloudSync.busy ? 'Working…' : 'Verify'}</button>
+              <button type="button" class={plain} disabled={cloudSync.busy || resendWait > 0} onclick={resendCode}>
+                {resendWait > 0 ? `Send again in ${resendWait} s` : 'Send again'}
+              </button>
+            </form>
+            {#if codeError}<p role="alert" class="mt-2 text-sm text-warning">{codeError}</p>{/if}
+            <p class="mt-3 text-xs text-subtle">
+              Not there? Look in spam. Wrong address? Sign out below and create the account again with the right one.
+            </p>
+          </div>
+        </div>
+      </section>
+    {/if}
     {#if st.needsPassword}
       <section role="alert" class="rounded-2xl border border-warning/50 bg-warning/10 p-5" aria-labelledby="{id}-again">
         <div class="flex items-start gap-4">

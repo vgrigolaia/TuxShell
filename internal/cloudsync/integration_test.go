@@ -6,19 +6,26 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"regexp"
 	"testing"
+	"time"
 
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
 	"github.com/vgrigolaia/tuxshell/internal/settings"
 )
 
 // TestRealServer runs the two-computer flow against a running sync service, for example the server repo's
-// `npm run dev` (wrangler dev --local): TUXSHELL_SYNC_URL=http://localhost:8787 go test ./internal/cloudsync/
+// `npm run dev` (wrangler dev --local with EMAIL_DEV=log) with its output in a file, which is where the verification
+// code is read from:
+//
+//	npm run dev > /tmp/sync.log 2>&1 &   # in tuxshell-teams
+//	TUXSHELL_SYNC_URL=http://localhost:8787 TUXSHELL_SYNC_DEVLOG=/tmp/sync.log go test -run TestRealServer ./internal/cloudsync/
+//
 // Skipped otherwise.
 func TestRealServer(t *testing.T) {
-	url := os.Getenv("TUXSHELL_SYNC_URL")
-	if url == "" {
-		t.Skip("TUXSHELL_SYNC_URL not set")
+	url, logPath := os.Getenv("TUXSHELL_SYNC_URL"), os.Getenv("TUXSHELL_SYNC_DEVLOG")
+	if url == "" || logPath == "" {
+		t.Skip("TUXSHELL_SYNC_URL and TUXSHELL_SYNC_DEVLOG not set")
 	}
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
@@ -31,6 +38,18 @@ func TestRealServer(t *testing.T) {
 		t.Fatalf("wrong password: %v", err)
 	}
 	a, bb := newComputer(t, url, email, sk), newComputer(t, url, email, sk)
+	if a.engine.Session.EmailVerified {
+		t.Fatal("verified before the code")
+	}
+	if err := a.engine.Sync(context.Background()); !IsCode(err, "email_unverified") {
+		t.Fatalf("sync before verifying: %v", err)
+	}
+	if err := VerifyEmail(context.Background(), a.engine.Client, a.engine.Session, "000000"); !IsCode(err, "bad_code") && !IsCode(err, "code_expired") {
+		t.Fatalf("wrong code: %v", err)
+	}
+	if err := VerifyEmail(context.Background(), a.engine.Client, a.engine.Session, devCode(t, logPath, email)); err != nil {
+		t.Fatal(err)
+	}
 	for i := range 5 { // more than one page on the fake; the real page is 500
 		a.add(t, "web"+string(rune('a'+i)), "10.0.0.1")
 	}
@@ -91,4 +110,19 @@ func TestRealServer(t *testing.T) {
 	if _, err := Login(context.Background(), NewClient(url), email, newPass, sk); !errors.Is(err, ErrWrongLogin) {
 		t.Fatalf("login after delete: %v", err)
 	}
+}
+
+// devCode finds the verification code wrangler dev printed for email (EMAIL_DEV=log).
+func devCode(t *testing.T, path, email string) string {
+	t.Helper()
+	re := regexp.MustCompile(`verification code for ` + regexp.QuoteMeta(email) + `: (\d{6})`)
+	for range 50 {
+		b, _ := os.ReadFile(path)
+		if m := re.FindAllSubmatch(b, -1); len(m) > 0 {
+			return string(m[len(m)-1][1])
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("no code for %s in %s", email, path)
+	return ""
 }

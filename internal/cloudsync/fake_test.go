@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -26,11 +27,17 @@ type fakeServer struct {
 	beforePut func()
 	conflicts int
 	tokens    int
+	// requireVerify makes new accounts start unverified, with the code in fakeAccount.code (otherwise they are
+	// verified at once, as most tests don't care).
+	requireVerify bool
+	codesSent     int
 }
 
 type fakeAccount struct {
 	id, authHash, pubEnc, pubSig, priv, vaultID, wrapped string
 	kdf                                                  json.RawMessage
+	verified                                             bool
+	code                                                 string
 }
 
 type fakeItem struct {
@@ -102,7 +109,12 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.accounts[str("email")] = a
 		f.vaults[a.vaultID] = &fakeVault{items: map[string]*fakeItem{}}
 		f.blobs = append(f.blobs, a.priv, a.wrapped)
-		reply(w, 201, map[string]string{"accountId": a.id, "vaultId": a.vaultID})
+		a.verified = !f.requireVerify
+		if !a.verified {
+			f.codesSent++
+			a.code = fmt.Sprintf("%06d", 100000+f.codesSent)
+		}
+		reply(w, 201, map[string]any{"accountId": a.id, "vaultId": a.vaultID, "emailSent": true})
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/login":
 		a, ok := f.accounts[str("email")]
 		if !ok || a.authHash != hexHash(str("authKey")) {
@@ -113,7 +125,7 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		token := strings.Repeat("t", 40) + strconv.Itoa(f.tokens+100)
 		f.sessions[token] = str("email")
 		reply(w, 200, map[string]any{"token": token, "expiresAt": 1, "accountId": a.id, "pubEnc": a.pubEnc, "pubSig": a.pubSig,
-			"privateKeys": a.priv, "vaults": []map[string]any{{"id": a.vaultID, "kind": "personal", "keyGen": 1, "wrapped": a.wrapped}}})
+			"privateKeys": a.priv, "emailVerified": a.verified, "vaults": []map[string]any{{"id": a.vaultID, "kind": "personal", "keyGen": 1, "wrapped": a.wrapped}}})
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/account/password":
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		email, ok := f.sessions[token]
@@ -132,6 +144,25 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if e == email && t != token {
 				delete(f.sessions, t)
 			}
+		}
+		reply(w, 204, nil)
+	case r.Method == http.MethodPost && (r.URL.Path == "/v1/account/verify" || r.URL.Path == "/v1/account/verify/resend"):
+		email, ok := f.sessions[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+		if !ok {
+			fail(w, 401, "no_session")
+			return
+		}
+		a := f.accounts[email]
+		switch {
+		case a.verified:
+		case strings.HasSuffix(r.URL.Path, "/resend"):
+			f.codesSent++
+			a.code = fmt.Sprintf("%06d", 100000+f.codesSent)
+		case str("code") != a.code:
+			fail(w, 400, "bad_code")
+			return
+		default:
+			a.verified, a.code = true, ""
 		}
 		reply(w, 204, nil)
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/account/delete":
@@ -161,6 +192,10 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		email, ok := f.sessions[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
 		if !ok {
 			fail(w, 401, "no_session")
+			return
+		}
+		if !f.accounts[email].verified {
+			fail(w, 403, "email_unverified")
 			return
 		}
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/vaults/"), "/")

@@ -13,7 +13,7 @@ export const DEFAULT_SYNC_SERVER = 'https://sync.tuxshell.io'
 
 /** Sign-in state of end-to-end encrypted sync. Never holds a key, token or the Secret Key. */
 class CloudSync {
-  status = $state<Status>({ signedIn: false, email: '', server: '', syncing: false, lastSync: 0, lastError: '', kitPending: false, needsPassword: false })
+  status = $state<Status>({ signedIn: false, email: '', server: '', syncing: false, lastSync: 0, lastError: '', kitPending: false, needsPassword: false, needsVerify: false, codeNotSent: false })
   busy = $state(false)
   error = $state('')
 
@@ -99,6 +99,14 @@ class CloudSync {
 
   deleteAccount(password: string) {
     return this.act(() => SyncService.DeleteAccount(password))
+  }
+
+  verifyEmail(code: string) {
+    return this.act(() => SyncService.VerifyEmail(code))
+  }
+
+  resendCode() {
+    return this.act(() => SyncService.ResendCode())
   }
 
   signInAgain(password: string) {

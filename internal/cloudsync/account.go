@@ -27,6 +27,8 @@ type Session struct {
 	ExpiresAt int64
 	Identity  *e2e.Identity
 	Personal  Vault
+	// EmailVerified is false until the code emailed at sign-up was typed; the vault can't be synced before.
+	EmailVerified bool
 
 	keys e2e.AccountKeys // kept to sign in again when the token expires
 }
@@ -45,31 +47,40 @@ func newID() string {
 // SignUp makes a new account and its personal vault. It returns the Secret Key, which the caller must show the user
 // (Emergency Kit) and keep in the keyring: without it and the password the synced data can't be read.
 func SignUp(ctx context.Context, c *Client, email, password string) (e2e.SecretKey, error) {
+	sk, _, err := signUp(ctx, c, email, password)
+	return sk, err
+}
+
+// signUp is SignUp that also says whether the service could send the verification email.
+func signUp(ctx context.Context, c *Client, email, password string) (e2e.SecretKey, bool, error) {
 	email = normEmail(email)
 	sk, err := e2e.NewSecretKey()
 	if err != nil {
-		return sk, err
+		return sk, false, err
 	}
 	keys, err := e2e.DeriveAccountKeys(password, sk, email, e2e.DefaultKDF)
 	if err != nil {
-		return sk, err
+		return sk, false, err
 	}
 	id, err := e2e.NewIdentity()
 	if err != nil {
-		return sk, err
+		return sk, false, err
 	}
 	sealed, err := e2e.SealIdentity(id, keys, email)
 	if err != nil {
-		return sk, err
+		return sk, false, err
 	}
 	vk, err := e2e.NewVaultKey()
 	if err != nil {
-		return sk, err
+		return sk, false, err
 	}
 	vaultID := newID()
 	wrapped, err := e2e.WrapVaultKey(id.EncryptionPublicKey(), vaultID, 1, vk)
 	if err != nil {
-		return sk, err
+		return sk, false, err
+	}
+	var reply struct {
+		EmailSent bool `json:"emailSent"`
 	}
 	err = c.do(ctx, "POST", "/v1/signup", nil, signupRequest{
 		Email:            email,
@@ -80,8 +91,8 @@ func SignUp(ctx context.Context, c *Client, email, password string) (e2e.SecretK
 		PrivateKeys:      b64.EncodeToString(sealed),
 		VaultID:          vaultID,
 		PersonalVaultKey: b64.EncodeToString(wrapped),
-	}, nil)
-	return sk, err
+	}, &reply)
+	return sk, reply.EmailSent, err
 }
 
 // Login signs in, sets c.Token and opens the account's keys.
@@ -120,7 +131,7 @@ func loginWithKeys(ctx context.Context, c *Client, email string, keys e2e.Accoun
 	if err != nil {
 		return nil, ErrWrongLogin
 	}
-	s := &Session{Email: email, AccountID: r.AccountID, ExpiresAt: r.ExpiresAt, Identity: id, keys: keys}
+	s := &Session{Email: email, AccountID: r.AccountID, ExpiresAt: r.ExpiresAt, Identity: id, EmailVerified: r.EmailVerified, keys: keys}
 	for _, v := range r.Vaults {
 		if v.Kind != "personal" {
 			continue // team vaults come with the team features
@@ -208,4 +219,18 @@ func DeleteAccount(ctx context.Context, c *Client, s *Session, sk e2e.SecretKey,
 		return ErrWrongPassword
 	}
 	return err
+}
+
+// VerifyEmail sends the 6-digit code from the verification email.
+func VerifyEmail(ctx context.Context, c *Client, s *Session, code string) error {
+	if err := c.do(ctx, "POST", "/v1/account/verify", nil, map[string]string{"code": code}, nil); err != nil {
+		return err
+	}
+	s.EmailVerified = true
+	return nil
+}
+
+// ResendCode asks for a new verification email (at most one a minute).
+func ResendCode(ctx context.Context, c *Client) error {
+	return c.do(ctx, "POST", "/v1/account/verify/resend", nil, map[string]string{}, nil)
 }

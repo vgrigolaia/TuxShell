@@ -131,13 +131,15 @@ type vaultReply struct {
 }
 
 type loginReply struct {
-	Token       string       `json:"token"`
-	ExpiresAt   int64        `json:"expiresAt"`
-	AccountID   string       `json:"accountId"`
-	PubEnc      string       `json:"pubEnc"`
-	PubSig      string       `json:"pubSig"`
-	PrivateKeys string       `json:"privateKeys"`
-	Vaults      []vaultReply `json:"vaults"`
+	Token       string `json:"token"`
+	ExpiresAt   int64  `json:"expiresAt"`
+	AccountID   string `json:"accountId"`
+	PubEnc      string `json:"pubEnc"`
+	PubSig      string `json:"pubSig"`
+	PrivateKeys string `json:"privateKeys"`
+	// EmailVerified false: the vaults stay closed until the emailed code is typed (VerifyEmail).
+	EmailVerified bool         `json:"emailVerified"`
+	Vaults        []vaultReply `json:"vaults"`
 }
 
 // RemoteItem is one entry of a changes page. Data is nil for a deleted item.

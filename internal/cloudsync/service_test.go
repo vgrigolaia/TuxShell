@@ -423,3 +423,72 @@ func TestFriendlyTooMany(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestEmailVerification(t *testing.T) {
+	f, srv := newFake(t)
+	f.requireVerify = true
+	kr := &memKeyring{m: map[string]string{}}
+	ctx := context.Background()
+	a := newInstall(t, kr)
+	if _, err := a.store.Save(hosts.Host{Name: "web", Hostname: "10.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.svc.SignUp(ctx, srv.URL, testEmail, testPass); err != nil {
+		t.Fatal(err)
+	}
+	if st := a.svc.Status(); !st.NeedsVerify || st.CodeNotSent {
+		t.Fatalf("status after sign-up %+v", st)
+	}
+	// Sync waits: the service keeps the vault closed.
+	if err := a.svc.SyncNow(ctx); err == nil || err.Error() != verifyText {
+		t.Fatalf("sync before verifying: %v", err)
+	}
+	if st := a.svc.Status(); !st.NeedsVerify {
+		t.Fatal("NeedsVerify cleared by a failed sync")
+	}
+	for _, bad := range []string{"12345", "abcdef"} {
+		if err := a.svc.VerifyEmail(ctx, bad); err == nil || !strings.Contains(err.Error(), "6 digits") {
+			t.Fatalf("VerifyEmail(%q) = %v", bad, err)
+		}
+	}
+	if err := a.svc.VerifyEmail(ctx, "999999"); err == nil || !strings.Contains(err.Error(), "code is wrong") {
+		t.Fatalf("wrong code: %v", err)
+	}
+	// A new code replaces the old one.
+	f.mu.Lock()
+	old := f.accounts[testEmail].code
+	f.mu.Unlock()
+	if err := a.svc.ResendCode(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	code := f.accounts[testEmail].code
+	f.mu.Unlock()
+	if code == old {
+		t.Fatal("no new code")
+	}
+	if err := a.svc.VerifyEmail(ctx, old); err == nil {
+		t.Fatal("old code accepted")
+	}
+	if err := a.svc.VerifyEmail(ctx, code[:3]+" "+code[3:]); err != nil {
+		t.Fatal(err)
+	}
+	if st := a.svc.Status(); st.NeedsVerify {
+		t.Fatalf("status after verifying %+v", st)
+	}
+	if err := a.svc.SyncNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verified on one computer counts on the other: b signs in and syncs right away.
+	b := newInstall(t, kr)
+	if err := b.svc.SignIn(ctx, srv.URL, testEmail, testPass, a.svc.saved.SecretKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.svc.SyncNow(ctx); err != nil || b.svc.Status().NeedsVerify {
+		t.Fatalf("b: %v %+v", err, b.svc.Status())
+	}
+	if list, _ := b.store.List(); len(list) != 1 {
+		t.Fatalf("b hosts %+v", list)
+	}
+}

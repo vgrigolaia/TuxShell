@@ -35,4 +35,11 @@ export interface Status {
      * sync waits until the user types the new password (SignInAgain).
      */
     "needsPassword": boolean;
+
+    /**
+     * NeedsVerify is true until the code from the verification email was typed (VerifyEmail); the service keeps
+     * the vault closed until then. CodeNotSent: the service couldn't send that email (offer Send again).
+     */
+    "needsVerify": boolean;
+    "codeNotSent": boolean;
 }

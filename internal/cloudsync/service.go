@@ -44,6 +44,10 @@ type Status struct {
 	// NeedsPassword is true when the saved sign-in stopped working (the password was changed on another computer):
 	// sync waits until the user types the new password (SignInAgain).
 	NeedsPassword bool `json:"needsPassword"`
+	// NeedsVerify is true until the code from the verification email was typed (VerifyEmail); the service keeps
+	// the vault closed until then. CodeNotSent: the service couldn't send that email (offer Send again).
+	NeedsVerify bool `json:"needsVerify"`
+	CodeNotSent bool `json:"codeNotSent"`
 }
 
 // savedAccount is the keyring entry that keeps this computer signed in. It holds the derived keys, not the password:
@@ -182,6 +186,8 @@ func checkAccount(email, password string) error {
 
 const wrongLoginText = "The email, password or Secret Key is wrong."
 
+const verifyText = "Type the code from the email we sent to finish setting up sync."
+
 // friendly turns errors into text for the UI.
 func friendly(err error) string {
 	var a *APIError
@@ -193,6 +199,14 @@ func friendly(err error) string {
 		return wrongLoginText
 	case errors.Is(err, ErrWrongPassword):
 		return "The password is wrong."
+	case IsCode(err, "email_unverified"):
+		return verifyText
+	case IsCode(err, "bad_code"):
+		return "That code is wrong. Use the code from the newest email."
+	case IsCode(err, "code_expired"):
+		return "That code has expired. Press Send again for a new one."
+	case IsCode(err, "email_unavailable"):
+		return "Couldn't send the email right now. Try Send again in a minute."
 	case IsCode(err, "too_many_requests"):
 		return "Too many attempts. Wait a minute and try again."
 	case IsCode(err, "email_taken"):
@@ -216,14 +230,14 @@ func (s *Service) SignUp(ctx context.Context, server, email, password string) er
 		return err
 	}
 	c := NewClient(server)
-	sk, err := SignUp(ctx, c, email, password)
+	sk, sent, err := signUp(ctx, c, email, password)
 	if err != nil {
 		return errors.New(friendly(err))
 	}
 	if err := s.signIn(ctx, c, server, email, password, sk); err != nil {
 		return err
 	}
-	s.update(func(st *Status) { st.KitPending = true })
+	s.update(func(st *Status) { st.KitPending, st.CodeNotSent = true, !sent })
 	return nil
 }
 
@@ -300,7 +314,9 @@ func (s *Service) signIn(ctx context.Context, c *Client, server, email, password
 	s.mu.Lock()
 	s.saved, s.client, s.session = a, c, sess
 	s.mu.Unlock()
-	s.update(func(st *Status) { *st = Status{SignedIn: true, Email: email, Server: server} })
+	s.update(func(st *Status) {
+		*st = Status{SignedIn: true, Email: email, Server: server, NeedsVerify: !sess.EmailVerified}
+	})
 	go func() { _ = s.run(context.WithoutCancel(ctx)) }()
 	return nil
 }
@@ -375,6 +391,8 @@ func (s *Service) run(ctx context.Context) error {
 			st.NeedsPassword = true
 			st.LastError = passwordChangedText
 		}
+		// The service decides: verified on another computer counts too.
+		st.NeedsVerify = IsCode(err, "email_unverified")
 		if err == nil {
 			st.LastSync = time.Now().UnixMilli()
 		}
@@ -431,6 +449,48 @@ func (s *Service) ChangePassword(ctx context.Context, current, newPassword strin
 	s.mu.Unlock()
 	if err := s.kr.Set(keyringService, s.entry, string(raw)); err != nil {
 		return fmt.Errorf("the password was changed, but the system keyring couldn't keep the new sign-in; sign in again after a restart: %w", err)
+	}
+	return nil
+}
+
+// VerifyEmail sends the code from the verification email; sync starts right after.
+func (s *Service) VerifyEmail(ctx context.Context, code string) error {
+	code = strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(code))
+	if len(code) != 6 || strings.Trim(code, "0123456789") != "" {
+		return errors.New("the code has 6 digits")
+	}
+	err := s.withSession(ctx, func(c *Client, sess *Session) error { return VerifyEmail(ctx, c, sess, code) })
+	if err != nil {
+		return err
+	}
+	s.update(func(st *Status) { st.NeedsVerify, st.CodeNotSent, st.LastError = false, false, "" })
+	go func() { _ = s.run(context.WithoutCancel(ctx)) }()
+	return nil
+}
+
+// ResendCode asks the service for a new verification email.
+func (s *Service) ResendCode(ctx context.Context) error {
+	if err := s.withSession(ctx, func(c *Client, _ *Session) error { return ResendCode(ctx, c) }); err != nil {
+		return err
+	}
+	s.update(func(st *Status) { st.CodeNotSent = false })
+	return nil
+}
+
+// withSession runs f with the signed-in client, signing in again once if the token expired. Errors come back as
+// text for the UI.
+func (s *Service) withSession(ctx context.Context, f func(*Client, *Session) error) error {
+	c, sess, err := s.ensure(ctx, false)
+	if err == nil {
+		err = f(c, sess)
+		if IsCode(err, "no_session") {
+			if c, sess, err = s.ensure(ctx, true); err == nil {
+				err = f(c, sess)
+			}
+		}
+	}
+	if err != nil {
+		return errors.New(friendly(err))
 	}
 	return nil
 }

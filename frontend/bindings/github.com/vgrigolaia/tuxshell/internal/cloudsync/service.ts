@@ -46,6 +46,13 @@ export function LoadEmergencyKit(): $CancellablePromise<$models.KitInfo> {
 }
 
 /**
+ * ResendCode asks the service for a new verification email.
+ */
+export function ResendCode(): $CancellablePromise<void> {
+    return $Call.ByID(3319876269);
+}
+
+/**
  * SaveEmergencyKit asks where to save the kit, writes it and opens it. Returns the path ("" if cancelled).
  */
 export function SaveEmergencyKit(): $CancellablePromise<string> {
@@ -93,4 +100,11 @@ export function Status(): $CancellablePromise<$models.Status> {
  */
 export function SyncNow(): $CancellablePromise<void> {
     return $Call.ByID(31436436);
+}
+
+/**
+ * VerifyEmail sends the code from the verification email; sync starts right after.
+ */
+export function VerifyEmail(code: string): $CancellablePromise<void> {
+    return $Call.ByID(2682864690, code);
 }
