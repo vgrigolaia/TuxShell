@@ -12,6 +12,12 @@ export interface Options {
      */
     "idleMinutes": number;
     "onScreenLock": boolean;
+
+    /**
+     * SystemUnlock offers unlocking with the computer's own login (see Status.System) besides the password. The
+     * password is still needed to change the options or turn the lock off.
+     */
+    "systemUnlock": boolean;
 }
 
 /**
@@ -26,4 +32,9 @@ export interface Status {
      * RetryInMs is how long to wait before the next try after wrong passwords (0 = now).
      */
     "retryInMs": number;
+
+    /**
+     * System is what this computer offers for SystemUnlock: SystemLogin, SystemTouchID, or "" (nothing).
+     */
+    "system": string;
 }
