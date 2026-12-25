@@ -201,6 +201,8 @@ func TestServiceDeletionCheck(t *testing.T) {
 	if err := a.svc.SyncNow(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// The sync started by signing up must not run in the middle of the deletions below.
+	a.svc.bg.Wait()
 	deleteAll := func() {
 		list, _ := a.store.List()
 		for _, h := range list {
