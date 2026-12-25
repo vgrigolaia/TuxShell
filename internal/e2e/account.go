@@ -23,7 +23,19 @@ type SecretKey [SecretKeySize]byte
 
 var skEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
 
-const skPrefix = "TS1"
+// Secret Key text: a prefix, then 55 base32 letters (32 key bytes and a 2-byte checksum) in groups of 4.
+//   - "TS2" (since 2026-12-25): the checksum is CRC-16 (XMODEM, big-endian). A letter is 5 bits and CRC-16 catches
+//     every error within 16 bits in a row, so any single mistyped letter is reported as a typo, for certain.
+//   - "TS1" (the first test builds): the first 2 bytes of a SHA-256. Still read, so those Emergency Kits keep
+//     working; a typo passes its check 1 time in 65536 and then shows up as a wrong login instead.
+//
+// The text is only a way to write the key down: keys are derived from the bytes, so both forms of one key are the
+// same key.
+const (
+	skPrefix   = "TS2"
+	skPrefixV1 = "TS1"
+	skCheckLen = 2
+)
 
 // NewSecretKey makes a random Secret Key.
 func NewSecretKey() (SecretKey, error) {
@@ -32,21 +44,32 @@ func NewSecretKey() (SecretKey, error) {
 	return k, err
 }
 
-// skCheckLen is the number of checksum bytes after the key. Two bytes catch any single mistyped letter and all but
-// 1 in 65536 random errors, so a typo is reported as a typo instead of as a wrong login.
-const skCheckLen = 2
+// skCRC is CRC-16/XMODEM (polynomial 0x1021, no reflection, initial value 0) of the key bytes.
+func skCRC(k []byte) []byte {
+	var crc uint16
+	for _, b := range k {
+		crc ^= uint16(b) << 8
+		for range 8 {
+			if crc&0x8000 != 0 {
+				crc = crc<<1 ^ 0x1021
+			} else {
+				crc <<= 1
+			}
+		}
+	}
+	return []byte{byte(crc >> 8), byte(crc)}
+}
 
-func skChecksum(k []byte) []byte {
+// skChecksumV1 is the "TS1" checksum.
+func skChecksumV1(k []byte) []byte {
 	h := sha256.Sum256(append([]byte("tuxshell secret key v1|"), k...))
 	return h[:skCheckLen]
 }
 
-// String formats the key for the Emergency Kit: "TS1-" then 55 base32 letters in groups of 4 (32 key bytes and a
-// 2-byte checksum).
-func (k SecretKey) String() string {
-	s := skEncoding.EncodeToString(append(k[:], skChecksum(k[:])...))
+func formatSecretKey(prefix string, raw []byte) string {
+	s := skEncoding.EncodeToString(raw)
 	var b strings.Builder
-	b.WriteString(skPrefix)
+	b.WriteString(prefix)
 	for i := 0; i < len(s); i += 4 {
 		b.WriteByte('-')
 		b.WriteString(s[i:min(i+4, len(s))])
@@ -54,23 +77,34 @@ func (k SecretKey) String() string {
 	return b.String()
 }
 
+// String formats the key for the Emergency Kit: "TS2-" then 55 base32 letters in groups of 4.
+func (k SecretKey) String() string {
+	return formatSecretKey(skPrefix, append(k[:], skCRC(k[:])...))
+}
+
 // ErrSecretKeyTypo means the text looks like a Secret Key but a letter is wrong or missing.
 var ErrSecretKeyTypo = errors.New("the Secret Key has a typo")
 
-// ParseSecretKey reads a key as typed or pasted: case, spaces and dashes don't matter. The checksum is checked.
+// ParseSecretKey reads a key as typed or pasted ("TS2" or the older "TS1"): case, spaces and dashes don't matter.
+// The checksum is checked.
 func ParseSecretKey(s string) (SecretKey, error) {
 	var k SecretKey
 	s = strings.ToUpper(strings.NewReplacer("-", "", " ", "", "\n", "", "\r", "", "\t", "").Replace(s))
-	if !strings.HasPrefix(s, skPrefix) {
+	check := skCRC
+	switch {
+	case strings.HasPrefix(s, skPrefix):
+	case strings.HasPrefix(s, skPrefixV1):
+		check = skChecksumV1
+	default:
 		return k, errors.New("not a TuxShell Secret Key")
 	}
-	body := strings.TrimPrefix(s, skPrefix)
+	body := s[len(skPrefix):]
 	raw, err := skEncoding.DecodeString(body)
 	// The last letter has 3 unused bits that the decoder ignores; re-encoding catches a typo there too.
 	if err != nil || len(raw) != SecretKeySize+skCheckLen || skEncoding.EncodeToString(raw) != body {
 		return k, ErrSecretKeyTypo
 	}
-	if subtle.ConstantTimeCompare(raw[SecretKeySize:], skChecksum(raw[:SecretKeySize])) != 1 {
+	if subtle.ConstantTimeCompare(raw[SecretKeySize:], check(raw[:SecretKeySize])) != 1 {
 		return k, ErrSecretKeyTypo
 	}
 	copy(k[:], raw[:SecretKeySize])
