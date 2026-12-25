@@ -215,6 +215,8 @@ func friendly(err error) string {
 	case errors.As(err, &md):
 		return fmt.Sprintf("%d %s were deleted on this computer. Sync is waiting for you before deleting them on your other computers.",
 			md.Count, kindLabel(md.Kind))
+	case errors.Is(err, ErrRollback):
+		return "The sync service sent an older copy of your synced data than this computer has already seen, so sync stopped to keep your hosts safe. Your hosts here are unchanged."
 	case errors.Is(err, ErrServerData):
 		return "The sync service sent data that doesn't check out, so sync stopped to keep your hosts safe. Try again later."
 	case IsCode(err, "email_unverified"):
