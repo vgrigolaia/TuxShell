@@ -29,6 +29,7 @@
   import { hostStatus } from './lib/status.svelte'
   import { perf } from './lib/perf.svelte'
   import { tunnels } from './lib/tunnels.svelte'
+  import { cloudSync } from './lib/cloudsync.svelte'
   import { snippets } from './lib/snippets.svelte'
   import { emptyHost, errorMessage, hostStore, type Host } from './lib/hosts.svelte'
   import { HOME, workspace, type Pane } from './lib/workspace.svelte'
@@ -213,13 +214,18 @@
     reconnect: (key) => workspace.tabs.find((t) => t.key === key)?.paneIds.forEach((id) => panes[id]?.restart()),
     move: (key, index) => workspace.moveTab(key, index),
     newShell: () => workspace.openTab({ kind: 'shell' }, 'Local shell'),
-    home: () => (workspace.activeKey = HOME),
+    // Home while Home is already showing goes back to its first page (from Sync & Teams, Layouts…).
+    home: () => {
+      if (workspace.activeKey === HOME) homePage = 'hosts'
+      else workspace.activeKey = HOME
+    },
     saveLayout: (keys) => {
       const t = keys.length === 1 ? workspace.tabs.find((x) => x.key === keys[0]) : undefined
       savingLayout = { keys, name: t ? workspace.tabTitle(t) : '' }
     },
   }
   const home = $derived(workspace.activeKey === HOME)
+  let homePage = $state<'hosts' | 'layouts' | 'snippets' | 'tunnels' | 'history' | 'sync'>('hosts')
 
   // Next/previous open tab, wrapping around; from Home it goes to the first or last tab.
   function cycleTab(step: 1 | -1) {
@@ -277,6 +283,7 @@
     })
     const offStatus = hostStatus.start()
     const offTunnels = tunnels.start()
+    const offSync = cloudSync.start()
     const offLogins = logins.start()
     const offEdits = edits.start()
     const offRdp = remoteDesktops.start()
@@ -305,6 +312,7 @@
     return () => {
       offStatus()
       offTunnels()
+      offSync()
       offLogins()
       offEdits()
       offRdp()
@@ -567,6 +575,10 @@
     onSearch={() => openQuick(null)}
     onToggleClipboard={toggleClipboard}
     onPreferences={() => (prefsOpen = true)}
+    onOpenSync={() => {
+      homePage = 'sync'
+      workspace.activeKey = HOME
+    }}
     homeActive={home}
   />
 
@@ -588,6 +600,7 @@
         onPreferences={() => (prefsOpen = true)}
         onSaveTabs={workspace.tabs.length ? () => tabActions.saveLayout(workspace.tabs.map((t) => t.key)) : undefined}
         openTabs={tabsLeft ? openTabsList : undefined}
+        bind:page={homePage}
       >
         {#snippet editor()}
           {#if panel.kind === 'host'}{@render hostEditor(panel.host)}{/if}

@@ -81,6 +81,9 @@ func (s *Store) SaveSnippet(sn Snippet) (Snippet, error) {
 	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: snippets.name") {
 		return sn, &ValidationError{Field: "name", Message: "A snippet with this name already exists"}
 	}
+	if err == nil {
+		s.changed()
+	}
 	return sn, err
 }
 
@@ -93,6 +96,7 @@ func (s *Store) DeleteSnippet(id int64) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
+	s.changed()
 	return nil
 }
 

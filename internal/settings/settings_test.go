@@ -244,3 +244,23 @@ func TestCommandMarksDefaultOn(t *testing.T) {
 		t.Fatalf("terminal = %+v", got.Terminal)
 	}
 }
+
+func TestSyncReadyAfterBrokenFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := NewService(path)
+	if SyncReady(s) {
+		t.Fatal("a broken settings file must hold sync back")
+	}
+	if _, err := s.Save(Defaults()); err != nil {
+		t.Fatal(err)
+	}
+	if !SyncReady(s) {
+		t.Fatal("saving settings must let sync go on")
+	}
+	if !SyncReady(NewService(filepath.Join(t.TempDir(), "none.json"))) {
+		t.Fatal("no file yet is fine")
+	}
+}

@@ -64,7 +64,8 @@ class Layouts {
     const tabs = this.snapshot(keys)
     if (!name || !tabs.length) return
     const old = this.find(name)
-    const layout: Layout = { name, startup: old?.startup ?? false, tabs }
+    // Keep the id when replacing, so sync sees the same layout changed (not a new one).
+    const layout: Layout = { id: old?.id, name, startup: old?.startup ?? false, tabs }
     prefs.setLayouts(old ? this.list.map((l) => (l === old ? layout : l)) : [...this.list, layout])
   }
 

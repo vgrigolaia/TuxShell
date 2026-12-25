@@ -1,0 +1,408 @@
+package cloudsync
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/vgrigolaia/tuxshell/internal/hosts"
+	"github.com/vgrigolaia/tuxshell/internal/settings"
+)
+
+// Kinds of records that sync, in the order they are applied: tunnels and layouts point to hosts, so hosts come
+// first. The rest of the settings (theme, fonts, shortcuts…) stays on each computer.
+const (
+	KindHost       = "host"
+	KindSnippet    = "snippet"
+	KindTunnel     = "tunnel"
+	KindLayout     = "layout"
+	KindGroupOrder = "groupOrder"
+)
+
+var kinds = []string{KindHost, KindSnippet, KindTunnel, KindLayout, KindGroupOrder}
+
+// singleton kinds have one record (local id 1): the newest change wins, without a conflict copy.
+func singleton(kind string) bool { return kind == KindGroupOrder }
+
+// Record is one local record in its synced form: JSON without local-only fields. Data nil means the record exists
+// but can't be sent yet (its host isn't synced yet); it is neither pushed nor treated as deleted.
+type Record struct {
+	LocalID int64
+	Data    []byte
+}
+
+// Refs turns local ids of other records into sync item ids and back. Local ids differ between computers, so a
+// tunnel or layout names its host by the host's item id.
+type Refs interface {
+	ItemOf(kind string, localID int64) (string, bool)
+	LocalOf(kind, itemID string) (int64, bool)
+}
+
+// ErrSkip means a remote record can't be stored on this computer (a tunnel whose host isn't here). It is left out.
+var ErrSkip = errors.New("cloudsync: record can't be stored here")
+
+// Local is where synced records live on this computer.
+type Local interface {
+	Records(kind string, refs Refs) ([]Record, error)
+	// Put saves data as record id (0 = new) and returns the id and the data as stored (it may be normalized, or
+	// renamed when the name is taken).
+	Put(kind string, id int64, data []byte, refs Refs) (Record, error)
+	Remove(kind string, id int64) error
+}
+
+// AppLocal syncs the hosts store (hosts, snippets, tunnels) and, when Settings is set, the saved layouts and the
+// host group order.
+type AppLocal struct {
+	Store    *hosts.Store
+	Settings *settings.Service
+}
+
+// hostPayload drops what belongs to this computer only: the local id, whether a password is in this keyring, and
+// the remote desktop certificate this computer trusted.
+func hostPayload(h hosts.Host) ([]byte, error) {
+	h.ID, h.PasswordSaved, h.RDPCert = 0, false, ""
+	return json.Marshal(h)
+}
+
+func snippetPayload(s hosts.Snippet) ([]byte, error) {
+	s.ID = 0
+	return json.Marshal(s)
+}
+
+// Records lists every record of kind.
+func (l AppLocal) Records(kind string, refs Refs) ([]Record, error) {
+	var out []Record
+	switch kind {
+	case KindHost:
+		list, err := l.Store.List()
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range list {
+			d, err := hostPayload(h)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, Record{LocalID: h.ID, Data: d})
+		}
+	case KindSnippet:
+		list, err := l.Store.ListSnippets()
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range list {
+			d, err := snippetPayload(s)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, Record{LocalID: s.ID, Data: d})
+		}
+	case KindTunnel:
+		list, err := l.Store.ListTunnels()
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range list {
+			d, err := tunnelPayload(t, refs)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, Record{LocalID: t.ID, Data: d})
+		}
+	case KindLayout:
+		if l.Settings == nil {
+			return nil, nil
+		}
+		layouts, _ := settings.Synced(l.Settings)
+		for _, x := range layouts {
+			d, err := layoutPayload(x, refs)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, Record{LocalID: x.ID, Data: d})
+		}
+	case KindGroupOrder:
+		if l.Settings == nil {
+			return nil, nil
+		}
+		if _, order := settings.Synced(l.Settings); len(order) > 0 {
+			d, err := json.Marshal(groupOrderPayload{Groups: order})
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, Record{LocalID: 1, Data: d})
+		}
+	default:
+		return nil, fmt.Errorf("unknown kind %q", kind)
+	}
+	return out, nil
+}
+
+// Ready reports whether kind can sync now: layouts and the group order wait while the settings file couldn't be read.
+func (l AppLocal) Ready(kind string) bool {
+	if kind == KindLayout || kind == KindGroupOrder {
+		return l.Settings != nil && settings.SyncReady(l.Settings)
+	}
+	return true
+}
+
+// invalid turns a record this TuxShell refuses (made by a newer or broken client) into ErrSkip, so it waits in the
+// pending list instead of stopping sync.
+func invalid(err error) error {
+	var v *hosts.ValidationError
+	var t *json.UnmarshalTypeError
+	var x *json.SyntaxError
+	if errors.As(err, &v) || errors.As(err, &t) || errors.As(err, &x) {
+		return fmt.Errorf("%w: %w", ErrSkip, err)
+	}
+	return err
+}
+
+// nameTaken reports a unique-name clash from the store.
+func nameTaken(err error) bool {
+	var v *hosts.ValidationError
+	return errors.As(err, &v) && v.Field == "name" && strings.Contains(v.Message, "already exists")
+}
+
+// Put saves a record. When the name of a host, snippet or layout is taken by another one, " (2)", " (3)"… is added.
+func (l AppLocal) Put(kind string, id int64, data []byte, refs Refs) (Record, error) {
+	switch kind {
+	case KindHost:
+		var h hosts.Host
+		if err := json.Unmarshal(data, &h); err != nil {
+			return Record{}, invalid(err)
+		}
+		h.ID = id
+		base := h.Name
+		for n := 2; ; n++ {
+			saved, err := l.Store.Save(h)
+			if nameTaken(err) && n < 100 {
+				h.Name = fmt.Sprintf("%s (%d)", base, n)
+				continue
+			}
+			if err != nil {
+				return Record{}, invalid(err)
+			}
+			d, err := hostPayload(saved)
+			return Record{LocalID: saved.ID, Data: d}, err
+		}
+	case KindSnippet:
+		var s hosts.Snippet
+		if err := json.Unmarshal(data, &s); err != nil {
+			return Record{}, invalid(err)
+		}
+		s.ID = id
+		base := s.Name
+		for n := 2; ; n++ {
+			saved, err := l.Store.SaveSnippet(s)
+			if nameTaken(err) && n < 100 {
+				s.Name = fmt.Sprintf("%s (%d)", base, n)
+				continue
+			}
+			if err != nil {
+				return Record{}, invalid(err)
+			}
+			d, err := snippetPayload(saved)
+			return Record{LocalID: saved.ID, Data: d}, err
+		}
+	case KindTunnel:
+		return l.putTunnel(id, data, refs)
+	case KindLayout:
+		return l.putLayout(id, data, refs)
+	case KindGroupOrder:
+		if l.Settings == nil {
+			return Record{}, ErrSkip
+		}
+		var g groupOrderPayload
+		if err := json.Unmarshal(data, &g); err != nil {
+			return Record{}, invalid(err)
+		}
+		_, order, err := settings.UpdateSynced(l.Settings, func(ls []settings.Layout, _ []string) ([]settings.Layout, []string) {
+			return ls, g.Groups
+		})
+		if err != nil {
+			return Record{}, err
+		}
+		d, err := json.Marshal(groupOrderPayload{Groups: order})
+		return Record{LocalID: 1, Data: d}, err
+	}
+	return Record{}, fmt.Errorf("unknown kind %q", kind)
+}
+
+// Remove deletes a record. Already gone is fine.
+func (l AppLocal) Remove(kind string, id int64) error {
+	var err error
+	switch kind {
+	case KindHost:
+		err = l.Store.Delete(id)
+	case KindSnippet:
+		err = l.Store.DeleteSnippet(id)
+	case KindTunnel:
+		err = l.Store.DeleteTunnel(id)
+	case KindLayout, KindGroupOrder:
+		if l.Settings == nil {
+			return nil
+		}
+		_, _, err = settings.UpdateSynced(l.Settings, func(ls []settings.Layout, order []string) ([]settings.Layout, []string) {
+			if kind == KindGroupOrder {
+				return ls, nil
+			}
+			out := ls[:0]
+			for _, x := range ls {
+				if x.ID != id {
+					out = append(out, x)
+				}
+			}
+			return out, order
+		})
+	default:
+		return fmt.Errorf("unknown kind %q", kind)
+	}
+	if errors.Is(err, hosts.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// syncTunnel is a tunnel as it syncs: the host is its item id.
+type syncTunnel struct {
+	Name       string `json:"name"`
+	Host       string `json:"host"`
+	Kind       string `json:"kind"`
+	BindPort   int    `json:"bindPort"`
+	TargetHost string `json:"targetHost"`
+	TargetPort int    `json:"targetPort"`
+}
+
+// tunnelPayload returns nil (not ready) when the tunnel's host has no item yet.
+func tunnelPayload(t hosts.Tunnel, refs Refs) ([]byte, error) {
+	host, ok := refs.ItemOf(KindHost, t.HostID)
+	if !ok {
+		return nil, nil
+	}
+	return json.Marshal(syncTunnel{Name: t.Name, Host: host, Kind: t.Kind, BindPort: t.BindPort, TargetHost: t.TargetHost, TargetPort: t.TargetPort})
+}
+
+func (l AppLocal) putTunnel(id int64, data []byte, refs Refs) (Record, error) {
+	var st syncTunnel
+	if err := json.Unmarshal(data, &st); err != nil {
+		return Record{}, invalid(err)
+	}
+	hostID, ok := refs.LocalOf(KindHost, st.Host)
+	if !ok {
+		return Record{}, ErrSkip
+	}
+	saved, err := l.Store.SaveTunnel(hosts.Tunnel{ID: id, Name: st.Name, HostID: hostID, Kind: st.Kind, BindPort: st.BindPort,
+		TargetHost: st.TargetHost, TargetPort: st.TargetPort})
+	if err != nil {
+		return Record{}, invalid(err)
+	}
+	d, err := tunnelPayload(saved, refs)
+	return Record{LocalID: saved.ID, Data: d}, err
+}
+
+// syncLayout is a saved layout as it syncs: no local id, no "open at startup" (that belongs to each computer), and
+// hosts named by their item id ("" for a host that was deleted or isn't synced).
+type syncLayout struct {
+	Name string    `json:"name"`
+	Tabs []syncTab `json:"tabs"`
+}
+
+type syncTab struct {
+	Name        string               `json:"name"`
+	Orientation string               `json:"orientation"`
+	Sizes       []float64            `json:"sizes"`
+	Panes       []syncPane           `json:"panes"`
+	Tree        *settings.LayoutNode `json:"tree,omitempty"`
+}
+
+type syncPane struct {
+	Kind   string `json:"kind"`
+	Host   string `json:"host,omitempty"`
+	User   string `json:"user,omitempty"`
+	Target string `json:"target,omitempty"`
+	Title  string `json:"title,omitempty"`
+}
+
+func layoutPayload(l settings.Layout, refs Refs) ([]byte, error) {
+	out := syncLayout{Name: l.Name, Tabs: make([]syncTab, 0, len(l.Tabs))}
+	for _, t := range l.Tabs {
+		st := syncTab{Name: t.Name, Orientation: t.Orientation, Sizes: t.Sizes, Tree: t.Tree, Panes: make([]syncPane, 0, len(t.Panes))}
+		for _, p := range t.Panes {
+			sp := syncPane{Kind: p.Kind, User: p.User, Target: p.Target, Title: p.Title}
+			if p.HostID > 0 {
+				sp.Host, _ = refs.ItemOf(KindHost, p.HostID)
+			}
+			st.Panes = append(st.Panes, sp)
+		}
+		out.Tabs = append(out.Tabs, st)
+	}
+	return json.Marshal(out)
+}
+
+func (l AppLocal) putLayout(id int64, data []byte, refs Refs) (Record, error) {
+	if l.Settings == nil {
+		return Record{}, ErrSkip
+	}
+	var sl syncLayout
+	if err := json.Unmarshal(data, &sl); err != nil {
+		return Record{}, invalid(err)
+	}
+	in := settings.Layout{ID: id, Name: strings.TrimSpace(sl.Name), Tabs: make([]settings.LayoutTab, 0, len(sl.Tabs))}
+	for _, t := range sl.Tabs {
+		lt := settings.LayoutTab{Name: t.Name, Orientation: t.Orientation, Sizes: t.Sizes, Tree: t.Tree, Panes: make([]settings.LayoutPane, 0, len(t.Panes))}
+		for _, p := range t.Panes {
+			lp := settings.LayoutPane{Kind: p.Kind, User: p.User, Target: p.Target, Title: p.Title}
+			if p.Host != "" {
+				lp.HostID, _ = refs.LocalOf(KindHost, p.Host)
+			}
+			lt.Panes = append(lt.Panes, lp)
+		}
+		in.Tabs = append(in.Tabs, lt)
+	}
+	found := id == 0
+	layouts, _, err := settings.UpdateSynced(l.Settings, func(ls []settings.Layout, order []string) ([]settings.Layout, []string) {
+		taken := func(name string) bool {
+			for _, x := range ls {
+				if x.ID != id && strings.EqualFold(x.Name, name) {
+					return true
+				}
+			}
+			return false
+		}
+		base := in.Name
+		for n := 2; taken(in.Name) && n < 100; n++ {
+			in.Name = fmt.Sprintf("%s (%d)", base, n)
+		}
+		for i := range ls {
+			if id != 0 && ls[i].ID == id {
+				in.Startup = ls[i].Startup // this computer's choice
+				ls[i] = in
+				found = true
+				return ls, order
+			}
+		}
+		if found {
+			ls = append(ls, in)
+		}
+		return ls, order
+	})
+	if err != nil {
+		return Record{}, err
+	}
+	if !found {
+		return Record{}, hosts.ErrNotFound // deleted here meanwhile: the engine adds it again
+	}
+	for _, x := range layouts {
+		if strings.EqualFold(x.Name, in.Name) {
+			d, err := layoutPayload(x, refs)
+			return Record{LocalID: x.ID, Data: d}, err
+		}
+	}
+	return Record{}, ErrSkip // nothing usable in it
+}
+
+type groupOrderPayload struct {
+	Groups []string `json:"groups"`
+}
