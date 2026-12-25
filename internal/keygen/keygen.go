@@ -22,6 +22,7 @@ import (
 
 	"github.com/creack/pty"
 
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/files"
 )
 
@@ -175,6 +176,9 @@ func checkRequest(r Request) error {
 
 // Generate makes a new key pair in ~/.ssh. It never overwrites a file.
 func (s *Service) Generate(r Request) (Key, error) {
+	if err := applock.Guard(); err != nil {
+		return Key{}, err
+	}
 	if err := checkRequest(r); err != nil {
 		return Key{}, err
 	}
@@ -397,6 +401,9 @@ func (s *Service) find(path string) (Key, string, error) {
 // loc's ~/.ssh/authorized_keys, over the connection the user has open there.
 // Only the user's click calls it.
 func (s *Service) AddToServer(loc files.Location, path string) (ServerResult, error) {
+	if err := applock.Guard(); err != nil {
+		return ServerResult{}, err
+	}
 	k, _, err := s.find(path)
 	if err != nil {
 		return ServerResult{}, err
@@ -418,6 +425,9 @@ func (s *Service) AddToServer(loc files.Location, path string) (ServerResult, er
 // a passphrase is still checked: the server says it accepts a key before
 // ssh needs the private part.
 func (s *Service) TestKey(loc files.Location, path string) (ServerResult, error) {
+	if err := applock.Guard(); err != nil {
+		return ServerResult{}, err
+	}
 	k, file, err := s.find(path)
 	if err != nil {
 		return ServerResult{}, err

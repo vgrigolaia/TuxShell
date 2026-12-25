@@ -17,6 +17,7 @@
   import ExportHosts from './ExportHosts.svelte'
   import ShortcutsSettings from './ShortcutsSettings.svelte'
   import SshKeys from './SshKeys.svelte'
+  import AppLockSettings from './AppLockSettings.svelte'
   import { keybindings } from '../keybindings.svelte'
   import { logins } from '../logins.svelte'
   import { onePassword } from '../onepassword.svelte'
@@ -909,6 +910,7 @@
         <ExportHosts />
       {:else if section === 'security'}
         <h3 class="sr-only">Security</h3>
+        <AppLockSettings />
         <section aria-labelledby="{id}-how">
           <h4 id="{id}-how" class="text-[13px] font-medium">How TuxShell logs you in</h4>
           <ul class="mt-2 flex flex-col gap-2 text-[13px]">

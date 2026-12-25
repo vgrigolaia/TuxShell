@@ -189,24 +189,24 @@ Or download a package from the releases page and install it:
 
 ```sh
 # Fedora, RHEL, AlmaLinux, Rocky Linux
-sudo dnf install ./tuxshell-1.9.1-1.x86_64.rpm
+sudo dnf install ./tuxshell-1.10.0-1.x86_64.rpm
 
 # Debian, Ubuntu
-sudo apt install ./tuxshell_1.9.1-1_amd64.deb
+sudo apt install ./tuxshell_1.10.0-1_amd64.deb
 ```
 
 Or run the AppImage on any distribution:
 
 ```sh
-chmod +x TuxShell-1.9.1-x86_64.AppImage
-./TuxShell-1.9.1-x86_64.AppImage
+chmod +x TuxShell-1.10.0-x86_64.AppImage
+./TuxShell-1.10.0-x86_64.AppImage
 ```
 
 Or install the Flatpak on any distribution with [Flatpak and Flathub set up](https://flathub.org/setup).
 The GNOME runtime it needs is installed from Flathub along with it:
 
 ```sh
-flatpak install --user TuxShell-1.9.1-x86_64.flatpak
+flatpak install --user TuxShell-1.10.0-x86_64.flatpak
 flatpak run io.github.vgrigolaia.TuxShell
 ```
 
@@ -270,6 +270,7 @@ host's own error under *Jump host:*.
 | Clipboard history (encrypted) | `~/.local/share/tuxshell/clipboard.db` |
 | Clipboard key | your system keyring, as "TuxShell" |
 | Preferences | `~/.config/tuxshell/settings.json` |
+| App lock (if on: options and the password's hash) | `~/.config/tuxshell/applock.json` |
 | Terminal background images | `~/.local/share/tuxshell/backgrounds/` |
 | Session recordings (only if you record) | `~/.local/share/tuxshell/recordings/` |
 
@@ -306,6 +307,19 @@ terminal. Only the host's own ssh gets its password: prompts from jump hosts, ho
 and key passphrases are shown in the terminal as usual. The order is: the 1Password or KeePassXC
 reference, then the saved password, then a password box. Each is tried once; if it's refused, TuxShell asks
 you instead and says why.
+
+### App lock
+
+Preferences → Security → *App lock* (off by default) hides TuxShell behind a password of its own:
+when it opens (every time, the first time after you log in to the computer, or never), after a while
+without use, when the screen locks or the computer sleeps (Linux), or with the lock button in the title
+bar. Open sessions and tunnels keep running while it's locked; TuxShell refuses to open connections or
+show saved passwords and the clipboard history until it's unlocked. Changing its options or turning it
+off needs the password.
+
+It keeps out someone at your unlocked computer. It doesn't encrypt your hosts: anyone who can read your
+files can see them, and can turn the lock off by deleting `applock.json` next to `settings.json`. The
+password itself is never stored, only an Argon2id hash. There is no other way to reset it.
 
 ### SSH keys (including post-quantum)
 

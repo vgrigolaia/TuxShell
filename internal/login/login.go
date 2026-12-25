@@ -25,6 +25,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/askpass"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
 	"github.com/vgrigolaia/tuxshell/internal/keepassxc"
@@ -412,6 +413,9 @@ func randomID() string {
 // Answer sends the password typed into a password box. remember saves it for
 // the host (when saving passwords is on).
 func (s *Service) Answer(requestID, password string, remember bool) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	return s.m.sendAnswer(requestID, password, remember)
 }
 
@@ -420,14 +424,27 @@ func (s *Service) Cancel(requestID string) error { return s.m.cancelRequest(requ
 
 // SetPassword saves a password for a host from the host form.
 func (s *Service) SetPassword(hostID int64, password string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	return s.m.setPassword(hostID, password)
 }
 
 // ClearPassword removes a host's saved password.
-func (s *Service) ClearPassword(hostID int64) error { return s.m.clearPassword(hostID) }
+func (s *Service) ClearPassword(hostID int64) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
+	return s.m.clearPassword(hostID)
+}
 
 // Status reports whether the keyring works and how many passwords are saved.
 func (s *Service) Status() (Status, error) { return s.m.status() }
 
 // ForgetAll removes every saved password and returns how many there were.
-func (s *Service) ForgetAll() (int, error) { return s.m.forgetAll() }
+func (s *Service) ForgetAll() (int, error) {
+	if err := applock.Guard(); err != nil {
+		return 0, err
+	}
+	return s.m.forgetAll()
+}
