@@ -80,8 +80,8 @@ type KitInfo struct {
 const maxKitSize = 1 << 20
 
 var (
-	// "TS1" then 55 base32 letters, with or without the dashes or spaces between groups.
-	kitKeyRe  = regexp.MustCompile(`(?i)TS1(?:[ \t-]*[A-Z2-7]){55}`)
+	// "TS2" (or the older "TS1") then 55 base32 letters, with or without the dashes or spaces between groups.
+	kitKeyRe  = regexp.MustCompile(`(?i)TS[12](?:[ \t-]*[A-Z2-7]){55}`)
 	kitMetaRe = regexp.MustCompile(`<meta name="tuxshell:(email|server)" content="([^"]*)">`)
 )
 

@@ -22,7 +22,7 @@ func mustSK(t *testing.T) SecretKey {
 func TestSecretKeyRoundTrip(t *testing.T) {
 	sk := mustSK(t)
 	s := sk.String()
-	if !strings.HasPrefix(s, "TS1-") || len(strings.ReplaceAll(s[4:], "-", "")) != 55 {
+	if !strings.HasPrefix(s, "TS2-") || len(strings.ReplaceAll(s[4:], "-", "")) != 55 {
 		t.Fatalf("format %q", s)
 	}
 	for _, typed := range []string{s, strings.ToLower(s), strings.ReplaceAll(s, "-", " "), " " + s + "\n"} {
@@ -31,30 +31,58 @@ func TestSecretKeyRoundTrip(t *testing.T) {
 			t.Fatalf("ParseSecretKey(%q) = %v, %v", typed, got, err)
 		}
 	}
-	for _, bad := range []string{"", "TS1-AAAA", "XX1-" + s[4:], s[:len(s)-1]} {
+	for _, bad := range []string{"", "TS2-AAAA", "XX1-" + s[4:], s[:len(s)-1]} {
 		if _, err := ParseSecretKey(bad); err == nil {
 			t.Errorf("ParseSecretKey(%q) accepted", bad)
 		}
 	}
-	// Every single-letter typo is caught by the checksum, not taken as another valid key.
+	// Every single-letter typo is caught by the checksum, not taken as another valid key: for certain, so it is
+	// checked on many keys.
 	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-	for i := 4; i < len(s); i++ {
-		if s[i] == '-' {
-			continue
-		}
-		for _, c := range alphabet {
-			if byte(c) == s[i] {
+	for range 300 {
+		s := mustSK(t).String()
+		for i := 4; i < len(s); i++ {
+			if s[i] == '-' {
 				continue
 			}
-			typo := s[:i] + string(c) + s[i+1:]
-			if _, err := ParseSecretKey(typo); err == nil {
-				t.Fatalf("typo at %d (%q) accepted", i, typo)
+			for _, c := range alphabet {
+				if byte(c) == s[i] {
+					continue
+				}
+				typo := s[:i] + string(c) + s[i+1:]
+				if _, err := ParseSecretKey(typo); !errors.Is(err, ErrSecretKeyTypo) {
+					t.Fatalf("typo at %d (%q): %v", i, typo, err)
+				}
 			}
 		}
 	}
 	// Two neighbouring groups swapped.
 	if _, err := ParseSecretKey(s[:4] + s[9:13] + "-" + s[4:8] + s[13:]); !errors.Is(err, ErrSecretKeyTypo) {
 		t.Errorf("swapped groups: %v", err)
+	}
+}
+
+// Keys written down by the first test builds ("TS1", SHA-256 checksum) still work and are the same key.
+func TestSecretKeyV1(t *testing.T) {
+	sk := mustSK(t)
+	old := formatSecretKey(skPrefixV1, append(sk[:], skChecksumV1(sk[:])...))
+	if !strings.HasPrefix(old, "TS1-") {
+		t.Fatalf("old format %q", old)
+	}
+	got, err := ParseSecretKey(strings.ToLower(old))
+	if err != nil || got != sk {
+		t.Fatalf("TS1 key: %v, %v", got, err)
+	}
+	// The prefix says which checksum: a TS2 key's letters under TS1 (or the other way round) don't pass.
+	if _, err := ParseSecretKey("TS1" + sk.String()[3:]); err == nil {
+		t.Error("TS2 letters accepted as TS1")
+	}
+	if _, err := ParseSecretKey("TS2" + old[3:]); err == nil {
+		t.Error("TS1 letters accepted as TS2")
+	}
+	// A known value, so the CRC can't change by accident.
+	if got := skCRC([]byte("123456789")); got[0] != 0x31 || got[1] != 0xC3 {
+		t.Errorf("CRC-16/XMODEM check value %x, want 31c3", got)
 	}
 }
 
