@@ -114,6 +114,10 @@ func (c *Client) prelogin(ctx context.Context, email string) (json.RawMessage, e
 // version that doesn't match). Sync stops rather than use it.
 var ErrServerData = errors.New("the sync service sent data that doesn't check out")
 
+// ErrRollback means the service served an older copy of the vault than this computer has already seen signed (a
+// restored backup, or a server holding changes back). It is also an ErrServerData.
+var ErrRollback = fmt.Errorf("%w: the vault is older than this computer has seen", ErrServerData)
+
 type signupRequest struct {
 	Email            string `json:"email"`
 	AuthKey          string `json:"authKey"`
@@ -169,6 +173,8 @@ type changesReply struct {
 	Items  []RemoteItem `json:"items"`
 	Cursor int64        `json:"cursor"`
 	More   bool         `json:"more"`
+	// Head is the vault's signed head as a member last stored it (see head.go), "" if none yet.
+	Head string `json:"head"`
 }
 
 func (c *Client) changes(ctx context.Context, vaultID string, since int64) (changesReply, error) {
@@ -251,6 +257,14 @@ func (c *Client) putItems(ctx context.Context, vaultID string, keyGen uint64, ws
 		}
 	}
 	return r.Results, nil
+}
+
+// putHead stores a signed head (encoded by encodeHead) for the vault at seq. The service takes it only while seq is
+// still the vault's change counter, so a head never describes an older vault than the newest writes; otherwise it
+// answers 409 head_stale (another computer wrote meanwhile and signs its own head).
+func (c *Client) putHead(ctx context.Context, vaultID string, seq uint64, head string) error {
+	path := "/v1/vaults/" + url.PathEscape(vaultID) + "/head"
+	return c.do(ctx, http.MethodPut, path, nil, map[string]any{"head": head, "seq": seq}, nil)
 }
 
 // Logout ends the session on the server.

@@ -60,6 +60,8 @@ type fakeItem struct {
 type fakeVault struct {
 	seq   int64
 	items map[string]*fakeItem
+	head  string
+	heads int // heads stored
 }
 
 func newFake(t *testing.T) (*fakeServer, *httptest.Server) {
@@ -241,7 +243,7 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if f.stuckCursor {
 				cursor, more = since, true
 			}
-			reply(w, 200, map[string]any{"items": out, "cursor": cursor, "more": more})
+			reply(w, 200, map[string]any{"items": out, "cursor": cursor, "more": more, "head": v.head})
 			return
 		}
 		if r.Method == http.MethodPut && len(parts) == 3 && parts[1] == "items" {
@@ -263,6 +265,22 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			reply(w, 200, map[string]any{"id": parts[2], "version": ver})
+			return
+		}
+		if r.Method == http.MethodPut && len(parts) == 2 && parts[1] == "head" {
+			var seq int64
+			_ = json.Unmarshal(body["seq"], &seq)
+			if str("head") == "" {
+				fail(w, 400, "missing_head")
+				return
+			}
+			if seq != v.seq {
+				fail(w, 409, "head_stale")
+				return
+			}
+			v.head = str("head")
+			v.heads++
+			w.WriteHeader(204)
 			return
 		}
 		if r.Method == http.MethodPost && len(parts) == 2 && parts[1] == "items" && !f.noBatch {

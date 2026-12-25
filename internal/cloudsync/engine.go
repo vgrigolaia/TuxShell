@@ -30,6 +30,10 @@ type Engine struct {
 	AllowDeletes bool
 
 	cache map[string]map[int64][]byte // kind → local id → payload, filled per Sync
+
+	cursor  int64  // where the last pull ended
+	headSeq uint64 // seq of the head the last pull got (0: none)
+	wrote   bool   // the last push wrote something
 }
 
 // envelope is what gets encrypted: the kind is inside, so the server can't tell hosts from snippets.
@@ -77,20 +81,39 @@ func (e *Engine) ready(kind string) bool {
 // Sync pulls remote changes, then pushes local ones. A push that races with another computer pulls again.
 func (e *Engine) Sync(ctx context.Context) error {
 	e.Applied = 0
-	if err := e.State.pinVault(e.Session.AccountID, e.Session.Personal.ID, e.Session.Personal.KeyGen); err != nil {
+	v := e.Session.Personal
+	if err := e.State.pinVault(e.Session.AccountID, v.ID, v.KeyGen); err != nil {
 		return err
+	}
+	if ready, err := e.State.remoteReady(v.ID); err != nil {
+		return err
+	} else if !ready {
+		// Synced before signed heads: pull once from the start to learn every item the server holds.
+		if err := e.State.setCursor(v.ID, 0); err != nil {
+			return err
+		}
 	}
 	for range maxAttempts {
 		e.cache = map[string]map[int64][]byte{}
 		if err := e.pull(ctx); err != nil {
 			return fmt.Errorf("pull: %w", err)
 		}
+		e.wrote = false
 		err := e.push(ctx)
 		if IsCode(err, "version_conflict") {
 			continue
 		}
 		if err != nil {
 			return fmt.Errorf("push: %w", err)
+		}
+		if e.wrote {
+			// Pull our own writes back, so the cursor and the remote table describe the vault as it is now.
+			if err := e.pull(ctx); err != nil {
+				return fmt.Errorf("pull: %w", err)
+			}
+		}
+		if err := e.signHead(ctx, e.cursor); err != nil {
+			return fmt.Errorf("head: %w", err)
 		}
 		return nil
 	}
@@ -174,6 +197,7 @@ func (e *Engine) pull(ctx context.Context) error {
 		}
 	}
 	next := cursor
+	head := ""
 	for pages := 0; ; pages++ {
 		if pages == maxPages || len(byID) > maxItems {
 			return fmt.Errorf("%w: too many changes", ErrServerData)
@@ -182,6 +206,7 @@ func (e *Engine) pull(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		head = page.Head
 		for _, it := range page.Items {
 			if old, ok := byID[it.ID]; !ok || it.Version >= old.Version {
 				byID[it.ID] = it
@@ -208,6 +233,10 @@ func (e *Engine) pull(ctx context.Context) error {
 		if c.env, err = e.open(it); err != nil {
 			return fmt.Errorf("item %s: %w: %w", it.ID, ErrServerData, err)
 		}
+		raw, _ := b64.DecodeString(it.Data) // decoded fine in open
+		if err := e.State.putRemote(v.ID, entryOf(it.ID, it.Version, it.KeyGen, raw)); err != nil {
+			return err
+		}
 		c.order = kindOrder(c.env.Kind)
 		if c.env.Deleted {
 			c.order = len(kinds) + 1 // deletions last
@@ -233,9 +262,17 @@ func (e *Engine) pull(ctx context.Context) error {
 		}
 	}
 	if next > cursor {
-		return e.State.setCursor(v.ID, next)
+		if err := e.State.setCursor(v.ID, next); err != nil {
+			return err
+		}
 	}
-	return nil
+	if cursor == 0 {
+		if err := e.State.setRemoteReady(v.ID); err != nil {
+			return err
+		}
+	}
+	e.cursor = next
+	return e.checkHead(head, next)
 }
 
 // kindOrder is the position of kind in kinds; unknown kinds (from a newer TuxShell) go after the known ones.
@@ -491,6 +528,10 @@ func (e *Engine) send(ctx context.Context, writes []pendingWrite) error {
 
 // saved records a write that went in.
 func (e *Engine) saved(w pendingWrite, version uint64) error {
+	e.wrote = true
+	if err := e.State.putRemote(e.Session.Personal.ID, entryOf(w.m.ItemID, version, e.Session.Personal.KeyGen, w.sealed)); err != nil {
+		return err
+	}
 	if w.deleted {
 		return e.State.remove(w.m.ItemID)
 	}
