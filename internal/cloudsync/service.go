@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/e2e"
 	"github.com/vgrigolaia/tuxshell/internal/secrets"
 )
@@ -259,6 +260,9 @@ func kindLabel(kind string) string {
 
 // SignUp makes an account, signs this computer in and asks for the Emergency Kit next.
 func (s *Service) SignUp(ctx context.Context, server, email, password string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	server, err := checkServer(server)
 	if err != nil {
 		return err
@@ -288,6 +292,9 @@ func (s *Service) SignUp(ctx context.Context, server, email, password string) er
 // SignIn signs this computer in to an existing account. The Secret Key is as typed (dashes and case don't matter);
 // empty uses the one loaded with LoadEmergencyKit.
 func (s *Service) SignIn(ctx context.Context, server, email, password, secretKey string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	server, err := checkServer(server)
 	if err != nil {
 		return err
@@ -319,6 +326,9 @@ func (s *Service) SignIn(ctx context.Context, server, email, password, secretKey
 // LoadEmergencyKit asks for a saved Emergency Kit (or a text file with the Secret Key in it) and keeps the key for
 // the next SignIn. Only the file name, email and server are returned; File is "" if the dialog was cancelled.
 func (s *Service) LoadEmergencyKit() (KitInfo, error) {
+	if err := applock.Guard(); err != nil {
+		return KitInfo{}, err
+	}
 	path, err := s.openDialog()
 	if err != nil || path == "" {
 		return KitInfo{}, err
@@ -335,6 +345,9 @@ func (s *Service) LoadEmergencyKit() (KitInfo, error) {
 
 // ForgetEmergencyKit drops a Secret Key loaded with LoadEmergencyKit.
 func (s *Service) ForgetEmergencyKit() {
+	if applock.Locked() {
+		return
+	}
 	s.mu.Lock()
 	had := s.signUpKey
 	s.kitKey, s.signUpKey = nil, false
@@ -379,6 +392,9 @@ func (s *Service) signIn(ctx context.Context, c *Client, server, email, password
 
 // SyncNow syncs right away and returns the error text, if any.
 func (s *Service) SyncNow(ctx context.Context) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	err := s.run(ctx)
 	if s.Status().NeedsPassword {
 		return errNeedsPassword
@@ -480,6 +496,9 @@ var errNeedsPassword = errors.New("this computer can't sign in anymore: the pass
 // ChangePassword changes the account password from this computer. The other computers stop syncing until the new
 // password is typed there. The Emergency Kit stays valid: it doesn't hold the password.
 func (s *Service) ChangePassword(ctx context.Context, current, newPassword string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	a := s.saved
 	s.mu.Unlock()
@@ -525,6 +544,9 @@ func (s *Service) ChangePassword(ctx context.Context, current, newPassword strin
 
 // VerifyEmail sends the code from the verification email; sync starts right after.
 func (s *Service) VerifyEmail(ctx context.Context, code string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	code = strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(code))
 	if len(code) != 6 || strings.Trim(code, "0123456789") != "" {
 		return errors.New("the code has 6 digits")
@@ -540,6 +562,9 @@ func (s *Service) VerifyEmail(ctx context.Context, code string) error {
 
 // ResendCode asks the service for a new verification email.
 func (s *Service) ResendCode(ctx context.Context) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	if err := s.withSession(ctx, func(c *Client, _ *Session) error { return ResendCode(ctx, c) }); err != nil {
 		return err
 	}
@@ -569,6 +594,9 @@ func (s *Service) withSession(ctx context.Context, f func(*Client, *Session) err
 
 // SignInAgain signs in with the new password after it was changed on another computer.
 func (s *Service) SignInAgain(ctx context.Context, password string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	a := s.saved
 	s.mu.Unlock()
@@ -585,6 +613,9 @@ func (s *Service) SignInAgain(ctx context.Context, password string) error {
 // ConfirmDeletions answers a stopped sync (Status.DeleteKind): the records were deleted on purpose, so delete them on
 // the other computers too.
 func (s *Service) ConfirmDeletions(ctx context.Context) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	s.allowDeletes = true
 	s.mu.Unlock()
@@ -594,6 +625,9 @@ func (s *Service) ConfirmDeletions(ctx context.Context) error {
 // RestoreDeleted answers a stopped sync (Status.DeleteKind) the other way: the records went missing here by mistake,
 // so they come back from the synced copy (and stay on the other computers).
 func (s *Service) RestoreDeleted(ctx context.Context) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	s.syncMu.Lock()
 	_, sess, err := s.ensure(ctx, false)
 	if err == nil {
@@ -608,6 +642,9 @@ func (s *Service) RestoreDeleted(ctx context.Context) error {
 
 // SaveEmergencyKit asks where to save the kit, writes it and opens it. Returns the path ("" if cancelled).
 func (s *Service) SaveEmergencyKit() (string, error) {
+	if err := applock.Guard(); err != nil {
+		return "", err
+	}
 	s.mu.Lock()
 	a := s.saved
 	s.mu.Unlock()
@@ -628,6 +665,9 @@ func (s *Service) SaveEmergencyKit() (string, error) {
 
 // SignOut forgets the sign-in on this computer. Hosts and snippets stay here; nothing is deleted on the server.
 func (s *Service) SignOut(ctx context.Context) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 	s.mu.Lock()
@@ -661,6 +701,9 @@ func (s *Service) forget() error {
 // DeleteAccount deletes the sync account and everything stored on the service, after checking the password, and
 // signs this computer out. Hosts and snippets stay on every computer. It can't be undone.
 func (s *Service) DeleteAccount(ctx context.Context, password string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	a := s.saved
 	s.mu.Unlock()
