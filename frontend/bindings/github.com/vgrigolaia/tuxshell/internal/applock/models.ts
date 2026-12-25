@@ -18,6 +18,12 @@ export interface Options {
      * password is still needed to change the options or turn the lock off.
      */
     "systemUnlock": boolean;
+
+    /**
+     * PreferSystem makes the computer's login the default way to unlock: the lock screen asks for it by itself.
+     * Only with SystemUnlock.
+     */
+    "preferSystem": boolean;
 }
 
 /**

@@ -7,7 +7,7 @@ const errorMessage = (e: unknown) => (e && typeof e === 'object' && 'message' in
 export type { Options }
 
 /** Options offered when the lock is turned on (the same as Go's DefaultOptions). */
-export const defaultLockOptions: Options = { startup: 'session', idleMinutes: 30, onScreenLock: true, systemUnlock: false }
+export const defaultLockOptions: Options = { startup: 'session', idleMinutes: 30, onScreenLock: true, systemUnlock: false, preferSystem: false }
 
 /** How often user activity is reported to Go at most (it only needs minutes). */
 const ACTIVITY_EVERY_MS = 20_000

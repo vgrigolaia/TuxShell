@@ -115,3 +115,21 @@ func TestSystemUnlockOneDialog(t *testing.T) {
 		t.Fatalf("first: %v, locked %v", err, Locked())
 	}
 }
+
+// The computer's login can be the default only when it is on.
+func TestPreferSystemNeedsSystemUnlock(t *testing.T) {
+	_, _, _, _, s := setup(t, DefaultOptions)
+	withSystem(s, &fakeSystem{})
+	opts := DefaultOptions
+	opts.PreferSystem = true
+	if err := s.SetOptions("hunter22", opts); err == nil {
+		t.Fatal("default without the option")
+	}
+	opts.SystemUnlock = true
+	if err := s.SetOptions("hunter22", opts); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status(); !st.Options.PreferSystem {
+		t.Fatalf("status %+v", st)
+	}
+}

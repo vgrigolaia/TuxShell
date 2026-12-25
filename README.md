@@ -343,8 +343,9 @@ needs the password.
 
 It can also open with the computer's own login, if you turn that on: on Linux your password (or a
 fingerprint, where your login takes one) in the desktop's authentication dialog, with the .deb and .rpm
-packages (not the Flatpak or AppImage); on macOS Touch ID or the Mac's password. Anyone who knows your
-computer's password can then open TuxShell.
+packages (not the Flatpak or AppImage); on macOS Touch ID or the Mac's password. You choose which one is
+the default: the computer's login opens by itself when TuxShell locks, or the lock password stays first.
+Anyone who knows your computer's password can then open TuxShell.
 
 It keeps out someone at your unlocked computer. It doesn't encrypt your hosts: anyone who can read your
 files can see them, and can turn the lock off by deleting `applock.json` next to `settings.json`. The
