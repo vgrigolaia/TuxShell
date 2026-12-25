@@ -83,6 +83,9 @@ type Options struct {
 	// SystemUnlock offers unlocking with the computer's own login (see Status.System) besides the password. The
 	// password is still needed to change the options or turn the lock off.
 	SystemUnlock bool `json:"systemUnlock"`
+	// PreferSystem makes the computer's login the default way to unlock: the lock screen asks for it by itself.
+	// Only with SystemUnlock.
+	PreferSystem bool `json:"preferSystem"`
 }
 
 // DefaultOptions are offered when the lock is turned on.
@@ -96,6 +99,9 @@ func (o Options) check() error {
 	}
 	if o.IdleMinutes < 0 || o.IdleMinutes > maxIdle {
 		return errors.New("the idle time is out of range")
+	}
+	if o.PreferSystem && !o.SystemUnlock {
+		return errors.New("turn on unlocking with the computer's login first")
 	}
 	return nil
 }
