@@ -41,6 +41,8 @@ type Client struct {
 	HTTP    *http.Client
 	// Token is the session token from Login; empty before.
 	Token string
+	// noBatch: the server has no batch writes (an older server); write items one by one.
+	noBatch bool
 }
 
 // NewClient returns a client for baseURL ("" means DefaultURL).
@@ -192,6 +194,63 @@ func (c *Client) putItem(ctx context.Context, vaultID, itemID string, expected, 
 		return 0, fmt.Errorf("%w: wrote version %d, service says %d", ErrServerData, expected+1, r.Version)
 	}
 	return r.Version, err
+}
+
+// itemWrite is one sealed item (or sealed tombstone) for putItems.
+type itemWrite struct {
+	ID       string
+	Expected uint64
+	Data     []byte
+	Deleted  bool
+}
+
+// writeResult is the answer for one itemWrite: the new version, or an error code (version_conflict, vault_full).
+type writeResult struct {
+	ID      string `json:"id"`
+	Version uint64 `json:"version"`
+	Error   string `json:"error"`
+}
+
+// Batch limits: the server takes up to 40 items and a 1 MiB body.
+const (
+	batchItems = 40
+	batchBytes = 700 << 10 // base64 characters of item data per request, well under the body limit
+)
+
+var errNoBatch = errors.New("the sync service has no batch writes")
+
+// putItems writes several items in one transaction on the server and returns one result per write, in order. An
+// older server without batch writes gives errNoBatch.
+func (c *Client) putItems(ctx context.Context, vaultID string, keyGen uint64, ws []itemWrite) ([]writeResult, error) {
+	items := make([]map[string]any, len(ws))
+	for i, w := range ws {
+		m := map[string]any{"id": w.ID, "expected": w.Expected, "data": b64.EncodeToString(w.Data)}
+		if w.Deleted {
+			m["deleted"] = true
+		}
+		items[i] = m
+	}
+	var r struct {
+		Results []writeResult `json:"results"`
+	}
+	path := "/v1/vaults/" + url.PathEscape(vaultID) + "/items"
+	err := c.do(ctx, http.MethodPost, path, nil, map[string]any{"keyGen": keyGen, "items": items}, &r)
+	if IsCode(err, "not_found") {
+		return nil, errNoBatch
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(r.Results) != len(ws) {
+		return nil, fmt.Errorf("%w: %d writes, %d answers", ErrServerData, len(ws), len(r.Results))
+	}
+	for i, res := range r.Results {
+		if res.ID != ws[i].ID || (res.Error == "" && res.Version != ws[i].Expected+1) {
+			// Each item was sealed for version Expected+1; any other answer means the service is broken or lying.
+			return nil, fmt.Errorf("%w: answer %d doesn't match the write", ErrServerData, i)
+		}
+	}
+	return r.Results, nil
 }
 
 // Logout ends the session on the server.
