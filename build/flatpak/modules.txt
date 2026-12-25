@@ -86,6 +86,7 @@ github.com/zalando/go-keyring/internal/shellescape
 github.com/zalando/go-keyring/secret_service
 # golang.org/x/crypto v0.57.0
 ## explicit; go 1.26.0
+golang.org/x/crypto/argon2
 golang.org/x/crypto/blake2b
 golang.org/x/crypto/curve25519
 golang.org/x/crypto/internal/alias
