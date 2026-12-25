@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/platform"
 )
 
@@ -90,6 +91,9 @@ func editDir() (string, error) {
 // Edit copies a file to this computer and opens it in the default app for
 // its type. Saves are reported with EventEdited; SaveEdit uploads them.
 func (s *Service) Edit(ctx context.Context, loc Location, file string) (Edit, error) {
+	if err := applock.Guard(); err != nil {
+		return Edit{}, err
+	}
 	b, err := s.backend(loc)
 	if err != nil {
 		return Edit{}, err
@@ -186,6 +190,9 @@ func (e *editor) get(id string) (*editSession, error) {
 // SaveEdit uploads the edited copy over the original. Unless force is set,
 // it refuses with ErrChangedOnServer when the original changed meanwhile.
 func (s *Service) SaveEdit(ctx context.Context, id string, force bool) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	sess, err := s.edit.get(id)
 	if err != nil {
 		return err

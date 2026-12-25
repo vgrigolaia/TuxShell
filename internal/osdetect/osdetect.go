@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
 	"github.com/vgrigolaia/tuxshell/internal/sshcmd"
 )
@@ -57,6 +58,9 @@ type Result struct {
 // Detect finds the OS of saved host id. It never logs in: /etc/os-release is
 // read only through a connection that's already open.
 func (s *Service) Detect(ctx context.Context, id int64) (Result, error) {
+	if err := applock.Guard(); err != nil {
+		return Result{}, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if s.connected(id) {

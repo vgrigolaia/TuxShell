@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 )
 
 // Names is satisfied by sshcmd.Resolver.
@@ -30,6 +32,9 @@ func NewService(n Names) *Service { return &Service{names: n, keygen: removeKey}
 // host's (hostID) or ad-hoc target's own name or one of its jump hosts'.
 // The next connection then asks to trust the new key, in the terminal.
 func (s *Service) Forget(hostID int64, target, keyHost string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	names, files, err := s.names.HostKeyNames(ctx, hostID, target)

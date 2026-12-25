@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/askpass"
 	"github.com/vgrigolaia/tuxshell/internal/backgrounds"
 	"github.com/vgrigolaia/tuxshell/internal/cliphist"
@@ -63,6 +64,7 @@ func init() {
 	application.RegisterEvent[rdp.FilesEvent](rdp.EventFiles)
 	application.RegisterEvent[login.PasswordRequest](login.EventPassword)
 	application.RegisterEvent[string](login.EventDone)
+	application.RegisterEvent[applock.Status](applock.EventChanged)
 }
 
 // eventConfirmClose asks the frontend to confirm closing the window while
@@ -180,6 +182,11 @@ func main() {
 		}
 		return d.PromptForSingleSelection()
 	})
+	// Optional app lock (Preferences → Security). Locked calls are refused in the services themselves.
+	appLock := applock.NewService(filepath.Dir(settingsPath), platform.RuntimeDir(), func(st applock.Status) {
+		app.Event.Emit(applock.EventChanged, st)
+	})
+
 	clips := cliphist.NewService(
 		filepath.Join(filepath.Dir(dbPath), "clipboard.db"),
 		func() (string, bool) { return app.Clipboard.Text() },
@@ -319,6 +326,7 @@ func main() {
 			application.NewService(&onepassword.Service{}),
 			application.NewService(&keepassxc.Service{Client: kpxc}),
 			application.NewService(cloudSync),
+			application.NewService(appLock),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -425,6 +433,8 @@ func main() {
 	})
 
 	cloudsync.Start(context.Background(), cloudSync)
+	go applock.Start(app.Context(), appLock)
+
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
