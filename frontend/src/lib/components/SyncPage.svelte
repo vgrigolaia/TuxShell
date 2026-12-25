@@ -251,7 +251,7 @@
           {:else}
             <label class="grid gap-1.5 text-xs font-medium text-muted"
               >Secret Key
-              <input class="{field} font-mono" type="password" autocomplete="off" spellcheck="false" required placeholder="TS1-…" bind:value={secretKey} />
+              <input class="{field} font-mono" type="password" autocomplete="off" spellcheck="false" required placeholder="TS2-…" bind:value={secretKey} />
               <span class="font-normal text-subtle">Paste it from your Emergency Kit, or load the kit file you saved.</span>
             </label>
             <button type="button" class="{plain} flex items-center justify-center gap-2 justify-self-start" disabled={cloudSync.busy} onclick={loadKit}>
