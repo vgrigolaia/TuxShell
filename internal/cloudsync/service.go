@@ -92,6 +92,17 @@ type Service struct {
 
 	syncMu sync.Mutex // one sync at a time
 	kick   chan struct{}
+	// bg counts the syncs started in the background after signing in or verifying (tests wait for them).
+	bg sync.WaitGroup
+}
+
+// background runs a sync without blocking the caller.
+func (s *Service) background(ctx context.Context) {
+	s.bg.Add(1)
+	go func() {
+		defer s.bg.Done()
+		_ = s.run(context.WithoutCancel(ctx))
+	}()
 }
 
 // NewService makes the sync service. dataDir tells installs apart (each data folder is its own sign-in);
@@ -388,7 +399,7 @@ func (s *Service) signIn(ctx context.Context, c *Client, server, email, password
 	s.update(func(st *Status) {
 		*st = Status{SignedIn: true, Email: email, Server: server, NeedsVerify: !sess.EmailVerified}
 	})
-	go func() { _ = s.run(context.WithoutCancel(ctx)) }()
+	s.background(ctx)
 	return nil
 }
 
@@ -558,7 +569,7 @@ func (s *Service) VerifyEmail(ctx context.Context, code string) error {
 		return err
 	}
 	s.update(func(st *Status) { st.NeedsVerify, st.CodeNotSent, st.LastError = false, false, "" })
-	go func() { _ = s.run(context.WithoutCancel(ctx)) }()
+	s.background(ctx)
 	return nil
 }
 
