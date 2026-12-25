@@ -7,6 +7,9 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as applock$0 from "../../../../vgrigolaia/tuxshell/internal/applock/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as files$0 from "../../../../vgrigolaia/tuxshell/internal/files/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -25,6 +28,7 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "app:confirm-close": number;
+            "applock:changed": applock$0.Status;
             "clipboard:changed": void;
             "files:dropped": files$0.DropEvent;
             "files:edited": files$0.EditEvent;

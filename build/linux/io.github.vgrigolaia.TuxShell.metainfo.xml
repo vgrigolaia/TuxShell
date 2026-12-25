@@ -92,6 +92,11 @@
   </branding>
 
   <releases>
+    <release version="1.10.0" date="2026-12-25">
+      <description>
+        <p>An optional app lock: set a password in Preferences, Security, and TuxShell hides behind it when it opens, after a while without use, when the screen locks or the computer sleeps, or when you press the lock button. Running sessions keep going while it is locked.</p>
+      </description>
+    </release>
     <release version="1.9.1" date="2026-12-24">
       <description>
         <p>Remote desktops opened in a TuxShell tab are no longer a beta feature.</p>

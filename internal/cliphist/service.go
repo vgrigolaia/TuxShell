@@ -10,6 +10,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/zalando/go-keyring"
+
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 )
 
 // Keyring entry holding the history key.
@@ -124,6 +126,9 @@ func (s *Service) SetPaused(paused bool) {
 
 // List returns the history, newest first.
 func (s *Service) List() ([]Clip, error) {
+	if err := applock.Guard(); err != nil {
+		return nil, err
+	}
 	st, err := s.active()
 	if err != nil {
 		return []Clip{}, nil
@@ -133,11 +138,17 @@ func (s *Service) List() ([]Clip, error) {
 
 // Add records text copied inside TuxShell. It returns whether it was kept.
 func (s *Service) Add(text string) (bool, error) {
+	if err := applock.Guard(); err != nil {
+		return false, err
+	}
 	return s.AddFrom(text, "")
 }
 
 // AddFrom records text copied in a terminal, with the host it came from.
 func (s *Service) AddFrom(text, source string) (bool, error) {
+	if err := applock.Guard(); err != nil {
+		return false, err
+	}
 	s.mu.Lock()
 	st, paused, set := s.store, s.paused, s.settings
 	s.mu.Unlock()
@@ -154,6 +165,9 @@ func (s *Service) AddFrom(text, source string) (bool, error) {
 // CaptureSystem records the current system clipboard. On Wayland apps can
 // only read the clipboard while focused, so this runs when the window gains focus.
 func (s *Service) CaptureSystem() {
+	if applock.Locked() {
+		return
+	}
 	s.mu.Lock()
 	capture := s.settings.CaptureSystem
 	s.mu.Unlock()
@@ -167,6 +181,9 @@ func (s *Service) CaptureSystem() {
 
 // SaveClip stores text as a pinned clip, e.g. one typed in by hand.
 func (s *Service) SaveClip(text, label string) (Clip, error) {
+	if err := applock.Guard(); err != nil {
+		return Clip{}, err
+	}
 	st, err := s.active()
 	if err != nil {
 		return Clip{}, err
@@ -180,6 +197,9 @@ func (s *Service) SaveClip(text, label string) (Clip, error) {
 
 // UpdateClip edits a clip's text and name.
 func (s *Service) UpdateClip(id int64, text, label string) (Clip, error) {
+	if err := applock.Guard(); err != nil {
+		return Clip{}, err
+	}
 	st, err := s.active()
 	if err != nil {
 		return Clip{}, err
@@ -193,6 +213,9 @@ func (s *Service) UpdateClip(id int64, text, label string) (Clip, error) {
 
 // SetPinned pins a clip so it's kept, or unpins it back into history.
 func (s *Service) SetPinned(id int64, pinned bool) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	st, err := s.active()
 	if err != nil {
 		return err
@@ -239,6 +262,9 @@ func (s *Service) SaveSettings(set Settings) error {
 
 // Delete removes one entry.
 func (s *Service) Delete(id int64) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	st, err := s.active()
 	if err != nil {
 		return err
@@ -252,6 +278,9 @@ func (s *Service) Delete(id int64) error {
 
 // Clear removes all unpinned entries.
 func (s *Service) Clear() error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	st, err := s.active()
 	if err != nil {
 		return err

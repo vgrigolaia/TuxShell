@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
 	"github.com/vgrigolaia/tuxshell/internal/platform"
 	"github.com/vgrigolaia/tuxshell/internal/sshcmd"
@@ -225,6 +226,9 @@ func (s *Service) prepare(ctx context.Context, hostID int64, trust string) (*pre
 
 // Connect opens a remote desktop for a saved RDP host in FreeRDP's window.
 func (s *Service) Connect(ctx context.Context, hostID int64, opts ConnectOptions) (Session, error) {
+	if err := applock.Guard(); err != nil {
+		return Session{}, err
+	}
 	client, err := FindClient(s.prefer())
 	if err != nil {
 		return Session{}, fmt.Errorf("%w. %s", err, InstallHint)

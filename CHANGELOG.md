@@ -5,6 +5,15 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-25
+
+### Added
+
+- App lock (Preferences → Security, off by default): a password that hides TuxShell when it opens (every time,
+  the first time after login, or never), after a while without use, when the screen locks or the computer sleeps
+  (Linux), or with the lock button and shortcut. Sessions keep running; connections, saved passwords and the
+  clipboard history stay closed until it's unlocked.
+
 ## [1.9.1] - 2026-12-24
 
 ### Changed
@@ -575,6 +584,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.10.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.10.0
 [1.9.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.9.1
 [1.9.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.9.0
 [1.8.2]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.8.2

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
 )
 
@@ -69,6 +70,9 @@ var ErrNothingToExport = errors.New("choose at least one host to export")
 // Export writes the hosts with the given ids to a file the user picks. It
 // returns the path, or "" when the dialog was cancelled.
 func (s *Service) Export(format string, ids []int64) (string, error) {
+	if err := applock.Guard(); err != nil {
+		return "", err
+	}
 	f, ok := formats[format]
 	if !ok {
 		return "", fmt.Errorf("unknown export format %q", format)
