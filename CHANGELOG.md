@@ -5,6 +5,13 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- Sync (beta, *Sync & Teams* in the sidebar): hosts, snippets, tunnels, saved layouts and the host group order
+  on every computer you sign in on, end-to-end encrypted with your password and a Secret Key from your
+  Emergency Kit. Saved passwords, SSH keys, history and the clipboard never leave the computer. Free for your
+  own computers; off until you sign in. Accounts can change their password or be deleted from the same page.
+
 ## [1.10.0] - 2026-12-25
 
 ### Added
