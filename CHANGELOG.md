@@ -11,6 +11,8 @@ All notable changes to TuxShell are listed here. Versions follow
   on every computer you sign in on, end-to-end encrypted with your password and a Secret Key from your
   Emergency Kit. Saved passwords, SSH keys, history and the clipboard never leave the computer. Free for your
   own computers; off until you sign in. Accounts can change their password or be deleted from the same page.
+  Each computer signs the synced data after it changes it, so sync stops if the server serves an older copy or
+  leaves records out.
 
 ## [1.10.0] - 2026-12-25
 

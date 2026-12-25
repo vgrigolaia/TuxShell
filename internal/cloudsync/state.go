@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vgrigolaia/tuxshell/internal/e2e"
 	_ "modernc.org/sqlite"
 )
 
@@ -49,7 +50,16 @@ func OpenState(path string) (*State, error) {
 		);
 		-- Remote items that couldn't be stored here yet (a tunnel whose host isn't here, a kind from a newer
 		-- TuxShell, settings that couldn't be read), kept as they came (still encrypted) and tried again each sync.
-		CREATE TABLE IF NOT EXISTS pending (item_id TEXT PRIMARY KEY, item TEXT NOT NULL);`)
+		CREATE TABLE IF NOT EXISTS pending (item_id TEXT PRIMARY KEY, item TEXT NOT NULL);
+		-- Every item the server holds for a vault, as served (tombstones too), to check its signed head.
+		CREATE TABLE IF NOT EXISTS remote (
+			vault_id  TEXT NOT NULL,
+			item_id   TEXT NOT NULL,
+			version   INTEGER NOT NULL,
+			key_gen   INTEGER NOT NULL,
+			data_hash BLOB NOT NULL,
+			PRIMARY KEY (vault_id, item_id)
+		);`)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
@@ -208,6 +218,72 @@ func (s *State) forgetMissing(kind string, present map[int64]bool) error {
 
 // Reset forgets everything (after signing out), so the next sign-in starts clean.
 func (s *State) Reset() error {
-	_, err := s.db.Exec(`DELETE FROM items; DELETE FROM meta; DELETE FROM pending;`)
+	_, err := s.db.Exec(`DELETE FROM items; DELETE FROM meta; DELETE FROM pending; DELETE FROM remote;`)
 	return err
+}
+
+func (s *State) metaUint(key string) (uint64, error) {
+	var v string
+	err := s.db.QueryRow(`SELECT value FROM meta WHERE key = ?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseUint(v, 10, 64)
+}
+
+func (s *State) setMetaUint(key string, n uint64) error {
+	_, err := s.db.Exec(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+		key, strconv.FormatUint(n, 10))
+	return err
+}
+
+// headSeq is the highest signed head seq seen for a vault (0: none yet).
+func (s *State) headSeq(vaultID string) (uint64, error) { return s.metaUint("head:" + vaultID) }
+
+func (s *State) setHeadSeq(vaultID string, seq uint64) error {
+	return s.setMetaUint("head:"+vaultID, seq)
+}
+
+// remoteReady reports whether the remote table holds the whole vault (it was filled by a pull from the start).
+// Computers that synced before heads existed pull once from the start to fill it.
+func (s *State) remoteReady(vaultID string) (bool, error) {
+	n, err := s.metaUint("remote:" + vaultID)
+	return n == 1, err
+}
+
+func (s *State) setRemoteReady(vaultID string) error { return s.setMetaUint("remote:"+vaultID, 1) }
+
+// putRemote records an item as the server holds it, unless a newer version is already recorded.
+func (s *State) putRemote(vaultID string, e e2e.HeadEntry) error {
+	_, err := s.db.Exec(`INSERT INTO remote (vault_id, item_id, version, key_gen, data_hash) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (vault_id, item_id) DO UPDATE SET version = excluded.version, key_gen = excluded.key_gen,
+		data_hash = excluded.data_hash WHERE excluded.version >= remote.version`,
+		vaultID, e.ID, e.Version, e.KeyGen, e.DataHash[:])
+	return err
+}
+
+// remoteDigest is the head digest of everything recorded for the vault.
+func (s *State) remoteDigest(vaultID string) ([32]byte, error) {
+	rows, err := s.db.Query(`SELECT item_id, version, key_gen, data_hash FROM remote WHERE vault_id = ?`, vaultID)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	defer rows.Close()
+	var list []e2e.HeadEntry
+	for rows.Next() {
+		var e e2e.HeadEntry
+		var h []byte
+		if err := rows.Scan(&e.ID, &e.Version, &e.KeyGen, &h); err != nil {
+			return [32]byte{}, err
+		}
+		copy(e.DataHash[:], h)
+		list = append(list, e)
+	}
+	if err := rows.Err(); err != nil {
+		return [32]byte{}, err
+	}
+	return e2e.HeadDigest(list), nil
 }
