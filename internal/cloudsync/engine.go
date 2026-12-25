@@ -421,6 +421,83 @@ func (e *Engine) open(it RemoteItem) (envelope, error) {
 	return env, err
 }
 
+// pendingWrite is a sealed record (or tombstone) waiting to be sent, with the link to save once it's in.
+type pendingWrite struct {
+	m       mapping
+	hash    string
+	sealed  []byte
+	deleted bool
+}
+
+// send writes the records in batches (one by one on an older server) and saves each link as soon as its write is
+// in. A write that loses a race gives version_conflict after the others in its batch are saved, so the next attempt
+// pulls and sends only what's left.
+func (e *Engine) send(ctx context.Context, writes []pendingWrite) error {
+	v := e.Session.Personal
+	for len(writes) > 0 {
+		if e.Client.noBatch {
+			w := writes[0]
+			ver, err := e.Client.putItem(ctx, v.ID, w.m.ItemID, w.m.Version, v.KeyGen, w.sealed, w.deleted)
+			if err != nil {
+				return err
+			}
+			if err := e.saved(w, ver); err != nil {
+				return err
+			}
+			writes = writes[1:]
+			continue
+		}
+		n, size := 0, 0
+		for n < len(writes) && n < batchItems && (n == 0 || size+len(writes[n].sealed)*4/3 <= batchBytes) {
+			size += len(writes[n].sealed) * 4 / 3
+			n++
+		}
+		batch := make([]itemWrite, n)
+		for i, w := range writes[:n] {
+			batch[i] = itemWrite{ID: w.m.ItemID, Expected: w.m.Version, Data: w.sealed, Deleted: w.deleted}
+		}
+		results, err := e.Client.putItems(ctx, v.ID, v.KeyGen, batch)
+		if errors.Is(err, errNoBatch) {
+			e.Client.noBatch = true
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var failed error
+		for i, res := range results {
+			switch res.Error {
+			case "":
+				if err := e.saved(writes[i], res.Version); err != nil {
+					return err
+				}
+			case "vault_full":
+				failed = &APIError{Status: 413, Code: res.Error}
+			case "version_conflict":
+				if failed == nil {
+					failed = &APIError{Status: 409, Code: res.Error}
+				}
+			default:
+				return fmt.Errorf("%w: unknown write error %q", ErrServerData, res.Error)
+			}
+		}
+		if failed != nil {
+			return failed
+		}
+		writes = writes[n:]
+	}
+	return nil
+}
+
+// saved records a write that went in.
+func (e *Engine) saved(w pendingWrite, version uint64) error {
+	if w.deleted {
+		return e.State.remove(w.m.ItemID)
+	}
+	w.m.Version, w.m.Hash = version, w.hash
+	return e.State.put(w.m)
+}
+
 func (e *Engine) seal(kind, itemID string, version uint64, data []byte) ([]byte, error) {
 	return e.sealEnvelope(itemID, version, envelope{Kind: kind, Data: data})
 }
@@ -456,7 +533,6 @@ func RestoreMissing(local Local, state *State, refs Refs, vaultID string) error 
 }
 
 func (e *Engine) push(ctx context.Context) error {
-	v := e.Session.Personal
 	for _, kind := range kinds {
 		if !e.ready(kind) {
 			continue
@@ -484,6 +560,7 @@ func (e *Engine) push(ctx context.Context) error {
 		if gone >= massDeleteMin && gone*2 > len(maps) && !e.AllowDeletes {
 			return &MassDeleteError{Kind: kind, Count: gone, Total: len(maps)}
 		}
+		var writes []pendingWrite
 		for id, data := range recs {
 			m, ok := byLocal[id]
 			delete(byLocal, id)
@@ -501,14 +578,7 @@ func (e *Engine) push(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			ver, err := e.Client.putItem(ctx, v.ID, m.ItemID, m.Version, v.KeyGen, sealed, false)
-			if err != nil {
-				return err
-			}
-			m.Version, m.Hash = ver, h
-			if err := e.State.put(m); err != nil {
-				return err
-			}
+			writes = append(writes, pendingWrite{m: m, hash: h, sealed: sealed})
 		}
 		// Linked records that are gone here were deleted here.
 		for _, m := range byLocal {
@@ -516,12 +586,10 @@ func (e *Engine) push(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			if _, err := e.Client.putItem(ctx, v.ID, m.ItemID, m.Version, v.KeyGen, tomb, true); err != nil {
-				return err
-			}
-			if err := e.State.remove(m.ItemID); err != nil {
-				return err
-			}
+			writes = append(writes, pendingWrite{m: m, sealed: tomb, deleted: true})
+		}
+		if err := e.send(ctx, writes); err != nil {
+			return err
 		}
 	}
 	return nil

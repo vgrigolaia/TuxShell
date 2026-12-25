@@ -37,6 +37,10 @@ type fakeServer struct {
 	stuckCursor bool
 	// failLogins makes that many logins fail with 503.
 	failLogins int
+	// noBatch makes the server answer 404 to batch writes, like a server from before they existed.
+	noBatch bool
+	puts    int // single item writes
+	batches int // batch writes
 }
 
 type fakeAccount struct {
@@ -84,7 +88,7 @@ func fail(w http.ResponseWriter, status int, code string) {
 
 func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
-	if hook := f.beforePut; hook != nil && r.Method == http.MethodPut {
+	if hook := f.beforePut; hook != nil && (r.Method == http.MethodPut || (r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/items"))) {
 		f.beforePut = nil
 		f.mu.Unlock()
 		hook()
@@ -246,31 +250,71 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				fail(w, 428, "if_match_required")
 				return
 			}
-			it, exists := v.items[parts[2]]
-			if (expected == 0 && exists) || (expected > 0 && (!exists || it.version != expected)) {
-				f.conflicts++
-				fail(w, 409, "version_conflict")
-				return
-			}
-			var keyGen uint64
-			_ = json.Unmarshal(body["keyGen"], &keyGen)
 			if str("data") == "" { // a deletion is a sealed tombstone too
 				fail(w, 400, "missing_data")
 				return
 			}
-			v.seq++
-			n := &fakeItem{version: expected + 1, keyGen: keyGen, data: str("data"), deleted: string(body["deleted"]) == "true", seq: v.seq}
-			v.items[parts[2]] = n
-			f.blobs = append(f.blobs, n.data)
-			ver := n.version
-			if f.lieVersion {
-				ver += 1000
+			var keyGen uint64
+			_ = json.Unmarshal(body["keyGen"], &keyGen)
+			f.puts++
+			ver, code := f.write(v, parts[2], expected, keyGen, str("data"), string(body["deleted"]) == "true")
+			if code != "" {
+				fail(w, 409, code)
+				return
 			}
 			reply(w, 200, map[string]any{"id": parts[2], "version": ver})
+			return
+		}
+		if r.Method == http.MethodPost && len(parts) == 2 && parts[1] == "items" && !f.noBatch {
+			var keyGen uint64
+			_ = json.Unmarshal(body["keyGen"], &keyGen)
+			var items []struct {
+				ID       string `json:"id"`
+				Expected uint64 `json:"expected"`
+				Data     string `json:"data"`
+				Deleted  bool   `json:"deleted"`
+			}
+			_ = json.Unmarshal(body["items"], &items)
+			if len(items) == 0 || len(items) > 40 {
+				fail(w, 400, "bad_items")
+				return
+			}
+			f.batches++
+			results := []map[string]any{}
+			for _, it := range items {
+				if it.Data == "" {
+					fail(w, 400, "missing_data")
+					return
+				}
+				ver, code := f.write(v, it.ID, it.Expected, keyGen, it.Data, it.Deleted)
+				if code != "" {
+					results = append(results, map[string]any{"id": it.ID, "error": code})
+				} else {
+					results = append(results, map[string]any{"id": it.ID, "version": ver})
+				}
+			}
+			reply(w, 200, map[string]any{"results": results})
 			return
 		}
 		fail(w, 404, "not_found")
 	default:
 		fail(w, 404, "not_found")
 	}
+}
+
+// write stores one item like the real server and returns the version to report, or an error code.
+func (f *fakeServer) write(v *fakeVault, id string, expected, keyGen uint64, data string, deleted bool) (uint64, string) {
+	it, exists := v.items[id]
+	if (expected == 0 && exists) || (expected > 0 && (!exists || it.version != expected)) {
+		f.conflicts++
+		return 0, "version_conflict"
+	}
+	v.seq++
+	n := &fakeItem{version: expected + 1, keyGen: keyGen, data: data, deleted: deleted, seq: v.seq}
+	v.items[id] = n
+	f.blobs = append(f.blobs, n.data)
+	if f.lieVersion {
+		return n.version + 1000, ""
+	}
+	return n.version, ""
 }
