@@ -59,6 +59,16 @@
     if (error) input?.focus()
   }
 
+  const system = $derived(appLock.status.options.systemUnlock ? appLock.status.system : '')
+
+  async function unlockWithSystem() {
+    if (busy) return
+    busy = true
+    error = await appLock.unlockWithSystem()
+    busy = false
+    if (error) input?.focus()
+  }
+
   const wc = 'no-drag grid size-[30px] place-items-center rounded-[10px] bg-hop text-muted transition-colors hover:text-fg'
 </script>
 
@@ -110,6 +120,14 @@
         class="h-[42px] rounded-[13px] bg-accent px-[18px] text-sm font-bold text-on-accent hover:bg-accent/90 disabled:opacity-50"
         disabled={busy || !password || wait > 0}>{busy ? 'Checking…' : 'Unlock'}</button
       >
+      {#if system}
+        <button
+          type="button"
+          class="h-[42px] rounded-[13px] border border-strong bg-panel px-4 text-sm font-semibold hover:bg-raised disabled:opacity-50"
+          disabled={busy}
+          onclick={unlockWithSystem}>{system === 'touchid' ? 'Use Touch ID' : "Use the computer's login"}</button
+        >
+      {/if}
       <p class="text-xs leading-relaxed text-subtle">
         Forgot it? Quit TuxShell and delete <span class="font-mono">applock.json</span> from its settings folder; the lock turns off.
       </p>

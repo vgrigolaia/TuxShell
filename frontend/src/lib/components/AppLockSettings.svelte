@@ -41,7 +41,11 @@
     if (st.enabled && !edited) opts = { ...st.options }
   })
   const optionsChanged = $derived(
-    st.enabled && (opts.startup !== st.options.startup || opts.idleMinutes !== st.options.idleMinutes || opts.onScreenLock !== st.options.onScreenLock),
+    st.enabled &&
+      (opts.startup !== st.options.startup ||
+        opts.idleMinutes !== st.options.idleMinutes ||
+        opts.onScreenLock !== st.options.onScreenLock ||
+        opts.systemUnlock !== st.options.systemUnlock),
   )
 
   function open(f: typeof form) {
@@ -103,10 +107,17 @@
       </select>
     </label>
   </div>
-  {#if !isMac}
-    <label class="{check} mt-3">
-      <input type="checkbox" class="mt-0.5 accent-accent" bind:checked={opts.onScreenLock} onchange={() => (edited = true)} />
-      <span>Lock when the screen locks or the computer sleeps</span>
+  <label class="{check} mt-3">
+    <input type="checkbox" class="mt-0.5 accent-accent" bind:checked={opts.onScreenLock} onchange={() => (edited = true)} />
+    <span>Lock when the screen locks or the computer sleeps</span>
+  </label>
+  {#if st.system}
+    <label class="{check} mt-2">
+      <input type="checkbox" class="mt-0.5 accent-accent" bind:checked={opts.systemUnlock} onchange={() => (edited = true)} />
+      <span>
+        {st.system === 'touchid' ? "Also unlock with Touch ID or the Mac's password" : "Also unlock with your computer's login (its password or a fingerprint)"}
+        <span class={hint}>Anyone who knows your computer's password can then open TuxShell. Changing these options still needs the lock password.</span>
+      </span>
     </label>
   {/if}
 {/snippet}

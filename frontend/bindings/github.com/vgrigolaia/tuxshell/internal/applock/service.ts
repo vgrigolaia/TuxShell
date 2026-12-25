@@ -69,3 +69,11 @@ export function Status(): $CancellablePromise<$models.Status> {
 export function Unlock(password: string): $CancellablePromise<void> {
     return $Call.ByID(1532023261, password);
 }
+
+/**
+ * UnlockWithSystem opens the app after the computer's own login confirms it is this user (Options.SystemUnlock).
+ * It returns when the system dialog is answered; a cancelled dialog returns nil and the app stays locked.
+ */
+export function UnlockWithSystem(): $CancellablePromise<void> {
+    return $Call.ByID(3675536736);
+}
