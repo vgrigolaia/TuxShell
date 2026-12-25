@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/platform"
 	"github.com/vgrigolaia/tuxshell/internal/sshcmd"
 )
@@ -95,6 +96,9 @@ func (s *Service) backend(loc Location) (backend, error) {
 
 // List returns a directory's contents; an empty dir means the home folder.
 func (s *Service) List(ctx context.Context, loc Location, dir string) (Listing, error) {
+	if err := applock.Guard(); err != nil {
+		return Listing{}, err
+	}
 	b, err := s.backend(loc)
 	if err != nil {
 		return Listing{}, err
@@ -106,6 +110,9 @@ func (s *Service) List(ctx context.Context, loc Location, dir string) (Listing, 
 
 // Rename renames dir/from to dir/to; it never replaces an existing item.
 func (s *Service) Rename(ctx context.Context, loc Location, dir, from, to string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	if err := checkName(from); err != nil {
 		return err
 	}
@@ -117,6 +124,9 @@ func (s *Service) Rename(ctx context.Context, loc Location, dir, from, to string
 
 // MakeDir creates the folder dir/name.
 func (s *Service) MakeDir(ctx context.Context, loc Location, dir, name string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	if err := checkName(name); err != nil {
 		return err
 	}
@@ -125,6 +135,9 @@ func (s *Service) MakeDir(ctx context.Context, loc Location, dir, name string) e
 
 // Delete removes items in dir, folders with everything in them.
 func (s *Service) Delete(ctx context.Context, loc Location, dir string, names []string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	if len(names) == 0 {
 		return nil
 	}
@@ -139,6 +152,9 @@ func (s *Service) Delete(ctx context.Context, loc Location, dir string, names []
 // Chmod sets dir/name's permissions (octal, e.g. "755"), and with recursive
 // everything inside a folder too.
 func (s *Service) Chmod(ctx context.Context, loc Location, dir, name, mode string, recursive bool) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	if err := checkName(name); err != nil {
 		return err
 	}
@@ -167,6 +183,9 @@ func (s *Service) do(ctx context.Context, loc Location, dir string, fn func(cont
 
 // Download saves a file into the Downloads folder and returns its local path.
 func (s *Service) Download(ctx context.Context, loc Location, file string) (string, error) {
+	if err := applock.Guard(); err != nil {
+		return "", err
+	}
 	b, err := s.backend(loc)
 	if err != nil {
 		return "", err
@@ -197,6 +216,9 @@ func (s *Service) Download(ctx context.Context, loc Location, file string) (stri
 
 // OpenDownload opens a file Download saved in the desktop's default app for it.
 func (s *Service) OpenDownload(path string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	if err := s.downloaded(path); err != nil {
 		return err
 	}
@@ -205,6 +227,9 @@ func (s *Service) OpenDownload(path string) error {
 
 // ShowDownload shows a file Download saved, selected in its folder.
 func (s *Service) ShowDownload(path string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	if err := s.downloaded(path); err != nil {
 		return err
 	}
@@ -227,6 +252,9 @@ func (s *Service) downloaded(path string) error {
 
 // UploadPick asks for local files with a native picker and uploads them to dir.
 func (s *Service) UploadPick(ctx context.Context, loc Location, dir string) (UploadResult, error) {
+	if err := applock.Guard(); err != nil {
+		return UploadResult{}, err
+	}
 	if s.pick == nil {
 		return UploadResult{}, errors.New("file picker unavailable")
 	}
@@ -239,6 +267,9 @@ func (s *Service) UploadPick(ctx context.Context, loc Location, dir string) (Upl
 
 // UploadDropped uploads a batch of files dropped onto the panel.
 func (s *Service) UploadDropped(ctx context.Context, id string, loc Location, dir string) (UploadResult, error) {
+	if err := applock.Guard(); err != nil {
+		return UploadResult{}, err
+	}
 	s.mu.Lock()
 	paths, ok := s.drops[id]
 	delete(s.drops, id)

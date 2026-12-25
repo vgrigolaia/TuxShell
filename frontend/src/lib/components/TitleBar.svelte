@@ -1,5 +1,6 @@
 <script lang="ts">
   import { isMac, keys } from '../platform'
+  import { appLock } from '../applock.svelte'
   import { onMount } from 'svelte'
   import { Browser, Window } from '@wailsio/runtime'
   import SyncButton from './SyncButton.svelte'
@@ -251,6 +252,11 @@
     >
       <Icon name={theme.mode === 'dark' ? 'moon' : theme.mode === 'light' ? 'sun' : 'monitor'} size={14} />
     </button>
+    {#if appLock.status.enabled}
+      <button class={wc} aria-label="Lock TuxShell" aria-keyshortcuts={keybindings.aria('lockApp')} title={keybindings.title('Lock TuxShell', 'lockApp')} onclick={() => appLock.lock()}>
+        <Icon name="lock" size={14} />
+      </button>
+    {/if}
     <button class={wc} aria-label="Preferences" aria-keyshortcuts={keybindings.aria('preferences')} title={keybindings.title('Preferences', 'preferences')} onclick={onPreferences}>
       <Icon name="gear" size={14} />
     </button>

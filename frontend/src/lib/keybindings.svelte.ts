@@ -13,6 +13,7 @@ export type ActionId =
   | 'toggleHosts'
   | 'toggleFiles'
   | 'toggleClipboard'
+  | 'lockApp'
   | 'broadcast'
   | 'splitAuto'
   | 'splitDown'
@@ -72,6 +73,7 @@ export const ACTIONS: Action[] = [
   { id: 'toggleHosts', group: 'App', label: 'Show or hide the hosts sidebar', combo: mod('Ctrl+Shift+L') },
   { id: 'toggleFiles', group: 'App', label: 'Files panel', combo: mod('Ctrl+Shift+E') },
   { id: 'toggleClipboard', group: 'App', label: 'Clipboard history', combo: mod('Ctrl+Shift+H') },
+  { id: 'lockApp', group: 'App', label: 'Lock TuxShell (when the app lock is on)', combo: mod('Ctrl+Shift+Y') },
   { id: 'broadcast', group: 'Panes', label: 'Broadcast typing to split panes', combo: mod('Ctrl+Shift+B') },
   { id: 'splitAuto', group: 'Panes', label: 'Split auto (same connection)', combo: mod('Ctrl+Shift+A') },
   { id: 'nextTab', group: 'Tabs', label: 'Next tab', combo: mod('Ctrl+PageDown') },

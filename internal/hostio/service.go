@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/cliphist"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
 )
@@ -206,6 +207,9 @@ func (s *Service) passwordsOn() bool { return s.pwEnabled != nil && s.pwSave != 
 // Open asks for a file of the given source and previews it. It returns nil
 // when the picker was cancelled.
 func (s *Service) Open(sourceID string) (*Preview, error) {
+	if err := applock.Guard(); err != nil {
+		return nil, err
+	}
 	src, ok := sources[sourceID]
 	if !ok {
 		return nil, fmt.Errorf("unknown import source %q", sourceID)
@@ -453,6 +457,9 @@ func uniqueName(name string, taken map[string]bool) string {
 // Import saves the chosen lines of the preview. Hosts without a group go into
 // group. duplicate says what to do with hosts that are already saved.
 func (s *Service) Import(id string, lines []int, duplicate, group string) (Result, error) {
+	if err := applock.Guard(); err != nil {
+		return Result{}, err
+	}
 	s.mu.Lock()
 	p := s.pending
 	s.mu.Unlock()

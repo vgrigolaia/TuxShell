@@ -13,6 +13,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
 	"github.com/vgrigolaia/tuxshell/internal/sshcmd"
 )
@@ -143,6 +144,9 @@ var startWait = 4 * time.Second
 // agent auth); if that's refused and a terminal to the host is open, it
 // adds the forward to that terminal's shared connection instead.
 func (s *Service) Start(id int64) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	t, err := s.store.GetTunnel(id)
 	if err != nil {
 		return err

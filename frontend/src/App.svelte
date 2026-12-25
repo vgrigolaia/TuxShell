@@ -36,6 +36,7 @@
   import Launchpad from './lib/components/Launchpad.svelte'
   import { MAX_PANES, fromOrientation, type Dir } from './lib/layout'
   import { layouts } from './lib/layouts.svelte'
+  import { appLock } from './lib/applock.svelte'
   import { notices } from './lib/notices.svelte'
   import Notices from './lib/components/Notices.svelte'
   import type { PaneActions, Source, TabInfo } from './lib/tabs'
@@ -266,6 +267,7 @@
     zoomIn: () => prefs.zoomBy(1),
     zoomOut: () => prefs.zoomBy(-1),
     zoomReset: () => (prefs.zoom = 0),
+    lockApp: () => appLock.lock(),
   }
 
   onMount(() => {
@@ -299,6 +301,7 @@
     // Capture phase, so shortcuts win over the focused terminal. Copy and
     // paste are left to the terminal, which knows about the selection.
     const onKey = (e: KeyboardEvent) => {
+      if (appLock.locked) return // the lock screen has the keyboard
       const id = keybindings.match(e)
       if (!id || id === 'copy' || id === 'paste' || id === 'prevCommand' || id === 'nextCommand') return
       e.preventDefault()
