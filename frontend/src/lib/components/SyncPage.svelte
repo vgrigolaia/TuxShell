@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Browser } from '@wailsio/runtime'
   import { cloudSync, DEFAULT_SYNC_SERVER, syncedAgo } from '../cloudsync.svelte'
   import { hostStore } from '../hosts.svelte'
   import { snippets } from '../snippets.svelte'
@@ -12,6 +13,7 @@
   const primary = 'h-[42px] rounded-[13px] bg-accent px-[18px] text-sm font-bold text-on-accent hover:bg-accent/90 disabled:opacity-50'
   const plain = 'h-[42px] rounded-[13px] border border-strong bg-panel px-4 text-sm font-semibold hover:bg-raised disabled:opacity-50'
   const card = 'rounded-2xl border border-line bg-raised p-5'
+  const PRIVACY_URL = 'https://tuxshell.io/privacy'
 
   let form = $state<'signup' | 'signin' | null>(null)
   let server = $state(DEFAULT_SYNC_SERVER)
@@ -204,7 +206,10 @@
         <button class={primary} onclick={() => openForm('signup')}>Create an account</button>
         <button class={plain} onclick={() => openForm('signin')}>I have an account</button>
       </div>
-      <p class="text-xs text-subtle">Free for your own computers. Sync stays off until you sign in.</p>
+      <p class="text-xs text-subtle">
+        Free for your own computers. Sync stays off until you sign in.
+        <button class="text-accent-text hover:underline" onclick={() => void Browser.OpenURL(PRIVACY_URL)}>Privacy policy</button>
+      </p>
     </section>
   {:else if !st.signedIn && form}
     <section class="{card} max-w-xl" aria-labelledby="{id}-form">
@@ -270,6 +275,10 @@
             <span class="font-semibold text-fg">There is no password reset.</span> Your data is encrypted with your password and
             the Secret Key, which nobody else has. If you lose both, the synced copy can't be opened (the hosts on your
             computers stay).
+          </p>
+          <p class="text-xs text-subtle">
+            The server keeps your email and your encrypted records, never your password or Secret Key. Details are in the
+            <button type="button" class="text-accent-text hover:underline" onclick={() => void Browser.OpenURL(PRIVACY_URL)}>privacy policy</button>.
           </p>
         {/if}
         {#if formError || cloudSync.error}<p role="alert" class="text-sm text-warning">{formError || cloudSync.error}</p>{/if}
