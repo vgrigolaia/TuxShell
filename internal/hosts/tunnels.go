@@ -95,7 +95,9 @@ func (s *Store) SaveTunnel(t Tunnel) (Tunnel, error) {
 		if err != nil {
 			return t, err
 		}
-		t.ID, err = res.LastInsertId()
+		if t.ID, err = res.LastInsertId(); err == nil {
+			s.changed()
+		}
 		return t, err
 	}
 	res, err := s.db.Exec(`UPDATE tunnels SET name = ?, host_id = ?, kind = ?, bind_port = ?, target_host = ?, target_port = ? WHERE id = ?`,
@@ -104,6 +106,7 @@ func (s *Store) SaveTunnel(t Tunnel) (Tunnel, error) {
 		if n, _ := res.RowsAffected(); n == 0 {
 			return t, ErrNotFound
 		}
+		s.changed()
 	}
 	return t, err
 }
@@ -117,5 +120,6 @@ func (s *Store) DeleteTunnel(id int64) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
+	s.changed()
 	return nil
 }

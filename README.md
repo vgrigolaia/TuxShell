@@ -57,6 +57,8 @@ Website: [tuxshell.io](https://tuxshell.io)
   ICMP, never by opening SSH connections; can be turned off. Test a host's login from its form.
 - **Quick connect** (Ctrl+K, ⌘K on macOS): fuzzy search your hosts, snippets, tunnels and actions, or
   type `user@host:port`. Open a result in a split.
+- **Sync (beta)**: your hosts, snippets, tunnels and layouts on every computer, end-to-end encrypted
+  (see [Sync](#sync-beta)). Off until you sign in.
 - **Open several hosts at once**: in Ctrl+K or on Home, click hosts to select them (Tab in Ctrl+K,
   Shift+click for a range on Home), then *Open in split* (Enter) puts them side by side in one tab, ready
   for broadcast typing, or *Open as tabs* (Shift+Enter) gives each its own tab. Double-click or Enter on
@@ -262,6 +264,26 @@ terminal.
 If the jump host login fails, or the jump host can't reach the server, the tab shows the jump
 host's own error under *Jump host:*.
 
+## Sync (beta)
+
+*Sync & Teams* in the sidebar keeps your hosts, snippets, tunnels, saved layouts and the order of your host
+groups the same on every computer you sign in on. It's free for your own computers and off until you sign in.
+
+- **End-to-end encrypted.** Everything is encrypted on your computer before it leaves, with keys made from your
+  password and a 256-bit Secret Key that only you have. The sync service (sync.tuxshell.io, on Cloudflare,
+  with the data kept in the EU) stores only encrypted data and can't read your hosts, not even their names.
+- **What stays on this computer:** saved passwords, SSH keys, connection history, recordings, the clipboard
+  history and your other preferences. 1Password and KeePassXC references sync; the passwords they point to don't.
+- **Your Secret Key** is in the *Emergency Kit* you save when you create the account. You need it, with your
+  password, to sign in on another computer. Keep it somewhere safe: if you lose both the kit and every signed-in
+  computer, nobody can recover your data, because nobody else has the key.
+- **Automatic.** Changes go out a few seconds after you make them and every few minutes otherwise. It works
+  offline and catches up later. If a sync would delete more than half of something (for example most of your
+  hosts), TuxShell asks first.
+- **Your account:** change the password or delete the account (and everything stored with it) on the same page.
+  Besides the encrypted data, the service keeps your email address, when the account was made and how many
+  items it holds. It doesn't store your password, your Secret Key or your IP address.
+
 ## Where your data lives
 
 | What | Where |
@@ -271,6 +293,8 @@ host's own error under *Jump host:*.
 | Clipboard key | your system keyring, as "TuxShell" |
 | Preferences | `~/.config/tuxshell/settings.json` |
 | App lock (if on: options and the password's hash) | `~/.config/tuxshell/applock.json` |
+| Sync state (if you sign in: what was synced, no secrets) | `~/.local/share/tuxshell/sync.db` |
+| Sync sign-in keys (if you sign in) | your system keyring, as "TuxShell" |
 | Terminal background images | `~/.local/share/tuxshell/backgrounds/` |
 | Session recordings (only if you record) | `~/.local/share/tuxshell/recordings/` |
 
@@ -395,7 +419,7 @@ ssh uses it through your usual `SSH_AUTH_SOCK`.
 
 ## Build from source
 
-Requirements: Go 1.26+, Node.js 22+, [Task](https://taskfile.dev) and the Wails v3 CLI
+Requirements: Go 1.27+, Node.js 22+, [Task](https://taskfile.dev) and the Wails v3 CLI
 (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.28`).
 
 System packages:
