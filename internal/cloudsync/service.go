@@ -461,12 +461,12 @@ func (s *Service) run(ctx context.Context) error {
 	s.mu.Unlock()
 	applied := 0
 	if err == nil {
-		e := &Engine{Client: c, Session: sess, State: s.state, Local: s.local, AllowDeletes: allow}
+		e := &Engine{Client: c, Session: sess, Vault: sess.Personal, State: s.state, Local: s.local, AllowDeletes: allow}
 		err = e.Sync(ctx)
 		applied = e.Applied
 		if IsCode(err, "no_session") { // the token expired: sign in again with the saved keys, once
 			if c, sess, err = s.ensure(ctx, true); err == nil {
-				e = &Engine{Client: c, Session: sess, State: s.state, Local: s.local, AllowDeletes: allow}
+				e = &Engine{Client: c, Session: sess, Vault: sess.Personal, State: s.state, Local: s.local, AllowDeletes: allow}
 				err = e.Sync(ctx)
 				applied += e.Applied
 			}
@@ -644,7 +644,7 @@ func (s *Service) RestoreDeleted(ctx context.Context) error {
 	s.syncMu.Lock()
 	_, sess, err := s.ensure(ctx, false)
 	if err == nil {
-		err = RestoreMissing(s.local, s.state, stateRefs{s.state}, sess.Personal.ID)
+		err = RestoreMissing(s.local, s.state, sess.Personal.ID)
 	}
 	s.syncMu.Unlock()
 	if err != nil {

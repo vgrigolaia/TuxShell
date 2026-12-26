@@ -40,17 +40,26 @@ func OpenState(path string) (*State, error) {
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`
 		CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-		CREATE TABLE IF NOT EXISTS items (
-			item_id  TEXT PRIMARY KEY,
+		-- Which local record is which item, per vault: the server picks what it serves, so an item id from one vault
+		-- must never lead to a record of another.
+		CREATE TABLE IF NOT EXISTS links (
+			vault_id TEXT NOT NULL,
+			item_id  TEXT NOT NULL,
 			kind     TEXT NOT NULL,
 			local_id INTEGER NOT NULL,
 			version  INTEGER NOT NULL,
 			hash     TEXT NOT NULL,
-			UNIQUE (kind, local_id)
+			PRIMARY KEY (vault_id, item_id),
+			UNIQUE (vault_id, kind, local_id)
 		);
 		-- Remote items that couldn't be stored here yet (a tunnel whose host isn't here, a kind from a newer
 		-- TuxShell, settings that couldn't be read), kept as they came (still encrypted) and tried again each sync.
-		CREATE TABLE IF NOT EXISTS pending (item_id TEXT PRIMARY KEY, item TEXT NOT NULL);
+		CREATE TABLE IF NOT EXISTS waiting (
+			vault_id TEXT NOT NULL,
+			item_id  TEXT NOT NULL,
+			item     TEXT NOT NULL,
+			PRIMARY KEY (vault_id, item_id)
+		);
 		-- Every item the server holds for a vault, as served (tombstones too), to check its signed head.
 		CREATE TABLE IF NOT EXISTS remote (
 			vault_id  TEXT NOT NULL,
@@ -59,12 +68,94 @@ func OpenState(path string) (*State, error) {
 			key_gen   INTEGER NOT NULL,
 			data_hash BLOB NOT NULL,
 			PRIMARY KEY (vault_id, item_id)
-		);`)
+		);
+		-- TuxShell 1.11's tables, for one vault only; see upgrade.
+		CREATE TABLE IF NOT EXISTS items (
+			item_id  TEXT PRIMARY KEY,
+			kind     TEXT NOT NULL,
+			local_id INTEGER NOT NULL,
+			version  INTEGER NOT NULL,
+			hash     TEXT NOT NULL,
+			UNIQUE (kind, local_id)
+		);
+		CREATE TABLE IF NOT EXISTS pending (item_id TEXT PRIMARY KEY, item TEXT NOT NULL);`)
+	if err == nil {
+		err = upgrade(db)
+	}
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	return &State{db: db}, nil
+}
+
+// Meta keys that name an account's personal vault. TuxShell 1.11 reads only oldPin.
+const (
+	pinPrefix    = "pin:"
+	oldPinPrefix = "vault:"
+	// oldPinMoved is what 1.11 finds after the upgrade. It isn't a vault id, so 1.11 stops ("the personal vault
+	// changed") instead of syncing with links it can't see, which would copy every record. Signing out and in there
+	// starts it clean.
+	oldPinMoved = "moved-to-a-newer-tuxshell 0"
+)
+
+const clearAll = `DELETE FROM links; DELETE FROM waiting; DELETE FROM remote; DELETE FROM meta;
+	DELETE FROM items; DELETE FROM pending;`
+
+// upgrade moves what TuxShell 1.11 stored (links of the one personal vault) into the tables that know the vault.
+// It also runs after someone went back to 1.11 and signed in there: what 1.11 wrote last is what counts then.
+// Links whose vault can't be told are dropped; the next sync links identical records again.
+func upgrade(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	count := func(q string, args ...any) (n int, err error) {
+		err = tx.QueryRow(q, args...).Scan(&n)
+		return n, err
+	}
+	olds, err := count(`SELECT COUNT(*) FROM meta WHERE key LIKE 'vault:%' AND value <> ?`, oldPinMoved)
+	if err != nil {
+		return err
+	}
+	pins, err := count(`SELECT COUNT(*) FROM meta WHERE key LIKE 'pin:%'`)
+	if err != nil {
+		return err
+	}
+	switch {
+	case olds == 1:
+		var key, value string
+		if err := tx.QueryRow(`SELECT key, value FROM meta WHERE key LIKE 'vault:%' AND value <> ?`, oldPinMoved).Scan(&key, &value); err != nil {
+			return err
+		}
+		vaultID, _, _ := strings.Cut(value, " ")
+		for _, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{`DELETE FROM links`, nil},
+			{`DELETE FROM waiting`, nil},
+			{`DELETE FROM meta WHERE key LIKE 'pin:%'`, nil},
+			{`INSERT INTO links (vault_id, item_id, kind, local_id, version, hash)
+				SELECT ?, item_id, kind, local_id, version, hash FROM items`, []any{vaultID}},
+			{`INSERT INTO waiting (vault_id, item_id, item) SELECT ?, item_id, item FROM pending`, []any{vaultID}},
+			{`INSERT INTO meta (key, value) VALUES (?, ?)`, []any{pinPrefix + strings.TrimPrefix(key, oldPinPrefix), value}},
+			{`UPDATE meta SET value = ? WHERE key = ?`, []any{oldPinMoved, key}},
+			{`DELETE FROM items`, nil},
+			{`DELETE FROM pending`, nil},
+		} {
+			if _, err := tx.Exec(q.sql, q.args...); err != nil {
+				return err
+			}
+		}
+	case olds > 1 || pins == 0:
+		// Never signed in (nothing to clear), signed out in 1.11, or no telling which vault the links belong to.
+		if _, err := tx.Exec(clearAll); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // Close closes sync.db.
@@ -88,9 +179,17 @@ func (s *State) setCursor(vaultID string, c int64) error {
 	return err
 }
 
-func (s *State) byItem(itemID string) (mapping, bool, error) {
+// vaultState is the part of the state that belongs to one vault. Everything it reads or changes stays in that vault.
+type vaultState struct {
+	db *sql.DB
+	id string
+}
+
+func (s *State) vault(id string) vaultState { return vaultState{db: s.db, id: id} }
+
+func (s vaultState) byItem(itemID string) (mapping, bool, error) {
 	m := mapping{ItemID: itemID}
-	err := s.db.QueryRow(`SELECT kind, local_id, version, hash FROM items WHERE item_id = ?`, itemID).
+	err := s.db.QueryRow(`SELECT kind, local_id, version, hash FROM links WHERE vault_id = ? AND item_id = ?`, s.id, itemID).
 		Scan(&m.Kind, &m.LocalID, &m.Version, &m.Hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, false, nil
@@ -101,7 +200,7 @@ func (s *State) byItem(itemID string) (mapping, bool, error) {
 // pinVault remembers the personal vault and the highest key generation seen for an account, and refuses another
 // vault or an older generation later (a server swapping in an old or different, still validly signed, vault).
 func (s *State) pinVault(accountID, vaultID string, gen uint64) error {
-	key := "vault:" + accountID
+	key := pinPrefix + accountID
 	var v string
 	err := s.db.QueryRow(`SELECT value FROM meta WHERE key = ?`, key).Scan(&v)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -123,21 +222,21 @@ func (s *State) pinVault(accountID, vaultID string, gen uint64) error {
 }
 
 // itemOf returns the item linked to a local record.
-func (s *State) itemOf(kind string, localID int64) (string, bool) {
+func (s vaultState) itemOf(kind string, localID int64) (string, bool) {
 	var id string
-	err := s.db.QueryRow(`SELECT item_id FROM items WHERE kind = ? AND local_id = ? ORDER BY version DESC LIMIT 1`, kind, localID).Scan(&id)
+	err := s.db.QueryRow(`SELECT item_id FROM links WHERE vault_id = ? AND kind = ? AND local_id = ?`, s.id, kind, localID).Scan(&id)
 	return id, err == nil
 }
 
 // localOf returns the local record linked to an item of kind.
-func (s *State) localOf(kind, itemID string) (int64, bool) {
+func (s vaultState) localOf(kind, itemID string) (int64, bool) {
 	var id int64
-	err := s.db.QueryRow(`SELECT local_id FROM items WHERE kind = ? AND item_id = ?`, kind, itemID).Scan(&id)
+	err := s.db.QueryRow(`SELECT local_id FROM links WHERE vault_id = ? AND kind = ? AND item_id = ?`, s.id, kind, itemID).Scan(&id)
 	return id, err == nil
 }
 
-func (s *State) all(kind string) ([]mapping, error) {
-	rows, err := s.db.Query(`SELECT item_id, local_id, version, hash FROM items WHERE kind = ?`, kind)
+func (s vaultState) all(kind string) ([]mapping, error) {
+	rows, err := s.db.Query(`SELECT item_id, local_id, version, hash FROM links WHERE vault_id = ? AND kind = ?`, s.id, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -153,20 +252,20 @@ func (s *State) all(kind string) ([]mapping, error) {
 	return out, rows.Err()
 }
 
-func (s *State) put(m mapping) error {
-	_, err := s.db.Exec(`INSERT INTO items (item_id, kind, local_id, version, hash) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (item_id) DO UPDATE SET kind = excluded.kind, local_id = excluded.local_id,
-		version = excluded.version, hash = excluded.hash`, m.ItemID, m.Kind, m.LocalID, m.Version, m.Hash)
+func (s vaultState) put(m mapping) error {
+	_, err := s.db.Exec(`INSERT INTO links (vault_id, item_id, kind, local_id, version, hash) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (vault_id, item_id) DO UPDATE SET kind = excluded.kind, local_id = excluded.local_id,
+		version = excluded.version, hash = excluded.hash`, s.id, m.ItemID, m.Kind, m.LocalID, m.Version, m.Hash)
 	return err
 }
 
-func (s *State) remove(itemID string) error {
-	_, err := s.db.Exec(`DELETE FROM items WHERE item_id = ?`, itemID)
+func (s vaultState) remove(itemID string) error {
+	_, err := s.db.Exec(`DELETE FROM links WHERE vault_id = ? AND item_id = ?`, s.id, itemID)
 	return err
 }
 
-func (s *State) pendingItems() ([]RemoteItem, error) {
-	rows, err := s.db.Query(`SELECT item FROM pending`)
+func (s vaultState) pendingItems() ([]RemoteItem, error) {
+	rows, err := s.db.Query(`SELECT item FROM waiting WHERE vault_id = ?`, s.id)
 	if err != nil {
 		return nil, err
 	}
@@ -185,23 +284,23 @@ func (s *State) pendingItems() ([]RemoteItem, error) {
 	return out, rows.Err()
 }
 
-func (s *State) setPending(it RemoteItem) error {
+func (s vaultState) setPending(it RemoteItem) error {
 	raw, err := json.Marshal(it)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO pending (item_id, item) VALUES (?, ?) ON CONFLICT (item_id) DO UPDATE SET item = excluded.item`,
-		it.ID, string(raw))
+	_, err = s.db.Exec(`INSERT INTO waiting (vault_id, item_id, item) VALUES (?, ?, ?)
+		ON CONFLICT (vault_id, item_id) DO UPDATE SET item = excluded.item`, s.id, it.ID, string(raw))
 	return err
 }
 
-func (s *State) dropPending(itemID string) error {
-	_, err := s.db.Exec(`DELETE FROM pending WHERE item_id = ?`, itemID)
+func (s vaultState) dropPending(itemID string) error {
+	_, err := s.db.Exec(`DELETE FROM waiting WHERE vault_id = ? AND item_id = ?`, s.id, itemID)
 	return err
 }
 
 // forgetMissing drops the links of kind whose local record is gone, so the next full pull brings those records back.
-func (s *State) forgetMissing(kind string, present map[int64]bool) error {
+func (s vaultState) forgetMissing(kind string, present map[int64]bool) error {
 	maps, err := s.all(kind)
 	if err != nil {
 		return err
@@ -218,7 +317,7 @@ func (s *State) forgetMissing(kind string, present map[int64]bool) error {
 
 // Reset forgets everything (after signing out), so the next sign-in starts clean.
 func (s *State) Reset() error {
-	_, err := s.db.Exec(`DELETE FROM items; DELETE FROM meta; DELETE FROM pending; DELETE FROM remote;`)
+	_, err := s.db.Exec(clearAll)
 	return err
 }
 
