@@ -189,6 +189,7 @@ func TestTeamRights(t *testing.T) {
 	}
 	rotate := TeamRecord{Type: TeamRotateKey, Vault: vaultA, KeyGen: 2, KeyCheck: hash, VaultName: []byte("x")}
 	all := []person{w.owner, w.admin, w.writer, w.reader, x}
+	cases := newTeamCases(w.log)
 	for _, tc := range []struct {
 		name    string
 		r       TeamRecord
@@ -224,7 +225,9 @@ func TestTeamRights(t *testing.T) {
 	} {
 		for _, p := range all {
 			before := w.team.Seq()
-			_, err := w.team.Apply(forge(t, p, w.next(p, tc.r)))
+			rec := forge(t, p, w.next(p, tc.r))
+			_, err := w.team.Apply(rec)
+			cases.add(tc.name+" by "+p.acct, rec.Body, err)
 			want := slices.ContainsFunc(tc.allowed, func(a person) bool { return a.acct == p.acct })
 			if (err == nil) != want {
 				t.Errorf("%s by %s: %v, want allowed = %v", tc.name, p.acct, err, want)
@@ -237,6 +240,8 @@ func TestTeamRights(t *testing.T) {
 			}
 		}
 	}
+
+	cases.write(t, "team-rights.json")
 
 	// Signed by one, in the name of another.
 	r := w.next(w.owner, TeamRecord{Type: TeamDelete})
@@ -263,6 +268,7 @@ func TestTeamRecordForm(t *testing.T) {
 		_, err = w.team.Apply(SignedRecord{Body: []byte(body), Sig: sig})
 		return err
 	}
+	cases := newTeamCases(w.log)
 	b, _ := json.Marshal(good)
 	body := string(b)
 	if err := raw(body); err != nil {
@@ -281,11 +287,30 @@ func TestTeamRecordForm(t *testing.T) {
 		"trailing data":            body + "{}",
 		"not JSON":                 "x",
 		"huge":                     body + strings.Repeat(" ", maxTeamRecord),
+		"half a character":         strings.Replace(body, `New`, `a\ud800`, 1),
+		"number with a point":      strings.Replace(body, `"v":1`, `"v":1.0`, 1),
+		"unescaped sign":           strings.Replace(body, `New`, `a&b`, 1),
+		"needless escape":          strings.Replace(body, `New`, `\u004eew`, 1),
+		"space at the end":         strings.Replace(body, `New`, `New `, 1),
+		"empty field":              strings.Replace(body, `"name":"New"`, `"name":"New","account":""`, 1),
+		"null field":               strings.Replace(body, `"name":"New"`, `"name":"New","account":null`, 1),
 	} {
-		if err := raw(s); !errors.Is(err, ErrTeamLog) {
+		err := raw(s)
+		cases.add(name, []byte(s), err)
+		if !errors.Is(err, ErrTeamLog) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	for name, n := range map[string]string{"signs": "<R&D> \"x\" \\ /", "Georgian": "გუნდი №1", "emoji": "Ops 🚀", "60 letters": strings.Repeat("ა", 60),
+		"other spaces": "a\u00a0b\u3000c", "\ufffd": "a\ufffdb"} {
+		b, _ := json.Marshal(w.next(w.owner, TeamRecord{Type: TeamRename, Name: n}))
+		err := raw(string(b))
+		cases.add("name with "+name, b, err)
+		if err != nil {
+			t.Errorf("name with %s: %v", name, err)
+		}
+	}
+	cases.write(t, "team-form.json")
 	for name, s := range map[string]string{
 		"newer format": strings.Replace(body, `"v":1`, `"v":2`, 1),
 		"newer type":   strings.Replace(body, `"type":"rename"`, `"type":"set color"`, 1),
@@ -837,6 +862,42 @@ func writeTeamVector(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, append(raw, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// teamCases are records with the verdict of this package, for the server's tests: it has its own copy of the rules, and
+// must never take a record that the apps refuse (that would stop the team for good). TEAM_CASES names the folder.
+type teamCases struct {
+	Log   []SignedRecord
+	Cases []teamCase
+}
+
+type teamCase struct {
+	Name string
+	Body []byte
+	OK   bool
+}
+
+func newTeamCases(log []SignedRecord) *teamCases { return &teamCases{Log: slices.Clone(log)} }
+
+func (c *teamCases) add(name string, body []byte, err error) {
+	if len(body) < maxTeamRecord {
+		c.Cases = append(c.Cases, teamCase{name, body, err == nil})
+	}
+}
+
+func (c *teamCases) write(t *testing.T, name string) {
+	t.Helper()
+	dir := os.Getenv("TEAM_CASES")
+	if dir == "" {
+		return
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

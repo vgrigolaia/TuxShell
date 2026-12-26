@@ -213,14 +213,21 @@ func (m TeamMember) HasEmail(email string) bool {
 
 var idRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 
+// hiddenRunes are characters nobody can see: controls, zero-width ones and those that change the text direction. It's
+// a fixed list, not unicode.IsPrint, because every client and the server must judge a record the same way forever, and
+// Go's tables change with each Unicode version. The server has the same list (teamlog.ts).
+var hiddenRunes = &unicode.RangeTable{
+	R16: []unicode.Range16{
+		{0x0000, 0x001f, 1}, {0x007f, 0x009f, 1}, {0x00ad, 0x00ad, 1}, {0x061c, 0x061c, 1}, {0x180e, 0x180e, 1},
+		{0x200b, 0x200f, 1}, {0x2028, 0x202e, 1}, {0x2060, 0x206f, 1}, {0xfeff, 0xfeff, 1}, {0xfff9, 0xfffb, 1},
+	},
+	R32: []unicode.Range32{{0xe0000, 0xe0fff, 1}},
+}
+
 func checkName(s string) error {
-	if s == "" || s != strings.TrimSpace(s) || !utf8.ValidString(s) || utf8.RuneCountInString(s) > maxTeamName {
+	if s == "" || s != strings.Trim(s, " ") || !utf8.ValidString(s) || utf8.RuneCountInString(s) > maxTeamName ||
+		strings.ContainsFunc(s, func(r rune) bool { return unicode.Is(hiddenRunes, r) }) {
 		return badLog("bad name")
-	}
-	for _, r := range s {
-		if !unicode.IsPrint(r) { // also the characters that change the text direction
-			return badLog("bad name")
-		}
 	}
 	return nil
 }
