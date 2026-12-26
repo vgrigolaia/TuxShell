@@ -51,7 +51,7 @@ var ErrLocked = errors.New("TuxShell is locked")
 
 // What the computer offers for unlocking with its own login (Status.System).
 const (
-	SystemLogin   = "login"   // Linux: polkit asks for this user's password or fingerprint
+	SystemLogin   = "login"   // the computer's password (Linux: polkit, also a fingerprint; macOS without Touch ID)
 	SystemTouchID = "touchid" // macOS: Touch ID or the Mac's password
 )
 

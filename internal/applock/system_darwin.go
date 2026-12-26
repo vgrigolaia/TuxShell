@@ -2,15 +2,20 @@ package applock
 
 /*
 #cgo CFLAGS: -x objective-c -fobjc-arc
-#cgo LDFLAGS: -framework Foundation -framework LocalAuthentication
+#cgo LDFLAGS: -framework Foundation -framework LocalAuthentication -framework AppKit
 #import <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
 #import <LocalAuthentication/LocalAuthentication.h>
 #include <stdlib.h>
 
+// 2 Touch ID (or the password), 1 only the Mac's password, 0 neither.
 static int tsCanAuth(void) {
 	@autoreleasepool {
 		LAContext *c = [[LAContext alloc] init];
-		return [c canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:nil] ? 1 : 0;
+		if (![c canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:nil]) {
+			return 0;
+		}
+		return [c canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics error:nil] ? 2 : 1;
 	}
 }
 
@@ -34,6 +39,21 @@ static int tsAuth(const char *reason) {
 		return result;
 	}
 }
+extern void tsScreenLocked(void); // Go, watch_darwin.go
+
+// The screen lock is announced on the distributed notification center; sleep and switching to another user on the
+// workspace's. Blocks run on the main queue, which the app's run loop serves. Defined here, not in watch_darwin.go:
+// a file with //export may only declare C functions in its preamble.
+void tsWatchScreen(void) {
+	NSOperationQueue *q = [NSOperationQueue mainQueue];
+	[[NSDistributedNotificationCenter defaultCenter] addObserverForName:@"com.apple.screenIsLocked" object:nil queue:q
+	                                                         usingBlock:^(NSNotification *n) { tsScreenLocked(); }];
+	NSNotificationCenter *ws = [[NSWorkspace sharedWorkspace] notificationCenter];
+	[ws addObserverForName:NSWorkspaceWillSleepNotification object:nil queue:q
+	            usingBlock:^(NSNotification *n) { tsScreenLocked(); }];
+	[ws addObserverForName:NSWorkspaceSessionDidResignActiveNotification object:nil queue:q
+	            usingBlock:^(NSNotification *n) { tsScreenLocked(); }];
+}
 */
 import "C"
 
@@ -46,8 +66,11 @@ import (
 // Unlocking with Touch ID or the Mac's login password (LocalAuthentication, "device owner" policy).
 
 func systemUnlockKind() string {
-	if C.tsCanAuth() == 1 {
+	switch C.tsCanAuth() {
+	case 2:
 		return SystemTouchID
+	case 1:
+		return SystemLogin // the Mac's password only (no Touch ID, or none set up)
 	}
 	return ""
 }
@@ -61,6 +84,6 @@ func systemAuth(_ context.Context) error {
 	case 3:
 		return errSystemCancelled
 	default:
-		return errors.New("Touch ID or the Mac's password wasn't confirmed")
+		return errors.New("the Mac's login wasn't confirmed")
 	}
 }
