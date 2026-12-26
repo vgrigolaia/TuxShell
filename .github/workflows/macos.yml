@@ -19,6 +19,13 @@ on:
         description: "Add the .dmg to this release, e.g. v1.4.1 (empty: build only)"
         required: false
         default: ""
+  # Called by macos-changes.yml when a push changes macOS files.
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -37,7 +44,7 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.26.x"
+          go-version: "1.27.x"
           check-latest: true
 
       - name: Compile Assets.car
@@ -68,9 +75,9 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          # The newest 1.26 patch: go.mod's "go 1.26.0" is only the minimum, and
+          # The newest 1.27 patch: go.mod's "go 1.27.0" is only the minimum, and
           # the tools below need newer patches (Task v3.54.0 needs 1.26.4).
-          go-version: "1.26.x"
+          go-version: "1.27.x"
           check-latest: true
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

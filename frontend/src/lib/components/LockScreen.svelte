@@ -38,8 +38,12 @@
     })
     others.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
     const t = setInterval(() => (now = Date.now()), 500)
-    // Focus back to the password box when the window comes back.
-    const refocus = () => input?.focus()
+    // Focus back to the password box when the window comes back (or ask the computer's login, the first time).
+    const refocus = () => {
+      input?.focus()
+      askOnce()
+    }
+    askOnce()
     window.addEventListener('focus', refocus)
     return () => {
       others.disconnect()
@@ -59,8 +63,38 @@
     if (error) input?.focus()
   }
 
+  const system = $derived(appLock.status.options.systemUnlock ? appLock.status.system : '')
+  // The computer's login is the default: the lock screen asks for it once by itself, when TuxShell has the focus
+  // (not while nobody is there to answer). Cancelling it leaves the password and the button.
+  const preferSystem = $derived(!!system && appLock.status.options.preferSystem)
+  let asked = false
+  function askOnce() {
+    if (asked || !preferSystem || !document.hasFocus()) return
+    asked = true
+    void unlockWithSystem()
+  }
+
+  async function unlockWithSystem() {
+    if (busy) return
+    busy = true
+    error = await appLock.unlockWithSystem()
+    busy = false
+    if (error) input?.focus()
+  }
+
   const wc = 'no-drag grid size-[30px] place-items-center rounded-[10px] bg-hop text-muted transition-colors hover:text-fg'
 </script>
+
+{#snippet systemButton(main: boolean)}
+  <button
+    type="button"
+    class="h-[42px] rounded-[13px] px-4 text-sm font-semibold disabled:opacity-50 {main
+      ? 'bg-accent text-on-accent hover:bg-accent/90'
+      : 'border border-strong bg-panel hover:bg-raised'}"
+    disabled={busy}
+    onclick={unlockWithSystem}>{system === 'touchid' ? 'Use Touch ID' : "Use the computer's login"}</button
+  >
+{/snippet}
 
 <!-- Esc can't close it; if anything closes it anyway while locked, it opens again. -->
 <dialog
@@ -87,8 +121,13 @@
       <div class="grid justify-items-center gap-3">
         <Logo size={48} />
         <h1 id="{id}-title" class="flex items-center gap-2 text-lg font-bold"><Icon name="lock" size={17} /> TuxShell is locked</h1>
-        <p class="text-sm text-muted">Type the app lock password. Your open sessions keep running.</p>
+        <p class="text-sm text-muted">
+          {preferSystem
+            ? `Confirm it's you with ${system === 'touchid' ? 'Touch ID' : "the computer's login"}, or type the app lock password.`
+            : 'Type the app lock password.'} Your open sessions keep running.
+        </p>
       </div>
+      {#if preferSystem}{@render systemButton(true)}{/if}
       <label class="grid gap-1.5 text-left text-xs font-medium text-muted"
         >Password
         <input
@@ -107,9 +146,12 @@
       </p>
       <button
         type="submit"
-        class="h-[42px] rounded-[13px] bg-accent px-[18px] text-sm font-bold text-on-accent hover:bg-accent/90 disabled:opacity-50"
+        class="h-[42px] rounded-[13px] px-[18px] text-sm font-bold disabled:opacity-50 {preferSystem
+          ? 'border border-strong bg-panel hover:bg-raised'
+          : 'bg-accent text-on-accent hover:bg-accent/90'}"
         disabled={busy || !password || wait > 0}>{busy ? 'Checking…' : 'Unlock'}</button
       >
+      {#if system && !preferSystem}{@render systemButton(false)}{/if}
       <p class="text-xs leading-relaxed text-subtle">
         Forgot it? Quit TuxShell and delete <span class="font-mono">applock.json</span> from its settings folder; the lock turns off.
       </p>
