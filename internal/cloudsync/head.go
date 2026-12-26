@@ -65,7 +65,7 @@ func entryOf(itemID string, version, keyGen uint64, sealed []byte) e2e.HeadEntry
 
 // checkHead checks the head served with a pull that reached cursor. It records the newest head seq seen.
 func (e *Engine) checkHead(raw string, cursor int64) error {
-	v := e.Session.Personal
+	v := e.Vault
 	seen, err := e.State.headSeq(v.ID)
 	if err != nil {
 		return err
@@ -117,7 +117,7 @@ func (e *Engine) checkHead(raw string, cursor int64) error {
 // signHead signs the vault at cursor, when the served head is older. It needs the whole vault in the remote table.
 // A head_stale answer means another computer wrote meanwhile; its own head will cover this.
 func (e *Engine) signHead(ctx context.Context, cursor int64) error {
-	v := e.Session.Personal
+	v := e.Vault
 	if cursor <= 0 || e.headSeq >= uint64(cursor) {
 		return nil
 	}

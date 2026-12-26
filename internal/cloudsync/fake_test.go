@@ -31,6 +31,7 @@ type fakeServer struct {
 	// verified at once, as most tests don't care).
 	requireVerify bool
 	codesSent     int
+	shared        map[string]bool // vaults every account may use, besides its own
 	// lieVersion makes item writes answer a version other than the one written.
 	lieVersion bool
 	// stuckCursor makes the change list say "more" without moving the cursor.
@@ -215,7 +216,7 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/vaults/"), "/")
 		v, ok := f.vaults[parts[0]]
-		if !ok || f.accounts[email].vaultID != parts[0] {
+		if !ok || (f.accounts[email].vaultID != parts[0] && !f.shared[parts[0]]) {
 			fail(w, 404, "no_vault")
 			return
 		}

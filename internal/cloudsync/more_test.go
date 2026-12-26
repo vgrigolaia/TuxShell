@@ -201,7 +201,7 @@ func TestGroupOrder(t *testing.T) {
 		t.Fatalf("a order %v", got)
 	}
 	for _, c := range []*computer{a, b} {
-		if maps, _ := c.engine.State.all(KindGroupOrder); len(maps) != 1 {
+		if maps, _ := c.engine.links().all(KindGroupOrder); len(maps) != 1 {
 			t.Fatalf("group order links %+v", maps)
 		}
 	}
@@ -223,8 +223,8 @@ func TestTunnelWithoutHostIsLeftOut(t *testing.T) {
 	a.sync(t)
 	// A tunnel whose host item b doesn't know (b hasn't synced the host) is skipped, not an error.
 	l := AppLocal{Store: b.store, Settings: b.prefs}
-	data, _ := tunnelPayload(a.tunnels(t)[0], stateRefs{a.engine.State})
-	if _, err := l.Put(KindTunnel, 0, data, stateRefs{b.engine.State}); err != ErrSkip {
+	data, _ := tunnelPayload(a.tunnels(t)[0], a.engine.refs())
+	if _, err := l.Put(KindTunnel, 0, data, b.engine.refs()); err != ErrSkip {
 		t.Fatalf("Put = %v, want ErrSkip", err)
 	}
 	b.sync(t)

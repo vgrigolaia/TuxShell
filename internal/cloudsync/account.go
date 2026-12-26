@@ -12,6 +12,9 @@ import (
 	"github.com/vgrigolaia/tuxshell/internal/e2e"
 )
 
+// vaultPersonal is the Kind of the one vault every account has, for its own computers.
+const vaultPersonal = "personal"
+
 // Vault is a vault this session can read, with its key.
 type Vault struct {
 	ID     string
@@ -139,7 +142,7 @@ func loginWithKeys(ctx context.Context, c *Client, email string, keys e2e.Accoun
 	}
 	s := &Session{Email: email, AccountID: r.AccountID, ExpiresAt: r.ExpiresAt, Identity: id, EmailVerified: r.EmailVerified, keys: keys}
 	for _, v := range r.Vaults {
-		if v.Kind != "personal" {
+		if v.Kind != vaultPersonal {
 			continue // team vaults come with the team features
 		}
 		w, err := b64.DecodeString(v.Wrapped)

@@ -53,7 +53,7 @@ func TestServerCantFakeDeletion(t *testing.T) {
 	a.add(t, "web", "10.0.0.1")
 	a.sync(t)
 	b.sync(t)
-	maps, _ := b.engine.State.all(KindHost)
+	maps, _ := b.engine.links().all(KindHost)
 	if len(maps) != 1 {
 		t.Fatalf("maps %+v", maps)
 	}
