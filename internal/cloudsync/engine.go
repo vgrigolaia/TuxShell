@@ -104,6 +104,9 @@ func (e *Engine) Sync(ctx context.Context) error {
 		if err := e.pull(ctx); err != nil {
 			return fmt.Errorf("pull: %w", err)
 		}
+		if v.ReadOnly {
+			return nil
+		}
 		e.wrote = false
 		err := e.push(ctx)
 		if IsCode(err, "version_conflict") {
@@ -314,7 +317,7 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 		cur, exists = recs[m.LocalID]
 	}
 	// cur nil: the record exists here but can't be compared yet (its host has no item); it counts as unchanged.
-	editedHere := exists && cur != nil && hashOf(cur) != m.Hash
+	editedHere := !e.Vault.ReadOnly && exists && cur != nil && hashOf(cur) != m.Hash
 
 	if env.Deleted {
 		if known && m.Kind != env.Kind {

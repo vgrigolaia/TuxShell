@@ -21,6 +21,9 @@ type Vault struct {
 	Kind   string
 	KeyGen uint64
 	Key    e2e.VaultKey
+	// ReadOnly: this account may read the vault but not change it. Nothing is sent, and what others change always
+	// replaces what is here.
+	ReadOnly bool
 }
 
 // Session is a signed-in account: the token for the server and the keys to read the data. It lives only in memory;
