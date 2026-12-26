@@ -1,26 +1,6 @@
 package applock
 
-/*
-#cgo CFLAGS: -x objective-c -fobjc-arc
-#cgo LDFLAGS: -framework Foundation -framework AppKit
-#import <Foundation/Foundation.h>
-#import <AppKit/AppKit.h>
-
-extern void tsScreenLocked(void);
-
-// The screen lock is announced on the distributed notification center; sleep and switching to another user on the
-// workspace's. Blocks run on the main queue, which the app's run loop serves.
-static void tsWatchScreen(void) {
-	NSOperationQueue *q = [NSOperationQueue mainQueue];
-	[[NSDistributedNotificationCenter defaultCenter] addObserverForName:@"com.apple.screenIsLocked" object:nil queue:q
-	                                                         usingBlock:^(NSNotification *n) { tsScreenLocked(); }];
-	NSNotificationCenter *ws = [[NSWorkspace sharedWorkspace] notificationCenter];
-	[ws addObserverForName:NSWorkspaceWillSleepNotification object:nil queue:q
-	            usingBlock:^(NSNotification *n) { tsScreenLocked(); }];
-	[ws addObserverForName:NSWorkspaceSessionDidResignActiveNotification object:nil queue:q
-	            usingBlock:^(NSNotification *n) { tsScreenLocked(); }];
-}
-*/
+// void tsWatchScreen(void); // defined in system_darwin.go
 import "C"
 
 import (
