@@ -87,8 +87,12 @@ type Service struct {
 	kitKey  *e2e.SecretKey // loaded from an Emergency Kit file for the next sign-in; never sent to the frontend
 	// signUpKey: kitKey is the new account's key (sign-in failed right after sign-up); its kit isn't saved yet.
 	signUpKey bool
-	// allowDeletes lets the next sync delete what the user confirmed (ConfirmDeletions).
-	allowDeletes bool
+	// allowDeletes has the vaults whose next sync may delete what the user confirmed (allowDeletions).
+	allowDeletes map[string]bool
+	teamStatus   map[string]vaultStatus // by vault id
+	// teams lists the team vaults of a session. nil until TuxShell can check a team's keys: only the personal vault
+	// syncs then.
+	teams func(*Session) []vaultSync
 
 	syncMu sync.Mutex // one sync at a time
 	kick   chan struct{}
@@ -393,7 +397,10 @@ func (s *Service) signIn(ctx context.Context, c *Client, server, email, password
 		}
 	}
 	s.mu.Lock()
-	s.saved, s.client, s.session, s.allowDeletes = a, c, sess, false
+	s.saved, s.client, s.session, s.allowDeletes = a, c, sess, nil
+	if !same {
+		s.teamStatus = nil
+	}
 	s.mu.Unlock()
 	s.syncMu.Unlock()
 	s.update(func(st *Status) {
@@ -445,38 +452,23 @@ func (s *Service) ensure(ctx context.Context, force bool) (*Client, *Session, er
 	return c, sess, nil
 }
 
+// run syncs every vault. The error is the personal vault's or the account's; a team vault's is in teamStatus.
 func (s *Service) run(ctx context.Context) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 	if s.Status().NeedsPassword {
 		return errNeedsPassword
 	}
-	c, sess, err := s.ensure(ctx, false)
-	if errors.Is(err, errSignedOut) {
-		return err
+	s.mu.Lock()
+	signedOut := s.saved == nil
+	s.mu.Unlock()
+	if signedOut {
+		return errSignedOut
 	}
 	s.update(func(st *Status) { st.Syncing = true })
-	s.mu.Lock()
-	allow := s.allowDeletes
-	s.mu.Unlock()
-	applied := 0
-	if err == nil {
-		e := &Engine{Client: c, Session: sess, Vault: sess.Personal, State: s.state, Local: s.local, AllowDeletes: allow}
-		err = e.Sync(ctx)
-		applied = e.Applied
-		if IsCode(err, "no_session") { // the token expired: sign in again with the saved keys, once
-			if c, sess, err = s.ensure(ctx, true); err == nil {
-				e = &Engine{Client: c, Session: sess, Vault: sess.Personal, State: s.state, Local: s.local, AllowDeletes: allow}
-				err = e.Sync(ctx)
-				applied += e.Applied
-			}
-		}
-	}
-	if err == nil && allow {
-		s.mu.Lock()
-		s.allowDeletes = false // a confirmation is for the deletions it was asked about
-		s.mu.Unlock()
-	}
+	res := s.syncAll(ctx)
+	s.noteTeams(res.teams)
+	err := res.err
 	var md *MassDeleteError
 	mass := errors.As(err, &md)
 	s.update(func(st *Status) {
@@ -492,11 +484,11 @@ func (s *Service) run(ctx context.Context) error {
 		if mass {
 			st.DeleteKind, st.DeleteCount = md.Kind, md.Count
 		}
-		if err == nil {
+		if res.personal {
 			st.LastSync = time.Now().UnixMilli()
 		}
 	})
-	if applied > 0 {
+	if res.applied > 0 {
 		s.emit(EventChanged, nil)
 	}
 	return err
@@ -629,9 +621,7 @@ func (s *Service) ConfirmDeletions(ctx context.Context) error {
 	if err := applock.Guard(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	s.allowDeletes = true
-	s.mu.Unlock()
+	s.allowDeletions("")
 	return s.SyncNow(ctx)
 }
 
@@ -641,13 +631,7 @@ func (s *Service) RestoreDeleted(ctx context.Context) error {
 	if err := applock.Guard(); err != nil {
 		return err
 	}
-	s.syncMu.Lock()
-	_, sess, err := s.ensure(ctx, false)
-	if err == nil {
-		err = RestoreMissing(s.local, s.state, sess.Personal.ID)
-	}
-	s.syncMu.Unlock()
-	if err != nil {
+	if err := s.restoreDeleted(ctx, ""); err != nil {
 		return errors.New(friendly(err))
 	}
 	return s.SyncNow(ctx)
@@ -699,7 +683,7 @@ func (s *Service) SignOut(ctx context.Context) error {
 func (s *Service) forget() error {
 	s.mu.Lock()
 	s.saved, s.client, s.session, s.kitKey = nil, nil, nil, nil
-	s.signUpKey, s.allowDeletes = false, false
+	s.signUpKey, s.allowDeletes, s.teamStatus = false, nil, nil
 	s.mu.Unlock()
 	if err := s.kr.Delete(keyringService, s.entry); err != nil && !strings.Contains(err.Error(), "not found") {
 		return err
