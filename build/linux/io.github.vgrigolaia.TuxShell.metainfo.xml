@@ -92,6 +92,11 @@
   </branding>
 
   <releases>
+    <release version="1.11.0" date="2026-12-26">
+      <description>
+        <p>Sync (beta) keeps your hosts, snippets, tunnels and saved layouts the same on every computer you sign in on. It is end-to-end encrypted, free for your own computers and off until you sign in; saved passwords and SSH keys never leave the computer. The app lock can also open with your computer's own login or fingerprint, and on macOS with Touch ID, and there it now locks when the screen locks.</p>
+      </description>
+    </release>
     <release version="1.10.0" date="2026-12-25">
       <description>
         <p>An optional app lock: set a password in Preferences, Security, and TuxShell hides behind it when it opens, after a while without use, when the screen locks or the computer sleeps, or when you press the lock button. Running sessions keep going while it is locked.</p>

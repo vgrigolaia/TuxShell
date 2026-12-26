@@ -1,12 +1,19 @@
 package settings
 
-import "strings"
+import (
+	"crypto/rand"
+	"encoding/binary"
+	"strings"
+)
 
 // Layout is a saved set of tabs that opens in one go (Home → Layouts, Ctrl+K).
 // It names what each pane runs, never anything typed or shown in it.
 type Layout struct {
+	// ID stays the same when the layout is renamed or changed, so sync can tell it apart from a new one. Go fills it
+	// in; it fits in a JavaScript number.
+	ID   int64  `json:"id,omitempty"`
 	Name string `json:"name"`
-	// Startup opens this layout when TuxShell starts (at most one has it).
+	// Startup opens this layout when TuxShell starts (at most one has it). It belongs to this computer: sync leaves it.
 	Startup bool        `json:"startup"`
 	Tabs    []LayoutTab `json:"tabs"`
 }
@@ -64,6 +71,7 @@ const (
 func cleanLayouts(in []Layout) []Layout {
 	out := []Layout{}
 	seen := map[string]bool{}
+	ids := map[int64]bool{}
 	startup := false
 	for _, l := range in {
 		l.Name = strings.TrimSpace(l.Name)
@@ -86,6 +94,10 @@ func cleanLayouts(in []Layout) []Layout {
 		}
 		startup = startup || l.Startup
 		seen[key] = true
+		for l.ID <= 0 || l.ID > maxLayoutID || ids[l.ID] {
+			l.ID = newLayoutID()
+		}
+		ids[l.ID] = true
 		out = append(out, l)
 	}
 	return out
@@ -154,6 +166,15 @@ func okTree(n *LayoutNode, panes int) bool {
 	return walk(n, 0) && len(seen) == panes
 }
 
+// maxLayoutID keeps ids exact in JavaScript numbers (2^53 - 1).
+const maxLayoutID = 1<<53 - 1
+
+func newLayoutID() int64 {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return int64(binary.LittleEndian.Uint64(b[:])&maxLayoutID) | 1
+}
+
 // okPane keeps the values ssh will see plain; they're validated again (like
 // any host or target) when the pane connects.
 func okPane(p LayoutPane) bool {
@@ -161,7 +182,9 @@ func okPane(p LayoutPane) bool {
 	case "shell":
 		return true
 	case "host", "rdp":
-		return p.HostID > 0 && okText(p.User) && !strings.HasPrefix(p.User, "-")
+		// HostID 0: the host was deleted (or isn't on this computer, for a synced layout); the pane is skipped when
+		// the layout opens.
+		return p.HostID >= 0 && okText(p.User) && !strings.HasPrefix(p.User, "-")
 	case "target":
 		return p.Target != "" && okText(p.Target) && !strings.HasPrefix(p.Target, "-")
 	}

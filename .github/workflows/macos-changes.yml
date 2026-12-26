@@ -1,0 +1,26 @@
+# Runs the macOS build (macos.yml) for pushes that change macOS files, on any
+# branch macos.yml doesn't already build. A separate file, because a paths
+# filter in macos.yml would also apply to its release/* branches.
+name: macOS changes
+
+on:
+  push:
+    branches-ignore: [main, feature/macos, "release/*"]
+    paths:
+      - "**/*_darwin.go"
+      - "**/*_darwin_test.go"
+      - "build/darwin/**"
+      - "build/appicon.icon/**"
+      - ".github/workflows/macos.yml"
+      - ".github/workflows/macos-changes.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    uses: ./.github/workflows/macos.yml
+    # macos.yml's release job asks for this, and GitHub refuses the call without
+    # it. That job is skipped here (no tag); the build keeps a read-only token.
+    permissions:
+      contents: write

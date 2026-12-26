@@ -478,3 +478,28 @@ func TestRenameGroup(t *testing.T) {
 		t.Fatalf("line break: %v", err)
 	}
 }
+
+func TestOnChange(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "hosts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	n := 0
+	s.OnChange = func() { n++ }
+	h, _ := s.Save(Host{Name: "a", Hostname: "10.0.0.1"})
+	_, _ = s.Save(Host{Name: "a", Hostname: "10.0.0.2"}) // name taken: no change
+	_ = s.MoveHost(h.ID, "g", 0)
+	_, _ = s.RenameGroup("g", "h")
+	_ = s.SetPasswordSaved(h.ID, true) // local-only
+	sn, _ := s.SaveSnippet(Snippet{Name: "x", Command: "ls"})
+	_ = s.DeleteSnippet(sn.ID)
+	tn, _ := s.SaveTunnel(Tunnel{HostID: h.ID, Kind: "dynamic", BindPort: 1080})
+	tn.BindPort = 1081
+	_, _ = s.SaveTunnel(tn)
+	_ = s.DeleteTunnel(tn.ID)
+	_ = s.Delete(h.ID)
+	if n != 9 {
+		t.Fatalf("OnChange ran %d times, want 9", n)
+	}
+}

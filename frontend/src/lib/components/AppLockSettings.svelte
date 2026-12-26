@@ -41,7 +41,12 @@
     if (st.enabled && !edited) opts = { ...st.options }
   })
   const optionsChanged = $derived(
-    st.enabled && (opts.startup !== st.options.startup || opts.idleMinutes !== st.options.idleMinutes || opts.onScreenLock !== st.options.onScreenLock),
+    st.enabled &&
+      (opts.startup !== st.options.startup ||
+        opts.idleMinutes !== st.options.idleMinutes ||
+        opts.onScreenLock !== st.options.onScreenLock ||
+        opts.systemUnlock !== st.options.systemUnlock ||
+        opts.preferSystem !== st.options.preferSystem),
   )
 
   function open(f: typeof form) {
@@ -103,11 +108,42 @@
       </select>
     </label>
   </div>
-  {#if !isMac}
-    <label class="{check} mt-3">
-      <input type="checkbox" class="mt-0.5 accent-accent" bind:checked={opts.onScreenLock} onchange={() => (edited = true)} />
-      <span>Lock when the screen locks or the computer sleeps</span>
+  <label class="{check} mt-3">
+    <input type="checkbox" class="mt-0.5 accent-accent" bind:checked={opts.onScreenLock} onchange={() => (edited = true)} />
+    <span>Lock when the screen locks or the computer sleeps</span>
+  </label>
+  {#if st.system}
+    <label class="{check} mt-2">
+      <input
+        type="checkbox"
+        class="mt-0.5 accent-accent"
+        bind:checked={opts.systemUnlock}
+        onchange={() => {
+          edited = true
+          if (!opts.systemUnlock) opts.preferSystem = false
+        }}
+      />
+      <span>
+        {st.system === 'touchid' ? "Also unlock with Touch ID or the Mac's password" : "Also unlock with your computer's login (its password or a fingerprint)"}
+        <span class={hint}>Anyone who knows your computer's password can then open TuxShell. Changing these options still needs the lock password.</span>
+      </span>
     </label>
+    {#if opts.systemUnlock}
+      <fieldset class="mt-2 ml-6">
+        <legend class={label}>Unlock by default with</legend>
+        <div class="flex flex-wrap gap-x-5 gap-y-1.5">
+          <label class={check}>
+            <input type="radio" class="mt-0.5 accent-accent" name="{id}-default" value={true} bind:group={opts.preferSystem} onchange={() => (edited = true)} />
+            <span>{st.system === 'touchid' ? 'Touch ID' : "The computer's login"}</span>
+          </label>
+          <label class={check}>
+            <input type="radio" class="mt-0.5 accent-accent" name="{id}-default" value={false} bind:group={opts.preferSystem} onchange={() => (edited = true)} />
+            <span>The lock password</span>
+          </label>
+        </div>
+        <span class={hint}>The default opens by itself when TuxShell locks; the other stays on the lock screen.</span>
+      </fieldset>
+    {/if}
   {/if}
 {/snippet}
 
