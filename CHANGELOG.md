@@ -13,6 +13,13 @@ All notable changes to TuxShell are listed here. Versions follow
   own computers; off until you sign in. Accounts can change their password or be deleted from the same page.
   Each computer signs the synced data after it changes it, so sync stops if the server serves an older copy or
   leaves records out.
+- App lock: unlock with the computer's own login if you turn it on (Linux: your password or fingerprint through
+  polkit, .deb and .rpm only; macOS: Touch ID or the Mac's password), and choose it or the lock password as the
+  default way to unlock.
+
+### Changed
+
+- App lock on macOS also locks when the screen locks, the Mac sleeps or you switch users.
 
 ## [1.10.0] - 2026-12-25
 

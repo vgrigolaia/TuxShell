@@ -336,10 +336,16 @@ you instead and says why.
 
 Preferences → Security → *App lock* (off by default) hides TuxShell behind a password of its own:
 when it opens (every time, the first time after you log in to the computer, or never), after a while
-without use, when the screen locks or the computer sleeps (Linux), or with the lock button in the title
-bar. Open sessions and tunnels keep running while it's locked; TuxShell refuses to open connections or
-show saved passwords and the clipboard history until it's unlocked. Changing its options or turning it
-off needs the password.
+without use, when the screen locks or the computer sleeps, or with the lock button in the title bar.
+Open sessions and tunnels keep running while it's locked; TuxShell refuses to open connections or show
+saved passwords and the clipboard history until it's unlocked. Changing its options or turning it off
+needs the password.
+
+It can also open with the computer's own login, if you turn that on: on Linux your password (or a
+fingerprint, where your login takes one) in the desktop's authentication dialog, with the .deb and .rpm
+packages (not the Flatpak or AppImage); on macOS Touch ID or the Mac's password. You choose which one is
+the default: the computer's login opens by itself when TuxShell locks, or the lock password stays first.
+Anyone who knows your computer's password can then open TuxShell.
 
 It keeps out someone at your unlocked computer. It doesn't encrypt your hosts: anyone who can read your
 files can see them, and can turn the lock off by deleting `applock.json` next to `settings.json`. The
