@@ -5,6 +5,8 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-26
+
 ### Added
 
 - Sync (beta, *Sync & Teams* in the sidebar): hosts, snippets, tunnels, saved layouts and the host group order
@@ -600,6 +602,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.11.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.11.0
 [1.10.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.10.0
 [1.9.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.9.1
 [1.9.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.9.0
