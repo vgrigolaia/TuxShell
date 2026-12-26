@@ -50,6 +50,9 @@ contents:
   # AppStream: name, icon, description and releases in GNOME Software / KDE Discover.
   - src: "./build/linux/io.github.vgrigolaia.TuxShell.metainfo.xml"
     dst: "/usr/share/metainfo/io.github.vgrigolaia.TuxShell.metainfo.xml"
+  # App lock: "Unlock with your computer's login" (polkit asks for the user's own password each time).
+  - src: "./build/linux/polkit/io.github.vgrigolaia.TuxShell.unlock.policy"
+    dst: "/usr/share/polkit-1/actions/io.github.vgrigolaia.TuxShell.unlock.policy"
   - src: "./LICENSE"
     dst: "/usr/share/licenses/tuxshell/LICENSE"
   # Debian keeps a package's license here (machine-readable copyright format).

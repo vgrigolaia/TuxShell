@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- TuxShell's app lock: "Unlock with your computer's login". It asks for the user's own password (or a fingerprint,
+     where the login takes one) every time, and grants nothing else. -->
+<policyconfig>
+  <vendor>TuxShell</vendor>
+  <vendor_url>https://tuxshell.io</vendor_url>
+  <icon_name>tuxshell</icon_name>
+  <action id="io.github.vgrigolaia.TuxShell.unlock">
+    <description>Unlock TuxShell</description>
+    <message>Confirm it's you to unlock TuxShell</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

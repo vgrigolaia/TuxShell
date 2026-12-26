@@ -19,6 +19,13 @@ on:
         description: "Add the .dmg to this release, e.g. v1.4.1 (empty: build only)"
         required: false
         default: ""
+  # Called by macos-changes.yml when a push changes macOS files.
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read

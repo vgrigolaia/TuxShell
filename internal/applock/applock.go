@@ -49,6 +49,18 @@ const (
 // ErrLocked is returned by guarded calls while the app is locked.
 var ErrLocked = errors.New("TuxShell is locked")
 
+// What the computer offers for unlocking with its own login (Status.System).
+const (
+	SystemLogin   = "login"   // the computer's password (Linux: polkit, also a fingerprint; macOS without Touch ID)
+	SystemTouchID = "touchid" // macOS: Touch ID or the Mac's password
+)
+
+// errSystemCancelled: the user closed the system's dialog. Not an error to show.
+var errSystemCancelled = errors.New("cancelled")
+
+// systemTimeout ends a system dialog nobody answers.
+const systemTimeout = 3 * time.Minute
+
 var locked atomic.Bool
 
 // Locked reports whether the app is locked now.
@@ -68,6 +80,12 @@ type Options struct {
 	Startup      string `json:"startup"`
 	IdleMinutes  int    `json:"idleMinutes"` // 0 = never
 	OnScreenLock bool   `json:"onScreenLock"`
+	// SystemUnlock offers unlocking with the computer's own login (see Status.System) besides the password. The
+	// password is still needed to change the options or turn the lock off.
+	SystemUnlock bool `json:"systemUnlock"`
+	// PreferSystem makes the computer's login the default way to unlock: the lock screen asks for it by itself.
+	// Only with SystemUnlock.
+	PreferSystem bool `json:"preferSystem"`
 }
 
 // DefaultOptions are offered when the lock is turned on.
@@ -82,6 +100,9 @@ func (o Options) check() error {
 	if o.IdleMinutes < 0 || o.IdleMinutes > maxIdle {
 		return errors.New("the idle time is out of range")
 	}
+	if o.PreferSystem && !o.SystemUnlock {
+		return errors.New("turn on unlocking with the computer's login first")
+	}
 	return nil
 }
 
@@ -92,6 +113,8 @@ type Status struct {
 	Options Options `json:"options"`
 	// RetryInMs is how long to wait before the next try after wrong passwords (0 = now).
 	RetryInMs int64 `json:"retryInMs"`
+	// System is what this computer offers for SystemUnlock: SystemLogin, SystemTouchID, or "" (nothing).
+	System string `json:"system"`
 }
 
 type kdf struct {
@@ -122,6 +145,10 @@ type Service struct {
 	bootID func() string
 	now    func() time.Time
 	emit   func(Status)
+	// system and systemAuth: unlocking with the computer's login (system_*.go; replaced in tests).
+	system     string
+	systemAuth func(context.Context) error
+	asking     atomic.Bool // a system dialog is open
 
 	mu           sync.Mutex
 	cfg          *config // nil = lock off
@@ -138,11 +165,13 @@ func NewService(dataDir, markerDir string, emit func(Status)) *Service {
 		markerDir = dataDir
 	}
 	s := &Service{
-		path:   filepath.Join(dataDir, "applock.json"),
-		marker: filepath.Join(markerDir, "tuxshell-unlocked-"+hex.EncodeToString(h[:6])),
-		bootID: bootID,
-		now:    time.Now,
-		emit:   emit,
+		path:       filepath.Join(dataDir, "applock.json"),
+		marker:     filepath.Join(markerDir, "tuxshell-unlocked-"+hex.EncodeToString(h[:6])),
+		bootID:     bootID,
+		now:        time.Now,
+		emit:       emit,
+		system:     systemUnlockKind(),
+		systemAuth: systemAuth,
 	}
 	s.load()
 	return s
@@ -171,7 +200,7 @@ func (s *Service) load() {
 }
 
 func (s *Service) status() Status {
-	st := Status{Enabled: s.cfg != nil, Locked: locked.Load()}
+	st := Status{Enabled: s.cfg != nil, Locked: locked.Load(), System: s.system}
 	if s.cfg != nil {
 		st.Options = s.cfg.Options
 	}
@@ -239,12 +268,23 @@ func (s *Service) verify(password string) error {
 	return nil
 }
 
+// checkSystem refuses SystemUnlock where the computer offers nothing for it.
+func (s *Service) checkSystem(o Options) error {
+	if o.SystemUnlock && s.system == "" {
+		return errors.New("this computer can't confirm its login for TuxShell")
+	}
+	return nil
+}
+
 // Enable turns the lock on with a new password. The app stays unlocked.
 func (s *Service) Enable(password string, opts Options) error {
 	if err := checkPassword(password); err != nil {
 		return err
 	}
 	if err := opts.check(); err != nil {
+		return err
+	}
+	if err := s.checkSystem(opts); err != nil {
 		return err
 	}
 	c, err := newConfig(password, opts)
@@ -281,11 +321,56 @@ func (s *Service) Unlock(password string) error {
 		done()
 		return err
 	}
+	err := s.open()
+	done := s.changed()
+	s.mu.Unlock()
+	done()
+	return err
+}
+
+// open unlocks after a confirmed password or system login. s.mu is held.
+func (s *Service) open() error {
+	s.failures, s.nextTry = 0, time.Time{}
 	locked.Store(false)
 	s.lastActivity = s.now()
 	s.cfg.Locked = false
 	s.newSession()
-	err := s.save()
+	return s.save()
+}
+
+// UnlockWithSystem opens the app after the computer's own login confirms it is this user (Options.SystemUnlock).
+// It returns when the system dialog is answered; a cancelled dialog returns nil and the app stays locked.
+func (s *Service) UnlockWithSystem() error {
+	s.mu.Lock()
+	if !locked.Load() {
+		s.mu.Unlock()
+		return nil
+	}
+	allowed := s.cfg != nil && s.cfg.Options.SystemUnlock && s.system != ""
+	s.mu.Unlock()
+	if !allowed {
+		return errors.New("unlocking with the computer's login is off")
+	}
+	if !s.asking.CompareAndSwap(false, true) {
+		return nil // already asking
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), systemTimeout)
+	err := s.systemAuth(ctx)
+	cancel()
+	s.asking.Store(false)
+	if errors.Is(err, errSystemCancelled) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	// Checked again: the lock may have been turned off meanwhile (it can't be, while locked, but stay safe).
+	if !locked.Load() || s.cfg == nil || !s.cfg.Options.SystemUnlock {
+		s.mu.Unlock()
+		return nil
+	}
+	err = s.open()
 	done := s.changed()
 	s.mu.Unlock()
 	done()
@@ -326,6 +411,9 @@ func (s *Service) Activity() {
 // SetOptions changes when the app locks. It needs the password.
 func (s *Service) SetOptions(password string, opts Options) error {
 	if err := opts.check(); err != nil {
+		return err
+	}
+	if err := s.checkSystem(opts); err != nil {
 		return err
 	}
 	s.mu.Lock()
