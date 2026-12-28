@@ -10,8 +10,8 @@
   import { SvelteSet } from 'svelte/reactivity'
   import { MAX_PANES } from '../layout'
   import * as SshConfig from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/sshconfig/service'
-  import { JUMP_GROUP, NO_GROUP, asTeam, describe, hostStore, type Host } from '../hosts.svelte'
-  import { sharing } from '../teams.svelte'
+  import { JUMP_GROUP, NO_GROUP, asTeam, describe, hostStore, type Host, type HostGroup } from '../hosts.svelte'
+  import { arrivals, sharing } from '../teams.svelte'
   import { hostStatus } from '../status.svelte'
   import { best } from '../fuzzy'
   import HostBadge from './HostBadge.svelte'
@@ -157,6 +157,25 @@
     else if (!any && group === FAVORITES) group = null
     // Left the team, or lost access to the vault.
     if (group?.startsWith(VAULT) && hostStore.loaded && !section) group = null
+  })
+  $effect(() => {
+    if (!arrivals.open) return
+    const id = arrivals.open
+    arrivals.open = ''
+    query = ''
+    if (hostStore.vault(id)) pick(VAULT + id)
+  })
+  // Looking at a vault is seeing its new hosts; they stay marked meanwhile.
+  $effect(() => {
+    if (section && page === 'hosts' && !query && document.hasFocus()) void arrivals.seen(section.vault.id)
+  })
+  const groupHint = "Then add hosts to it, or pick it in a host's Group field."
+  // In a vault the cards stand under their groups. Each heading is before the first card of its group.
+  const headings = $derived.by(() => {
+    const out = new Map<number, HostGroup>()
+    if (!section || query.trim() || (section.groups.length === 1 && section.groups[0].name === NO_GROUP)) return out
+    for (const g of section.groups) out.set(g.hosts[0].id, g)
+    return out
   })
   // Right-click on a group chip: add a host to it, or a new group.
   let chipMenu = $state<{ x: number; y: number; name: string } | null>(null)
@@ -419,6 +438,7 @@
           {@const on = group === VAULT + s.vault.id}
           <button role="radio" aria-checked={on} class="{chip} {on ? 'bg-fg text-panel' : 'chip-off'}" title="Vault of {s.vault.teamName}" onclick={() => pick(VAULT + s.vault.id)}>
             <span class={on ? '' : 'text-accent-text'}><Icon name="users" size={13} /></span> {s.vault.name} {s.hosts.length}
+            {#if arrivals.count(s.vault.id)}<span class="rounded-full bg-accent px-1.5 text-[10.5px] font-bold text-on-accent">{arrivals.count(s.vault.id)} new</span>{/if}
           </button>
         {/each}
       </div>
@@ -444,6 +464,16 @@
       {#each cards as h (h.id)}
         {@const st = hostStatus.state(h.id)}
         {@const off = st === 'down'}
+        {@const heading = headings.get(h.id)}
+        {#if heading}
+          <li class="col-span-full flex items-center gap-2 {h.id === cards[0].id ? '' : 'pt-2'}">
+            <h2 class="min-w-0 truncate font-display text-[15px] font-semibold">{heading.name}</h2>
+            <span class="text-xs text-subtle">{heading.hosts.length}</span>
+            {#if section && !section.vault.readOnly && heading.name !== NO_GROUP}
+              <button class="grid size-6 place-items-center rounded-md text-subtle hover:bg-raised hover:text-fg" aria-label="New host in {heading.name}" title="New host in {heading.name}" onclick={() => section && onNew(heading.name, section.vault.id)}><Icon name="plus" size={13} /></button>
+            {/if}
+          </li>
+        {/if}
         <li class="group relative">
           <button
             class="card flex h-full w-full select-none flex-col gap-3.5 rounded-[20px] p-[18px] text-left {h.id === selectedId || picks.has(h.id) ? 'card-selected' : ''} {off ? 'card-off' : 'bg-panel'}"
@@ -459,7 +489,10 @@
             <span class="flex items-center gap-3">
               <HostBadge name={h.name} os={h.os} size={44} dim={off} />
               <span class="flex min-w-0 flex-col">
-                <span class="truncate text-[15px] font-bold {off ? 'text-subtle' : ''}">{h.name}</span>
+                <span class="flex min-w-0 items-center gap-2">
+                  <span class="truncate text-[15px] font-bold {off ? 'text-subtle' : ''}">{h.name}</span>
+                  {#if arrivals.marked(h)}<span class="shrink-0 rounded-full bg-accent-chip px-1.5 text-[10.5px] font-semibold text-accent-ink">New</span>{/if}
+                </span>
                 <span class="truncate font-mono text-xs text-subtle">{describe(h)}</span>
               </span>
             </span>
@@ -538,9 +571,15 @@
     title="New group"
     label="Name"
     initial=""
-    hint="Then add hosts to it, or pick it in a host's Group field."
+    hint={groupHint}
+    places={hostStore.groupPlaces(groupHint)}
+    place={section && !section.vault.readOnly ? section.vault.id : ''}
     submitLabel="Create"
-    onSubmit={(name) => {
+    onSubmit={(name, vaultId) => {
+      if (vaultId) {
+        if (name.trim()) onNew(name.trim(), vaultId)
+        return
+      }
       const created = hostStore.createGroup(name)
       if (created) group = created
     }}

@@ -24,12 +24,16 @@ import (
 const (
 	EventStatus  = "sync:status"  // data: Status
 	EventChanged = "sync:changed" // hosts or snippets changed here; reload them
+	// EventProgress comes a few times a second while records go up or down. data: Progress
+	EventProgress = "sync:progress"
 )
 
 const (
 	keyringService = "TuxShell"
 	syncEvery      = 3 * time.Minute
 	afterEdit      = 3 * time.Second
+	focusEvery     = time.Minute // the shortest time from one sync to the next because the window got the focus
+	progressEvery  = 100 * time.Millisecond
 	minPassword    = 10
 )
 
@@ -41,6 +45,9 @@ type Status struct {
 	Syncing   bool   `json:"syncing"`
 	LastSync  int64  `json:"lastSync"` // unix milliseconds, 0 = not yet
 	LastError string `json:"lastError"`
+	// Sent and Received count the records the last sync wrote to the service and changed here, in every vault.
+	Sent     int `json:"sent"`
+	Received int `json:"received"`
 	// KitPending is true after sign-up until the Emergency Kit was saved.
 	KitPending bool `json:"kitPending"`
 	// NeedsPassword is true when the saved sign-in stopped working (the password was changed on another computer):
@@ -103,6 +110,9 @@ type Service struct {
 	logs         map[string]*e2e.Team // checked logs by team id
 	keyTried     map[string]time.Time // when this computer last tried to change a vault's key by itself
 	teamsChanged bool                 // vaults came, went or changed their name since the last round
+	progressAt   time.Time            // of the last EventProgress
+
+	lastRun time.Time // when the last sync began; with mu
 
 	syncMu sync.Mutex // one sync at a time
 	kick   chan struct{}
@@ -488,6 +498,33 @@ func (s *Service) SyncNow(ctx context.Context) error {
 	return nil
 }
 
+// Focused is called when the user comes back to the window: what teammates changed meanwhile shows sooner than with the
+// next timed sync. At most one sync a minute starts this way.
+func (s *Service) Focused(ctx context.Context) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	skip := s.saved == nil || s.st.Syncing || s.st.NeedsPassword || s.st.NeedsVerify || time.Since(s.lastRun) < focusEvery
+	if !skip {
+		s.lastRun = time.Now()
+	}
+	s.mu.Unlock()
+	if !skip {
+		s.background(ctx)
+	}
+	return nil
+}
+
+// progress passes an engine's progress on, not more often than the eye can follow. Only with syncMu held.
+func (s *Service) progress(p Progress) {
+	if last := p.Total > 0 && p.Done >= p.Total; !last && time.Since(s.progressAt) < progressEvery {
+		return
+	}
+	s.progressAt = time.Now()
+	s.emit(EventProgress, p)
+}
+
 var errSignedOut = errors.New("not signed in")
 
 // ensure returns a client and session, signing in again with the saved keys when needed.
@@ -524,6 +561,7 @@ func (s *Service) run(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	signedOut := s.saved == nil
+	s.lastRun = time.Now()
 	s.mu.Unlock()
 	if signedOut {
 		return errSignedOut
@@ -539,6 +577,7 @@ func (s *Service) run(ctx context.Context) error {
 	mass := errors.As(err, &md)
 	s.update(func(st *Status) {
 		st.Syncing = false
+		st.Sent, st.Received = res.sent, res.applied
 		st.LastError = friendly(err)
 		if errors.Is(err, ErrWrongLogin) { // the saved keys no longer sign in
 			st.NeedsPassword = true

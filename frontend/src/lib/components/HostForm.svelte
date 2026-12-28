@@ -30,6 +30,7 @@
     vaultId: '',
     target: '',
     changed: false,
+    new: false,
     before: '',
     changedBy: '',
     ownUser: '',

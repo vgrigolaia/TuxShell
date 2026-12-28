@@ -34,7 +34,7 @@
   import { cloudSync } from './lib/cloudsync.svelte'
   import { snippets } from './lib/snippets.svelte'
   import { asTeam, emptyHost, emptyTeamHost, errorMessage, hostStore, type Host } from './lib/hosts.svelte'
-  import { changedHosts, sharing, teams } from './lib/teams.svelte'
+  import { arrivals, changedHosts, sharing, teams } from './lib/teams.svelte'
   import { HOME, workspace, type Pane } from './lib/workspace.svelte'
   import Launchpad from './lib/components/Launchpad.svelte'
   import { MAX_PANES, fromOrientation, type Dir } from './lib/layout'
@@ -391,6 +391,13 @@
     if (workspace.activeKey !== HOME) lastTab = workspace.activeKey
   })
 
+  /** Home, at the hosts of a team vault. */
+  function showVault(vaultId: string) {
+    arrivals.open = vaultId
+    homePage = 'hosts'
+    workspace.activeKey = HOME
+  }
+
   // Terminal view with the hosts sidebar (from Home's "Hosts", double-clicked).
   function openHostList() {
     if (!hostsOpen) prefs.setHostsSidebar(true)
@@ -723,7 +730,7 @@
   <ImportDialog start={importStart} onClose={() => (importOpen = false)} />
 {/if}
 
-<Notices />
+<Notices onShowVault={showVault} />
 
 {#if quickOpen}
   <QuickConnect

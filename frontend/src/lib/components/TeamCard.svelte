@@ -2,7 +2,7 @@
   import { Clipboard } from '@wailsio/runtime'
   import * as TeamService from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/teamservice'
   import { errorMessage } from '../hosts.svelte'
-  import { syncedAgo } from '../cloudsync.svelte'
+  import { cloudSync, progressText, syncedAgo } from '../cloudsync.svelte'
   import { teams, type TeamInvite, type TeamView } from '../teams.svelte'
   import ConfirmDialog from './ConfirmDialog.svelte'
   import Icon from './Icon.svelte'
@@ -328,7 +328,7 @@
         <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5">
           <span class="text-subtle"><Icon name={v.access > 1 ? 'folder' : 'lock'} size={15} /></span>
           <span class="min-w-0 truncate text-sm font-semibold">{v.name}</span>
-          <span class="text-xs {v.lastError ? 'text-warning' : 'text-subtle'}">{v.lastError || (v.lastSync ? `synced ${syncedAgo(v.lastSync, Date.now())}` : 'not synced yet')}</span>
+          <span class="text-xs {v.lastError ? 'text-warning' : 'text-subtle'}">{cloudSync.progress?.vaultId === v.id ? progressText(cloudSync.progress) : v.lastError || (v.lastSync ? `synced ${syncedAgo(v.lastSync, Date.now())}` : 'not synced yet')}</span>
           {#if v.needsNewKey}<span class="rounded-full border border-warning/50 px-2 py-0.5 text-[11px] font-semibold text-warning" title="Someone lost access to this vault since its key was made">Key change needed</span>
             {#if usable}<button class="{small} h-7 px-2.5 text-xs" disabled={teams.busy} onclick={() => changeKey(v, '')}>{teams.busy ? 'Working…' : 'Change key'}</button>{/if}{/if}
           <span class="ml-auto text-xs text-subtle">{accessNames[v.access]}</span>

@@ -206,6 +206,7 @@
 
   // Groups: "New group" adds an empty one to drag hosts into; Rename and Delete are in a group's menu.
   let newGroup = $state(false)
+  const groupHint = "Then drag hosts into it, or pick it in a host's Group field."
   let renaming = $state<string | null>(null)
   let deleting = $state<{ name: string; count: number } | null>(null)
 
@@ -670,7 +671,7 @@
         {picked}
         {selectedId}
         onToggle={() => toggle(vaultKey(section.vault.id))}
-        onNew={() => onNew(undefined, section.vault.id)}
+        onNew={(group) => onNew(group, section.vault.id)}
         {onRowClick}
         onMenu={openMenu}
         {onEdit}
@@ -733,9 +734,10 @@
     title="New group"
     label="Name"
     initial=""
-    hint="Then drag hosts into it, or pick it in a host's Group field."
+    hint={groupHint}
+    places={hostStore.groupPlaces(groupHint)}
     submitLabel="Create"
-    onSubmit={(name) => void showGroup(hostStore.createGroup(name))}
+    onSubmit={(name, vaultId) => (vaultId ? name.trim() && onNew(name.trim(), vaultId) : void showGroup(hostStore.createGroup(name)))}
     onClose={() => (newGroup = false)}
   />
 {/if}

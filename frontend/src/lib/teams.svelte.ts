@@ -1,4 +1,5 @@
 import { Events } from '@wailsio/runtime'
+import { SvelteMap } from 'svelte/reactivity'
 import * as TeamService from '../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/teamservice'
 import type { TeamInvite, TeamsView, TeamView, WaitingTeam } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/models'
 import * as TeamHostService from '../../bindings/github.com/vgrigolaia/tuxshell/internal/hosts/teamhostservice'
@@ -120,6 +121,40 @@ class ChangedHosts {
 }
 
 export const changedHosts = new ChangedHosts()
+
+/** Hosts teammates shared since the user last looked. Go remembers them, so they are still new after a restart. */
+class Arrivals {
+  /** The hosts last shown as new, by vault, so they stay marked while the user looks at them. */
+  private shown = new SvelteMap<string, Set<number>>()
+  /** A vault Home should open. */
+  open = $state('')
+
+  list = $derived(hostStore.sections.map((s) => ({ vault: s.vault, hosts: s.hosts.filter((h) => h.new) })).filter((a) => a.hosts.length > 0))
+
+  count(vaultId: string): number {
+    return this.list.find((a) => a.vault.id === vaultId)?.hosts.length ?? 0
+  }
+
+  marked(h: Host): boolean {
+    const t = hostStore.team.find((x) => x.id === h.id)
+    return !!t && (t.new || !!this.shown.get(t.vaultId)?.has(t.id))
+  }
+
+  /** The user was shown the new hosts of a vault. */
+  async seen(vaultId: string) {
+    const fresh = hostStore.team.filter((h) => h.vaultId === vaultId && h.new)
+    if (!fresh.length) return
+    this.shown.set(vaultId, new Set(fresh.map((h) => h.id)))
+    for (const h of fresh) h.new = false
+    try {
+      await TeamHostService.MarkSeen(vaultId)
+    } catch {
+      // they are shown as new once more after the next load
+    }
+  }
+}
+
+export const arrivals = new Arrivals()
 
 /** The change in an error from Go, if that is what it is about. */
 export function changeOf(e: unknown): TargetChange | undefined {

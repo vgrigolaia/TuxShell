@@ -23,6 +23,7 @@ func TestLockedRefusesSync(t *testing.T) {
 		"SignUp":  a.svc.SignUp(ctx, "", "ana@example.com", testPass),
 		"SignIn":  a.svc.SignIn(ctx, "", "ana@example.com", testPass, "key"),
 		"SyncNow": a.svc.SyncNow(ctx),
+		"Focused": a.svc.Focused(ctx),
 		"SignOut": a.svc.SignOut(ctx),
 
 		"ChangePassword":      a.svc.ChangePassword(ctx, testPass, testPass),
