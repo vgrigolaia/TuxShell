@@ -67,6 +67,9 @@ type TeamHost struct {
 	Before string `json:"before"`
 	// ChangedBy is the account that last changed the shared part, "" if it was changed here and not synced yet.
 	ChangedBy string `json:"changedBy"`
+	// SharedUser is the team's default login name and OwnUser the member's own; Host has the one that counts.
+	SharedUser string `json:"sharedUser"`
+	OwnUser    string `json:"ownUser"`
 	// vault has the hosts of the same vault by name, for jump hosts.
 	vault map[string]Host
 }
@@ -281,11 +284,12 @@ func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
 	}
 	out := make([]TeamHost, 0, len(all))
 	for _, r := range all {
-		t := TeamHost{VaultID: r.vault, ChangedBy: r.by, vault: byVault[r.vault]}
+		t := TeamHost{VaultID: r.vault, ChangedBy: r.by, SharedUser: r.shared.User, vault: byVault[r.vault]}
 		if r.own == nil {
 			t.Host = r.shared.host()
 			t.Target = r.shared.target("", byVault[r.vault])
 		} else {
+			t.OwnUser = r.own.User
 			t.Target = r.shared.target(r.own.User, byVault[r.vault])
 			if t.Changed = t.Target != r.target; t.Changed {
 				t.Before = r.target
@@ -410,7 +414,7 @@ func (s *TeamStore) putOwn(tx *sql.Tx, h TeamHost, o Own) error {
 	if err := x.RDP.validate(); err != nil {
 		return err
 	}
-	rdp := x.RDP
+	rdp := ownRDP(x.RDP)
 	x.Normalize()
 	if err := x.Validate(); err != nil {
 		return err
@@ -503,11 +507,20 @@ func (s *TeamStore) SaveHost(vaultID string, id int64, h SharedHost, o Own, targ
 	return saved, nil
 }
 
+// ownRDP leaves out the options the vault decides, so own settings don't hold an old copy of them.
+func ownRDP(r RDP) RDP {
+	d := SharedHost{}.host().RDP
+	d.normalize()
+	r.Domain, r.Size, r.Width, r.Height, r.RemoteApp = d.Domain, d.Size, d.Width, d.Height, d.RemoteApp
+	r.Gateway = Gateway{User: r.Gateway.User}
+	return r
+}
+
 // empty reports whether nothing differs from a host nobody set anything for.
 func (o Own) empty(protocol string) bool {
 	none := Own{RDP: SharedHost{}.host().RDP}
 	none.RDP.normalize()
-	if protocol != ProtocolRDP {
+	if o.RDP = ownRDP(o.RDP); protocol != ProtocolRDP {
 		o.RDP = none.RDP
 	}
 	a, _ := json.Marshal(o)

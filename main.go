@@ -317,7 +317,7 @@ func main() {
 			application.NewService(terminals),
 			application.NewService(logins.Service()),
 			application.NewService(hosts.NewService(store)),
-			application.NewService(hosts.NewTeamHostService(teamHosts)),
+			application.NewService(hosts.NewTeamHostService(allHosts, logins.CopyPassword)),
 			application.NewService(osdetect.NewService(resolver)),
 			application.NewService(hostkeys.NewService(resolver)),
 			application.NewService(keygen.NewService(keyServers{files.NewAuthorizer(resolver), resolver})),

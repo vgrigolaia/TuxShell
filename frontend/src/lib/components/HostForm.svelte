@@ -113,7 +113,7 @@
     tested = null
     error = null
     try {
-      const r = await Status.Test({ ...draft, port: Number(draft.port) || 0, tags: [] })
+      const r = await Status.Test({ ...draft, port: Number(draft.port) || 0, tags: [] }, '')
       tested = { ok: r.ok, message: r.ok ? `${r.message} · ${Math.round(r.ms)} ms` : r.message }
     } catch (e) {
       const cause = (e as { cause?: SaveError })?.cause

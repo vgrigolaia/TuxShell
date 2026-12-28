@@ -189,6 +189,85 @@ export interface RemoteApp {
 }
 
 /**
+ * ShareHost is one host in a SharePlan.
+ */
+export interface ShareHost {
+    "id": number;
+    "name": string;
+
+    /**
+     * the address the team will see
+     */
+    "target": string;
+    "user": string;
+
+    /**
+     * Keeps lists what is set for this host and stays on this computer.
+     */
+    "keeps": string[] | null;
+
+    /**
+     * Problem says why it can't be shared.
+     */
+    "problem": string;
+
+    /**
+     * OtherJump names a jump host that is another computer in the vault than in the member's own hosts.
+     */
+    "otherJump": string;
+}
+
+/**
+ * ShareOptions are the member's choices.
+ */
+export interface ShareOptions {
+    /**
+     * the own hosts are deleted afterwards
+     */
+    "move": boolean;
+
+    /**
+     * the jump hosts in the plan are copied too
+     */
+    "jumps": boolean;
+
+    /**
+     * the login name becomes the team's default; otherwise only this computer has it
+     */
+    "users": boolean;
+}
+
+/**
+ * SharePlan is what the member is shown before their own hosts are copied or moved to a vault.
+ */
+export interface SharePlan {
+    "hosts": ShareHost[] | null;
+
+    /**
+     * Jumps are the member's own jump hosts these hosts go through and the vault doesn't have.
+     */
+    "jumps": ShareHost[] | null;
+
+    /**
+     * Tunnels go through these hosts. They follow a move and are then shared too.
+     */
+    "tunnels": string[] | null;
+
+    /**
+     * NeededBy are own hosts that connect through one of these and would stop working after a move.
+     */
+    "neededBy": string[] | null;
+}
+
+/**
+ * SharedCopy says which team host was made from which own host.
+ */
+export interface SharedCopy {
+    "from": number;
+    "id": number;
+}
+
+/**
  * SharedHost is what a team vault holds for a host: what everyone in the team sees and members with write access can
  * change. What isn't here is never shared (see Own).
  */
@@ -309,6 +388,23 @@ export interface TeamHost {
      * ChangedBy is the account that last changed the shared part, "" if it was changed here and not synced yet.
      */
     "changedBy": string;
+
+    /**
+     * SharedUser is the team's default login name and OwnUser the member's own; Host has the one that counts.
+     */
+    "sharedUser": string;
+    "ownUser": string;
+}
+
+/**
+ * TeamSnippet is a snippet of a team vault.
+ */
+export interface TeamSnippet {
+    "id": number;
+    "name": string;
+    "command": string;
+    "group": string;
+    "vaultId": string;
 }
 
 /**

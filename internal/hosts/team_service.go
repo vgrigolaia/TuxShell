@@ -27,10 +27,17 @@ func (s *TeamStore) writable(vaultID string) error {
 }
 
 // TeamHostService exposes the hosts of team vaults to the frontend.
-type TeamHostService struct{ store *TeamStore }
+type TeamHostService struct {
+	store        *TeamStore
+	book         Book
+	copyPassword func(from, to int64, target string) error
+}
 
-// NewTeamHostService wraps store for binding.
-func NewTeamHostService(store *TeamStore) *TeamHostService { return &TeamHostService{store: store} }
+// NewTeamHostService wraps the team hosts of book for binding. copyPassword gives a team host the password saved for
+// one of the member's own hosts; it may be nil.
+func NewTeamHostService(book Book, copyPassword func(from, to int64, target string) error) *TeamHostService {
+	return &TeamHostService{store: book.Teams, book: book, copyPassword: copyPassword}
+}
 
 // Vaults returns the team vaults on this computer.
 func (s *TeamHostService) Vaults() ([]VaultInfo, error) { return s.store.Vaults() }
@@ -59,6 +66,76 @@ func (s *TeamHostService) SaveOwn(id int64, own Own, target string) (TeamHost, e
 		return TeamHost{}, err
 	}
 	return s.store.Get(id)
+}
+
+// SetUser saves the member's own login name for a host, e.g. after it was typed at connect time.
+func (s *TeamHostService) SetUser(id int64, user string) (TeamHost, error) {
+	if err := applock.Guard(); err != nil {
+		return TeamHost{}, err
+	}
+	h, err := s.store.Get(id)
+	if err != nil {
+		return h, err
+	}
+	if h.Changed {
+		return TeamHost{}, ErrTargetChanged
+	}
+	own := Own{User: user, IdentityFile: h.IdentityFile, PasswordRef: h.PasswordRef, Profile: h.Profile, RDP: h.RDP}
+	if user == h.SharedUser {
+		own.User = ""
+	}
+	if err := s.store.SaveOwn(id, own, h.Target); err != nil {
+		return TeamHost{}, err
+	}
+	return s.store.Get(id)
+}
+
+// TeamSnippet is a snippet of a team vault.
+type TeamSnippet struct {
+	Snippet
+	VaultID string `json:"vaultId"`
+}
+
+// Snippets returns the snippets of every team vault.
+func (s *TeamHostService) Snippets() ([]TeamSnippet, error) {
+	vaults, err := s.store.Vaults()
+	if err != nil {
+		return nil, err
+	}
+	out := []TeamSnippet{}
+	for _, v := range vaults {
+		list, err := s.store.Snippets(v.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, sn := range list {
+			out = append(out, TeamSnippet{Snippet: sn, VaultID: v.ID})
+		}
+	}
+	return out, nil
+}
+
+// SaveSnippet creates (id 0) or updates a snippet for the whole vault.
+func (s *TeamHostService) SaveSnippet(vaultID string, sn Snippet) (TeamSnippet, error) {
+	if err := applock.Guard(); err != nil {
+		return TeamSnippet{}, err
+	}
+	if err := s.store.writable(vaultID); err != nil {
+		return TeamSnippet{}, err
+	}
+	sn, err := s.store.SaveSnippet(vaultID, sn)
+	return TeamSnippet{Snippet: sn, VaultID: vaultID}, err
+}
+
+// DeleteSnippet removes a snippet for the whole vault.
+func (s *TeamHostService) DeleteSnippet(vaultID string, id int64) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
+	if err := s.store.writable(vaultID); err != nil {
+		return err
+	}
+	return s.store.DeleteSnippet(vaultID, id)
 }
 
 // Approve accepts the changed target the member was shown. keep uses their saved password, reference and key file for

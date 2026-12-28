@@ -35,7 +35,9 @@ export function Results(): $CancellablePromise<$models.Result[] | null> {
 /**
  * Test logs in to h without a terminal and runs `true`. It never prompts:
  * hosts that need a typed password report that instead.
+ * vaultID is the team vault the host is for ("" for the user's own); its jump
+ * host is looked up there first.
  */
-export function Test(h: hosts$0.Host): $CancellablePromise<$models.TestResult> {
-    return $Call.ByID(1996111955, h);
+export function Test(h: hosts$0.Host, vaultID: string): $CancellablePromise<$models.TestResult> {
+    return $Call.ByID(1996111955, h, vaultID);
 }
