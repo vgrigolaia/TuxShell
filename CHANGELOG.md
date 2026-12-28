@@ -5,6 +5,8 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-28
+
 ### Added
 
 - Sync: set a new password when you forgot the old one, on a computer that is still signed in (*Sync & Teams → Change
@@ -646,6 +648,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.12.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.12.1
 [1.12.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.12.0
 [1.11.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.11.0
 [1.10.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.10.0
