@@ -280,8 +280,10 @@ groups the same on every computer you sign in on. It's free for your own compute
 - **End-to-end encrypted.** Everything is encrypted on your computer before it leaves, with keys made from your
   password and a 256-bit Secret Key that only you have. The sync service (sync.tuxshell.io, on Cloudflare,
   with the data kept in the EU) stores only encrypted data and can't read your hosts, not even their names.
+- **Your look comes along:** the theme, accent colour, imported themes, fonts, terminal profiles and shortcuts (kept
+  apart for Linux and macOS). Turn off *Sync preferences* on the page to keep a computer's own.
 - **What stays on this computer:** saved passwords, SSH keys, connection history, recordings, the clipboard
-  history and your other preferences. 1Password and KeePassXC references sync; the passwords they point to don't.
+  history, background images and settings such as the window, app lock and saving passwords. 1Password and KeePassXC references sync; the passwords they point to don't.
 - **Your Secret Key** is in the *Emergency Kit* you save when you create the account. You need it, with your
   password, to sign in on another computer. Keep it somewhere safe: if you lose both the kit and every signed-in
   computer, nobody can recover the synced copy, because nobody else has the key.

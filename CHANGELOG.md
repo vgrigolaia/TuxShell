@@ -5,6 +5,13 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- Sync: the theme, accent colour, imported themes, fonts, terminal profiles and shortcuts now sync too, so a new computer
+  looks like your other ones after you sign in. Shortcuts are kept apart for Linux and macOS. If two computers already
+  look different, both take the look that synced first; no terminal profile is lost. Turn off *Sync preferences* on the *Sync
+  & Teams* page to keep a computer's own look.
+
 ## [1.12.1] - 2026-12-28
 
 ### Added

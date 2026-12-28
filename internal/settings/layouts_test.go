@@ -108,10 +108,10 @@ func TestUpdateSyncedAndStaleSave(t *testing.T) {
 	if changes != 1 || stored.Layouts[0].ID == 0 {
 		t.Fatalf("changes %d, layouts %+v", changes, stored.Layouts)
 	}
-	// A theme change alone isn't a synced change.
-	stored.Theme = "dark"
+	// A change to what stays on this computer isn't a synced change.
+	stored.SidebarWidth = 300
 	if stored, err = s.Save(stored); err != nil || changes != 1 {
-		t.Fatalf("theme save: %v, changes %d", err, changes)
+		t.Fatalf("sidebar save: %v, changes %d", err, changes)
 	}
 
 	// Sync adds a layout and an order; the frontend still holds the old copy and saves a theme change. An edit to
@@ -123,7 +123,7 @@ func TestUpdateSyncedAndStaleSave(t *testing.T) {
 	if err != nil || len(ls) != 2 || ls[1].ID == 0 || !reflect.DeepEqual(order, []string{"prod"}) {
 		t.Fatalf("UpdateSynced = %+v %v %v", ls, order, err)
 	}
-	stale.Theme = "light"
+	stale.HostsSidebar = false
 	got, err := s.Save(stale)
 	if err == nil && got.SyncRev != stale.SyncRev+1 {
 		t.Fatalf("SyncRev %d", got.SyncRev)
@@ -131,7 +131,7 @@ func TestUpdateSyncedAndStaleSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Layouts) != 2 || !reflect.DeepEqual(got.GroupOrder, []string{"prod"}) || got.Theme != "light" {
+	if len(got.Layouts) != 2 || !reflect.DeepEqual(got.GroupOrder, []string{"prod"}) || got.HostsSidebar {
 		t.Fatalf("stale save lost the synced part: %+v", got)
 	}
 	if changes != 1 {
