@@ -173,6 +173,22 @@ func (r *round) teams(ctx context.Context) {
 		}
 		r.res.teams[v.Vault.ID] = err
 	}
+	if !r.s.changeStaleKeys(ctx, r.c, r.sess, r.res.teams) {
+		return
+	}
+	// Take in the vaults as they are now.
+	if err := load(); err != nil {
+		stop(err)
+		return
+	}
+	for _, v := range list {
+		if err, done := r.res.teams[v.Vault.ID]; done && err == nil {
+			if err = r.vault(ctx, v); stop(err) {
+				return
+			}
+			r.res.teams[v.Vault.ID] = err
+		}
+	}
 }
 
 // deletesKey is a vault's key in Service.allowDeletes: "" for the personal vault, whose id isn't known before

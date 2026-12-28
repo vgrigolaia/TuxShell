@@ -106,11 +106,56 @@
     if (!(await run(() => TeamService.SetAccess(team.id, m.account, { [v.id]: Number(select.value) })))) select.value = before
   }
 
+  const removable = (m: Member) => usable && !m.me && m.role !== 'owner' && (owner || m.role === 'member')
+
+  function remove(m: Member) {
+    ask = {
+      title: `Remove ${m.email || 'this member'} from ${team.name}?`,
+      message:
+        "They lose access at once, and the team's hosts disappear from their computers at the next sync. They may still have what they saw or copied: change the server passwords and keys they knew. The vaults they could open get a new key.",
+      confirm: 'Remove from the team',
+      run: () => TeamService.Remove(team.id, m.account),
+    }
+  }
+
+  function leave() {
+    ask = {
+      title: `Leave ${team.name}?`,
+      message: "The team's hosts, snippets and tunnels are removed from your computers. Your own hosts stay. To come back you need a new invite.",
+      confirm: 'Leave the team',
+      run: () => TeamService.Leave(team.id),
+    }
+  }
+
+  function deleteTeam() {
+    ask = {
+      title: `Delete ${team.name}?`,
+      message: 'Every vault with its hosts, snippets and tunnels is deleted for everyone in the team, you too. Copy what you want to keep to your own hosts first. This can’t be undone.',
+      confirm: 'Delete the team',
+      run: () => TeamService.DeleteTeam(team.id),
+    }
+  }
+
+  // --- a new key for a vault somebody lost access to
+  let left = $state<{ id: string; name: string; count: number } | null>(null)
+
+  async function changeKey(v: { id: string; name: string }, choice: '' | 'keep' | 'drop') {
+    const r = await run(() => TeamService.ChangeKey(team.id, v.id, choice))
+    if (r) left = r.value ? { id: v.id, name: v.name, count: r.value } : null
+  }
+
   function setRole(m: Member, select: HTMLSelectElement) {
     const to = select.value
     select.value = m.role // until it is done
     const who = m.email || 'this member'
-    if (to === 'admin')
+    if (to === 'owner')
+      ask = {
+        title: `Hand ${team.name} over to ${who}?`,
+        message: 'They become the owner: only they can then delete the team, hand it on, and add or remove admins. You stay as an admin.',
+        confirm: 'Hand over the team',
+        run: () => TeamService.Transfer(team.id, m.account),
+      }
+    else if (to === 'admin')
       ask = {
         title: `Make ${who} an admin?`,
         message: 'Admins can open and change every vault, invite members and take away their access. Only you, the owner, can change admins.',
@@ -157,6 +202,11 @@
 
   {#if team.error}
     <p role="alert" class="mt-4 rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-sm text-warning">{team.error}</p>
+    {#if team.missing}
+      <p class="mt-3 text-sm text-muted">Its hosts stay here until you remove them. If the service lists the team again, they come back.</p>
+      {#if error}<p role="alert" class="mt-2 text-sm text-warning">{error}</p>{/if}
+      <button class="{small} mt-3" disabled={teams.busy} onclick={() => run(() => TeamService.Forget(team.id))}>Remove from this computer</button>
+    {/if}
   {:else}
     {#if error}<p role="alert" class="mt-4 text-sm text-warning">{error}</p>{/if}
 
@@ -219,6 +269,24 @@
       </div>
     {/each}
 
+    {#if left}
+      {@const l = left}
+      <div role="alert" class="mt-4 rounded-xl border border-warning/50 bg-warning/10 p-4">
+        <p class="text-sm font-semibold">
+          {l.count === 1 ? 'One record' : `${l.count} records`} in {l.name} {l.count === 1 ? 'was' : 'were'} last changed by someone who lost access
+        </p>
+        <p class="mt-0.5 text-xs text-muted">
+          This computer didn't see the {l.count === 1 ? 'change' : 'changes'} while they still had access, so TuxShell can't tell whether {l.count === 1 ? 'it was' : 'they were'} made before or after. Keep
+          {l.count === 1 ? 'it' : 'them'} if you expected changes from them; otherwise go back to what this computer has. New hosts from them are then deleted.
+        </p>
+        <div class="mt-2.5 flex flex-wrap gap-2">
+          <button class={small} disabled={teams.busy} onclick={() => changeKey(l, 'drop')}>Go back to this computer's version</button>
+          <button class={small} disabled={teams.busy} onclick={() => changeKey(l, 'keep')}>Keep their changes</button>
+          <button class={small} onclick={() => (left = null)}>Not now</button>
+        </div>
+      </div>
+    {/if}
+
     {#each invites.filter((i) => i.asked) as i (i.id)}
       <div class="mt-4 rounded-xl border border-accent/50 bg-accent/10 p-4">
         <p class="text-sm font-semibold">{i.email} wants to join</p>
@@ -261,7 +329,8 @@
           <span class="text-subtle"><Icon name={v.access > 1 ? 'folder' : 'lock'} size={15} /></span>
           <span class="min-w-0 truncate text-sm font-semibold">{v.name}</span>
           <span class="text-xs {v.lastError ? 'text-warning' : 'text-subtle'}">{v.lastError || (v.lastSync ? `synced ${syncedAgo(v.lastSync, Date.now())}` : 'not synced yet')}</span>
-          {#if v.needsNewKey}<span class="rounded-full border border-warning/50 px-2 py-0.5 text-[11px] font-semibold text-warning" title="Someone lost access to this vault since its key was made">Key change needed</span>{/if}
+          {#if v.needsNewKey}<span class="rounded-full border border-warning/50 px-2 py-0.5 text-[11px] font-semibold text-warning" title="Someone lost access to this vault since its key was made">Key change needed</span>
+            {#if usable}<button class="{small} h-7 px-2.5 text-xs" disabled={teams.busy} onclick={() => changeKey(v, '')}>{teams.busy ? 'Working…' : 'Change key'}</button>{/if}{/if}
           <span class="ml-auto text-xs text-subtle">{accessNames[v.access]}</span>
           {#if usable}
             <button class={iconButton} aria-label="Rename {v.name}" title="Rename" onclick={() => (prompt = { title: 'Rename vault', label: 'Name', initial: v.name, submit: 'Rename', run: (n) => TeamService.RenameVault(team.id, v.id, n) })}><Icon name="edit" size={14} /></button>
@@ -307,8 +376,12 @@
             <select class={field} aria-label="Role of {m.email}" disabled={teams.busy} value={m.role} onchange={(e) => setRole(m, e.currentTarget)}>
               <option value="member">Member</option>
               <option value="admin">Admin</option>
+              {#if m.role === 'admin'}<option value="owner">Owner…</option>{/if}
             </select>
           {:else}<span class="w-16 text-right text-xs font-semibold text-muted">{roles[m.role] ?? m.role}</span>{/if}
+          {#if removable(m)}
+            <button class={iconButton} aria-label="Remove {m.email || 'this member'} from the team" title="Remove from the team" disabled={teams.busy} onclick={() => remove(m)}><Icon name="x" size={14} /></button>
+          {/if}
         </li>
       {/each}
       {#each invites.filter((i) => !i.asked) as i (i.id)}
@@ -325,6 +398,17 @@
         Only you can manage this team. Make someone you trust an admin too: if you lose your password or Secret Key, nobody can reset them, and the team would be left without an admin.
       </p>
     {/if}
+
+    <footer class="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+      {#if owner}
+        <p class="min-w-0 flex-1 text-xs text-subtle">
+          {members.length > 1 ? 'To leave, hand the team over first: make someone an admin, then choose Owner as their role.' : 'You are the only one in this team.'}
+        </p>
+        <button class="{small} text-danger-text" disabled={teams.busy} onclick={deleteTeam}>Delete team…</button>
+      {:else}
+        <button class="{small} ml-auto text-danger-text" disabled={teams.busy} onclick={leave}>Leave team…</button>
+      {/if}
+    </footer>
   {/if}
 </article>
 

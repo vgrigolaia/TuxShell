@@ -38,6 +38,8 @@ type Engine struct {
 	// held has the items whose author may not write to the team vault (anymore). They wait until a writer signs them
 	// again, and aren't changed from here meanwhile.
 	held map[string]bool
+	// same: the item apply just took has the content this computer already had (sealed again with a new vault key).
+	same bool
 }
 
 // envelope is what gets encrypted: the kind is inside, so the server can't tell hosts from snippets.
@@ -318,7 +320,7 @@ func (e *Engine) pull(ctx context.Context) error {
 	})
 	for _, c := range all {
 		err := e.apply(c.it, c.env)
-		if err == nil && !c.env.Deleted && c.author != "" {
+		if err == nil && !c.env.Deleted && c.author != "" && !e.same {
 			err = e.noteAuthor(c.it, c.author)
 		}
 		switch {
@@ -373,6 +375,7 @@ func kindOrder(kind string) int {
 // apply brings one remote change here. env is the opened item; env.Deleted for a (sealed) deletion. ErrSkip means
 // it can't be stored here yet (kept pending).
 func (e *Engine) apply(it RemoteItem, env envelope) error {
+	e.same = false
 	m, known, err := e.links().byItem(it.ID)
 	if err != nil {
 		return err
@@ -410,6 +413,12 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 
 	if known && m.Kind != env.Kind {
 		return errors.New("item changed kind")
+	}
+	if known && m.Version > 0 && hashOf(env.Data) == m.Hash && (!e.Vault.ReadOnly || (exists && cur != nil && hashOf(cur) == m.Hash)) {
+		// Nothing new in it. What was changed or deleted here meanwhile stays, and is pushed on top.
+		e.same = true
+		m.Version = it.Version
+		return e.links().put(m)
 	}
 	if !knownKind(env.Kind) || !e.ready(env.Kind) {
 		return ErrSkip // from a newer TuxShell (kept for when this one is updated), or can't be stored right now
@@ -533,6 +542,9 @@ func (e *Engine) open(it RemoteItem) (envelope, string, error) {
 		return env, "", err
 	}
 	v := e.Vault
+	if v.Team != nil && it.KeyGen > v.KeyGen {
+		return env, "", e2e.ErrLogBehind // the key was changed since the team was loaded
+	}
 	if it.KeyGen != v.KeyGen {
 		return env, "", errors.New("item uses another key generation")
 	}

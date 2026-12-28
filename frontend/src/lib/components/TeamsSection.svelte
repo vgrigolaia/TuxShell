@@ -20,6 +20,7 @@
 
   const list = $derived(teams.view.teams ?? [])
   const waiting = $derived(teams.view.waiting ?? [])
+  const gone = $derived(teams.view.gone ?? [])
   const unconfirmed = $derived(teams.view.unconfirmed ?? [])
 
   function open(f: 'create' | 'join' | null) {
@@ -83,6 +84,15 @@
   {/if}
 
   {#if teams.view.error}<p role="alert" class="text-sm text-warning">{teams.view.error}</p>{/if}
+
+  {#if gone.length}
+    <div role="status" class="{card} flex flex-wrap items-center gap-3">
+      <p class="min-w-0 flex-1 text-sm">
+        You're no longer in {gone.join(', ')}. The shared hosts, snippets and tunnels were removed from this computer. Your own hosts are unchanged.
+      </p>
+      <button class={plain} onclick={() => void teams.act(() => TeamService.DismissGone())}>OK</button>
+    </div>
+  {/if}
 
   {#each waiting as w (w.id)}
     <div class="rounded-2xl border border-accent/50 bg-accent/10 p-5">

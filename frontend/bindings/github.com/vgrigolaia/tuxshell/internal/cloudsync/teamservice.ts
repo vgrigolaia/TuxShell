@@ -30,6 +30,15 @@ export function CancelInvite(teamID: string, id: string): $CancellablePromise<vo
 }
 
 /**
+ * ChangeKey gives a vault a new key after someone lost access. If it returns a number, nothing was changed yet: so many
+ * records were last changed by people without access now, and this computer hadn't seen them while they still had it.
+ * Then the admin decides: left is "keep", or "drop" to go back to what this computer knows.
+ */
+export function ChangeKey(teamID: string, vaultID: string, left: string): $CancellablePromise<number> {
+    return $Call.ByID(1556234593, teamID, vaultID, left);
+}
+
+/**
  * ConfirmDeletions and RestoreDeleted answer a stopped sync of a team vault, like the Service's for the personal one.
  */
 export function ConfirmDeletions(vaultID: string): $CancellablePromise<void> {
@@ -51,10 +60,31 @@ export function CreateVault(teamID: string, name: string): $CancellablePromise<v
 }
 
 /**
+ * DeleteTeam deletes the team with its vaults, for everyone.
+ */
+export function DeleteTeam(teamID: string): $CancellablePromise<void> {
+    return $Call.ByID(2363401432, teamID);
+}
+
+/**
  * DeleteVault deletes a vault with everything in it, for the whole team.
  */
 export function DeleteVault(teamID: string, vaultID: string): $CancellablePromise<void> {
     return $Call.ByID(2226009003, teamID, vaultID);
+}
+
+/**
+ * DismissGone clears TeamsView.Gone.
+ */
+export function DismissGone(): $CancellablePromise<void> {
+    return $Call.ByID(2690512949);
+}
+
+/**
+ * Forget takes a team off this computer that the service doesn't list anymore (TeamView.Missing).
+ */
+export function Forget(teamID: string): $CancellablePromise<void> {
+    return $Call.ByID(3470585415, teamID);
 }
 
 /**
@@ -80,10 +110,25 @@ export function Join(code: string): $CancellablePromise<$models.WaitingTeam> {
 }
 
 /**
+ * Leave takes this account out of a team, and the team's hosts off its computers. The owner can't leave.
+ */
+export function Leave(teamID: string): $CancellablePromise<void> {
+    return $Call.ByID(2555246397, teamID);
+}
+
+/**
  * List returns the teams as the last sync found them.
  */
 export function List(): $CancellablePromise<$models.TeamsView> {
     return $Call.ByID(1420328842);
+}
+
+/**
+ * Remove takes someone out of the team. The service stops serving them at once; their app removes the team's hosts at
+ * its next sync. What they already saw they may have kept.
+ */
+export function Remove(teamID: string, account: string): $CancellablePromise<void> {
+    return $Call.ByID(1467460762, teamID, account);
 }
 
 /**
@@ -119,4 +164,11 @@ export function SetAccess(teamID: string, account: string, access: { [_ in strin
  */
 export function SetRole(teamID: string, account: string, role: string, access: { [_ in string]?: number } | null): $CancellablePromise<void> {
     return $Call.ByID(1120996750, teamID, account, role, access);
+}
+
+/**
+ * Transfer makes an admin the owner. The owner until now stays as an admin.
+ */
+export function Transfer(teamID: string, account: string): $CancellablePromise<void> {
+    return $Call.ByID(3110339413, teamID, account);
 }

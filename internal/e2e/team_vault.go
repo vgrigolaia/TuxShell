@@ -51,24 +51,26 @@ type KeyedVault struct {
 
 // CreateVault makes a vault in the team.
 func (t *Team) CreateVault(id *Identity, account string, at int64, vaultID, name string) (KeyedVault, error) {
-	return t.newKey(id, account, at, TeamRecord{Type: TeamCreateVault, Vault: vaultID, KeyGen: 1}, name)
-}
-
-// RotateVaultKey makes the next key of a vault, for the members it has now. Every item must be sealed again with it
-// (SealTeamItem, signed by the admin who rotates), and the server swaps record, keys and items in at once.
-func (t *Team) RotateVaultKey(id *Identity, account string, at int64, vaultID string, old VaultKey) (KeyedVault, error) {
-	name, err := t.OpenVaultName(vaultID, old)
-	if err != nil {
-		return KeyedVault{}, err
-	}
-	return t.newKey(id, account, at, TeamRecord{Type: TeamRotateKey, Vault: vaultID, KeyGen: t.Vaults[vaultID].KeyGen + 1}, name)
-}
-
-func (t *Team) newKey(id *Identity, account string, at int64, r TeamRecord, name string) (KeyedVault, error) {
 	key, err := NewVaultKey()
 	if err != nil {
 		return KeyedVault{}, err
 	}
+	return t.newKey(id, account, at, TeamRecord{Type: TeamCreateVault, Vault: vaultID, KeyGen: 1}, name, key)
+}
+
+// RotateVaultKey makes next (from NewVaultKey) the key of a vault, for the members it has now. Every item must be
+// sealed again with it (SealTeamItem, signed by the admin who rotates), and the server swaps record, keys and items in
+// at once. If another record comes first, the same key can be tried again on the team after it: nobody has it yet.
+func (t *Team) RotateVaultKey(id *Identity, account string, at int64, vaultID string, old, next VaultKey) (KeyedVault, error) {
+	name, err := t.OpenVaultName(vaultID, old)
+	if err != nil {
+		return KeyedVault{}, err
+	}
+	return t.newKey(id, account, at, TeamRecord{Type: TeamRotateKey, Vault: vaultID, KeyGen: t.Vaults[vaultID].KeyGen + 1}, name, next)
+}
+
+func (t *Team) newKey(id *Identity, account string, at int64, r TeamRecord, name string, key VaultKey) (KeyedVault, error) {
+	var err error
 	r.KeyCheck = vaultKeyCheck(t.ID, r.Vault, r.KeyGen, key)
 	if r.VaultName, err = sealVaultName(t.ID, r.Vault, r.KeyGen, key, name); err != nil {
 		return KeyedVault{}, err
@@ -167,6 +169,16 @@ func SealTeamItem(teamID string, id *Identity, author string, key VaultKey, ref 
 // the author isn't a writer now: an item left by someone who was removed, until the key is rotated, or a forgery.
 // The two can't be told apart from the item alone, so it must not be used.
 func (t *Team) OpenItem(key VaultKey, ref ItemRef, sealed []byte) (plaintext []byte, author string, err error) {
+	return t.openItem(key, ref, sealed, false)
+}
+
+// OpenLeftItem is OpenItem for the admin who rotates the key: it also opens items signed by someone who could write to
+// the vault once and no longer may. That proves who wrote it, not that they did before they lost the right.
+func (t *Team) OpenLeftItem(key VaultKey, ref ItemRef, sealed []byte) (plaintext []byte, author string, err error) {
+	return t.openItem(key, ref, sealed, true)
+}
+
+func (t *Team) openItem(key VaultKey, ref ItemRef, sealed []byte, left bool) (plaintext []byte, author string, err error) {
 	if v, ok := t.Vaults[ref.VaultID]; !ok || ref.KeyGen != v.KeyGen {
 		return nil, "", ErrDecrypt
 	}
@@ -180,10 +192,13 @@ func (t *Team) OpenItem(key VaultKey, ref ItemRef, sealed []byte) (plaintext []b
 	n := 2 + int(in[1])
 	author = string(in[2:n])
 	sig, plaintext := in[n:n+SignatureSize], in[n+SignatureSize:]
+	sigKey := t.Members[author].SigKey
 	if t.Access(author, ref.VaultID) != AccessWrite {
-		return nil, author, ErrNotWriter
+		if sigKey = t.writers[writerKey(ref.VaultID, author)]; !left || sigKey == nil {
+			return nil, author, ErrNotWriter
+		}
 	}
-	if err := Verify(t.Members[author].SigKey, teamItemPurpose, teamItemMessage(t.ID, author, ref, plaintext), sig); err != nil {
+	if err := Verify(sigKey, teamItemPurpose, teamItemMessage(t.ID, author, ref, plaintext), sig); err != nil {
 		return nil, author, err
 	}
 	return plaintext, author, nil
