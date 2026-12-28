@@ -42,6 +42,12 @@ export interface Status {
     "lastError": string;
 
     /**
+     * Sent and Received count the records the last sync wrote to the service and changed here, in every vault.
+     */
+    "sent": number;
+    "received": number;
+
+    /**
      * KitPending is true after sign-up until the Emergency Kit was saved.
      */
     "kitPending": boolean;

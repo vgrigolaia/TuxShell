@@ -11,12 +11,17 @@ All notable changes to TuxShell are listed here. Versions follow
   password… → Forgot your password?*). A code emailed to you confirms it; hosts, teams and the Emergency Kit stay the same.
 - Teams: share a whole group from its right-click menu, on Home too, or several groups and hosts at once with *Select
   hosts* in the hosts panel. Hosts that can't be shared, such as ones the team already has, are left out and listed.
+- Teams: a message says when teammates shared new hosts, with *Show*; the vault shows how many are new until you looked.
+- Teams: *New group* can make the group in a team vault, and each group of a vault has its own + for a new host.
+- Sync shows how many records went up or down and how many are left, also per team vault.
 
 ### Changed
 
 - Signing out of Sync says what you need to sign in again, and offers a new password first.
 - Teams: *Copy to vault* and *Move to vault* are now *Share with team* and *Move to team*, and the window says that the
   team gets its own copy.
+- Home shows the hosts of a team vault under their groups.
+- Coming back to the TuxShell window syncs right away, at most once a minute.
 
 ## [1.12.0] - 2026-12-28
 

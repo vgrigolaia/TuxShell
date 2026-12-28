@@ -2,6 +2,7 @@
   import { NO_GROUP, asTeam, describe, hostStore, type Host, type VaultSection } from '../hosts.svelte'
   import { hostStatus } from '../status.svelte'
   import { keys } from '../platform'
+  import { arrivals } from '../teams.svelte'
   import HostBadge from './HostBadge.svelte'
   import Icon from './Icon.svelte'
   import StatusDot from './StatusDot.svelte'
@@ -15,7 +16,7 @@
     picked: ReadonlySet<number>
     selectedId: number | null
     onToggle: () => void
-    onNew: () => void
+    onNew: (group?: string) => void
     onRowClick: (e: MouseEvent, host: Host) => void
     onMenu: (e: MouseEvent | KeyboardEvent, host: Host) => void
     onEdit: (host: Host) => void
@@ -38,11 +39,12 @@
       <span class="shrink-0 text-accent-text"><Icon name="users" size={13} /></span>
       <span class="truncate text-[13px] font-semibold">{vault.name}</span>
       <span class="min-w-0 flex-1 truncate text-[11px] text-subtle">{vault.teamName}</span>
+      {#if arrivals.count(vault.id)}<span class="shrink-0 rounded-full bg-accent px-1.5 text-[10.5px] font-bold text-on-accent">{arrivals.count(vault.id)} new</span>{/if}
       {#if vault.readOnly}<span class="shrink-0 text-subtle" role="img" aria-label="Read only"><Icon name="lock" size={12} /></span>{/if}
       <span class="shrink-0 text-subtle transition-transform {open ? 'rotate-90' : ''}"><Icon name="chevron" size={11} /></span>
     </button>
     {#if !vault.readOnly}
-      <button class="grid size-6 shrink-0 place-items-center rounded-md text-subtle hover:bg-raised hover:text-fg" aria-label="New host in {vault.name}" title="New host in {vault.name}" onclick={onNew}>
+      <button class="grid size-6 shrink-0 place-items-center rounded-md text-subtle hover:bg-raised hover:text-fg" aria-label="New host in {vault.name}" title="New host in {vault.name}" onclick={() => onNew()}>
         <Icon name="plus" size={13} />
       </button>
     {/if}
@@ -53,7 +55,14 @@
     {/if}
     {#each section.groups as group (group.name)}
       <div class="flex flex-col gap-0.5">
-        {#if section.groups.length > 1 || group.name !== NO_GROUP}<h4 class="cap truncate px-2 pt-1 pb-1">{group.name}</h4>{/if}
+        {#if section.groups.length > 1 || group.name !== NO_GROUP}
+          <div class="group/g flex items-center">
+            <h4 class="cap min-w-0 flex-1 truncate px-2 pt-1 pb-1">{group.name}</h4>
+            {#if !vault.readOnly && group.name !== NO_GROUP}
+              <button class="grid size-5 shrink-0 place-items-center rounded-md text-subtle opacity-0 group-hover/g:opacity-100 hover:bg-raised hover:text-fg focus-visible:opacity-100" aria-label="New host in {group.name}" title="New host in {group.name}" onclick={() => onNew(group.name)}><Icon name="plus" size={12} /></button>
+            {/if}
+          </div>
+        {/if}
         <ul class="flex flex-col gap-0.5">
           {#each group.hosts as host (host.id)}
             {@const chosen = picked.has(host.id)}
@@ -73,6 +82,7 @@
               >
                 <HostBadge name={host.name} os={host.os} />
                 <span class="min-w-0 flex-1 truncate">{host.name}</span>
+                {#if arrivals.marked(host)}<span class="shrink-0 rounded-full bg-accent-chip px-1.5 text-[10.5px] font-semibold text-accent-ink">New</span>{/if}
                 <span class="flex group-focus-within:opacity-0 group-hover:opacity-0">
                   {#if changed}<span class="text-warning" role="img" aria-label="Changed by a teammate"><Icon name="alert" size={13} /></span>
                   {:else}<StatusDot state={hostStatus.state(host.id)} label={hostStatus.label(host.id)} />{/if}

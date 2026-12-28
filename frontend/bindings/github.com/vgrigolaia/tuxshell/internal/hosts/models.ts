@@ -394,6 +394,11 @@ export interface TeamHost {
      */
     "sharedUser": string;
     "ownUser": string;
+
+    /**
+     * New means a teammate shared it since the member last looked at the vault (MarkSeen).
+     */
+    "new": boolean;
 }
 
 /**

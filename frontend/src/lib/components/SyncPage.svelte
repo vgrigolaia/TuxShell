@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Browser } from '@wailsio/runtime'
-  import { cloudSync, DEFAULT_SYNC_SERVER, syncedAgo } from '../cloudsync.svelte'
+  import SyncProgress from './SyncProgress.svelte'
+  import { cloudSync, DEFAULT_SYNC_SERVER, syncedAgo, syncedText } from '../cloudsync.svelte'
   import { hostStore } from '../hosts.svelte'
   import { snippets } from '../snippets.svelte'
   import ForgotPassword from './ForgotPassword.svelte'
@@ -190,6 +191,7 @@
     kitFile = ''
   }
 
+  const moved = $derived(st.syncing || st.lastError ? '' : syncedText(st))
   const statusLine = $derived(
     st.syncing ? 'Syncing…' : st.lastError ? st.lastError : st.lastSync ? `Synced ${syncedAgo(st.lastSync, now)}` : 'Getting ready…',
   )
@@ -418,8 +420,12 @@
         <h2 id="{id}-status" class="text-[15px] font-bold" role="status">{statusLine}</h2>
         <p class="mt-0.5 text-sm text-subtle">
           {hostStore.list.length} {hostStore.list.length === 1 ? 'host' : 'hosts'} and {snippets.list.length}
-          {snippets.list.length === 1 ? 'snippet' : 'snippets'} · syncs a few seconds after each change and every few minutes
+          {snippets.list.length === 1 ? 'snippet' : 'snippets'}{moved ? ` · last sync: ${moved}` : ''} · syncs a few seconds after each change and every few minutes
         </p>
+        {#if cloudSync.progress}
+          {@const p = cloudSync.progress}
+          <SyncProgress progress={p} where={p.vaultId ? (hostStore.vault(p.vaultId)?.name ?? 'team vault') : hostStore.vaults.length ? 'My hosts' : ''} />
+        {/if}
       </div>
       <button class={primary} disabled={cloudSync.busy || st.syncing} onclick={() => void cloudSync.syncNow()}>Sync now</button>
     </section>

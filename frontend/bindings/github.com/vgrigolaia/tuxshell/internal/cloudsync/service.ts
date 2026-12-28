@@ -53,6 +53,14 @@ export function Emails(): $CancellablePromise<$models.Emails> {
 }
 
 /**
+ * Focused is called when the user comes back to the window: what teammates changed meanwhile shows sooner than with the
+ * next timed sync. At most one sync a minute starts this way.
+ */
+export function Focused(): $CancellablePromise<void> {
+    return $Call.ByID(3571074020);
+}
+
+/**
  * ForgetEmergencyKit drops a Secret Key loaded with LoadEmergencyKit.
  */
 export function ForgetEmergencyKit(): $CancellablePromise<void> {

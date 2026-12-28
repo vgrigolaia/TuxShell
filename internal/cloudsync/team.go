@@ -148,6 +148,14 @@ func (l TeamLocal) Author(kind string, id int64, account string) error {
 	return l.Store.SetAuthor(l.VaultID, id, account)
 }
 
+// Arrived notes a record that a teammate added, so the member can be told.
+func (l TeamLocal) Arrived(kind string, id int64) error {
+	if kind != KindHost {
+		return nil
+	}
+	return l.Store.MarkNew(l.VaultID, id)
+}
+
 // Remove deletes a record. Already gone is fine.
 func (l TeamLocal) Remove(kind string, id int64) error {
 	var err error
