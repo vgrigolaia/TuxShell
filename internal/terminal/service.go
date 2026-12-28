@@ -69,8 +69,10 @@ type Resolver interface {
 // Auth lets ssh's password prompts be answered for saved hosts (see
 // internal/login). Begin returns extra environment for ssh (nil to leave
 // prompts in the terminal), a function for ssh's PID and one for the end.
+// target is what Target said before the ssh command was built.
 type Auth interface {
-	Begin(sessionID string, hostID int64) (env []string, started func(pid int), end func())
+	Target(hostID int64) string
+	Begin(sessionID string, hostID int64, target string) (env []string, started func(pid int), end func())
 }
 
 // History records sessions (see hosts.Recorder). Begin returns the function
@@ -219,7 +221,7 @@ func (s *Service) StartShell(cols, rows int) (string, error) {
 	if shell == "" && platform.Flatpak {
 		// The sandbox's $SHELL is /bin/sh; the user's is the host's.
 		cmd := platform.HostCommand(context.Background(), env, home, "/bin/sh", "-c", `exec "${SHELL:-/bin/sh}" -l`)
-		return s.start(cmd, cols, rows, visit{})
+		return s.start(cmd, cols, rows, visit{}, "")
 	}
 	if shell == "" {
 		shell = os.Getenv("SHELL")
@@ -228,7 +230,7 @@ func (s *Service) StartShell(cols, rows int) (string, error) {
 		shell = "/bin/sh"
 	}
 	cmd := platform.HostCommand(context.Background(), env, home, shell, "-l")
-	return s.start(cmd, cols, rows, visit{})
+	return s.start(cmd, cols, rows, visit{}, "")
 }
 
 // StartHost connects to a saved host and returns the session ID.
@@ -236,11 +238,12 @@ func (s *Service) StartHost(hostID int64, cols, rows int) (string, error) {
 	if err := applock.Guard(); err != nil {
 		return "", err
 	}
+	target := s.loginTarget(hostID)
 	cmd, err := s.resolver.HostCommand(hostID)
 	if err != nil {
 		return "", err
 	}
-	return s.start(cmd, cols, rows, visit{hostID: hostID})
+	return s.start(cmd, cols, rows, visit{hostID: hostID}, target)
 }
 
 // StartHostAs connects to a saved host as user, overriding its saved user.
@@ -248,11 +251,12 @@ func (s *Service) StartHostAs(hostID int64, user string, cols, rows int) (string
 	if err := applock.Guard(); err != nil {
 		return "", err
 	}
+	target := s.loginTarget(hostID)
 	cmd, err := s.resolver.HostCommandAs(hostID, user)
 	if err != nil {
 		return "", err
 	}
-	return s.start(cmd, cols, rows, visit{hostID: hostID, user: user})
+	return s.start(cmd, cols, rows, visit{hostID: hostID, user: user}, target)
 }
 
 // StartTarget connects to an ad-hoc "[user@]host[:port]" and returns the session ID.
@@ -264,12 +268,21 @@ func (s *Service) StartTarget(target string, cols, rows int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return s.start(cmd, cols, rows, visit{target: target})
+	return s.start(cmd, cols, rows, visit{target: target}, "")
+}
+
+// loginTarget is asked before the ssh command is built (see Auth).
+func (s *Service) loginTarget(hostID int64) string {
+	if s.auth == nil {
+		return ""
+	}
+	return s.auth.Target(hostID)
 }
 
 // start runs cmd in a new PTY of the given size and begins streaming its
-// output. v says what it connects to (empty for a local shell).
-func (s *Service) start(cmd *exec.Cmd, cols, rows int, v visit) (string, error) {
+// output. v says what it connects to (empty for a local shell); loginTarget is
+// from the function of that name.
+func (s *Service) start(cmd *exec.Cmd, cols, rows int, v visit, loginTarget string) (string, error) {
 	hostID := v.hostID
 	id := strconv.FormatUint(s.nextID.Add(1), 10)
 	base := cmd.Env // set by the resolver, e.g. for the 1Password SSH agent
@@ -291,7 +304,7 @@ func (s *Service) start(cmd *exec.Cmd, cols, rows int, v visit) (string, error) 
 	started, end := func(int) {}, func() {}
 	if s.auth != nil && hostID != 0 {
 		var env []string
-		env, started, end = s.auth.Begin(id, hostID)
+		env, started, end = s.auth.Begin(id, hostID, loginTarget)
 		cmd.Env = append(cmd.Env, env...)
 	}
 	ptmx, err := pty.StartWithSize(cmd, winsize(cols, rows))

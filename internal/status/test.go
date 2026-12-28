@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
 	"github.com/vgrigolaia/tuxshell/internal/sshcmd"
 )
@@ -27,6 +28,9 @@ type TestResult struct {
 // Test logs in to h without a terminal and runs `true`. It never prompts:
 // hosts that need a typed password report that instead.
 func (s *Service) Test(ctx context.Context, h hosts.Host) (TestResult, error) {
+	if err := applock.Guard(); err != nil {
+		return TestResult{}, err
+	}
 	if s.drafts == nil {
 		return TestResult{}, errors.New("testing is unavailable")
 	}

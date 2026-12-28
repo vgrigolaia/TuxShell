@@ -87,6 +87,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("open host store: %v", err)
 	}
+	// Hosts of team vaults have their own file. Everything that connects uses
+	// allHosts; import, export, ssh_config and personal sync use only store.
+	teamHosts, err := hosts.OpenTeams(filepath.Join(filepath.Dir(dbPath), "teams.db"))
+	if err != nil {
+		log.Fatalf("open team hosts: %v", err)
+	}
+	allHosts := hosts.Book{Store: store, Teams: teamHosts}
 
 	settingsPath, err := settings.DefaultPath()
 	if err != nil {
@@ -115,7 +122,7 @@ func main() {
 		log.Printf("ssh connection sharing disabled: %v", err)
 		controlDir = ""
 	}
-	resolver := sshcmd.Resolver{Store: store, ControlDir: controlDir, RemoteCommand: func(h hosts.Host) string {
+	resolver := sshcmd.Resolver{Store: store, Teams: teamHosts, ControlDir: controlDir, RemoteCommand: func(h hosts.Host) string {
 		return prefs.Get().Settings.ProfileFor(h.Profile).RemoteCommand()
 	}, Agent: func() string {
 		if !prefs.Get().Settings.OnePasswordAgent {
@@ -192,15 +199,15 @@ func main() {
 		func() (string, bool) { return app.Clipboard.Text() },
 		func() { app.Event.Emit(cliphist.EventChanged) },
 	)
-	hostStatus := status.NewService(store, resolver,
+	hostStatus := status.NewService(allHosts, resolver,
 		func() bool { return prefs.Get().Settings.HostStatus },
 		func(r []status.Result) { app.Event.Emit(status.EventChanged, r) },
 	)
-	forwards := tunnels.NewService(store, resolver, func() { app.Event.Emit(tunnels.EventChanged) })
+	forwards := tunnels.NewService(allHosts, resolver, func() { app.Event.Emit(tunnels.EventChanged) })
 	// Saved passwords answer ssh's prompts through a private socket next to
 	// the control sockets; without that directory they stay in the terminal.
 	keyring := secrets.New()
-	logins := login.New(store, keyring,
+	logins := login.New(allHosts, keyring,
 		func() bool { return prefs.Get().Settings.SavePasswords },
 		func(name string, data any) { app.Event.Emit(name, data) },
 	)
@@ -213,11 +220,6 @@ func main() {
 	syncState, err := cloudsync.OpenState(filepath.Join(filepath.Dir(dbPath), "sync.db"))
 	if err != nil {
 		log.Fatalf("open sync state: %v", err)
-	}
-	// Hosts of team vaults have their own file.
-	teamHosts, err := hosts.OpenTeams(filepath.Join(filepath.Dir(dbPath), "teams.db"))
-	if err != nil {
-		log.Fatalf("open team hosts: %v", err)
 	}
 	cloudSync := cloudsync.NewService(cloudsync.AppLocal{Store: store, Settings: prefs, Teams: teamHosts}, syncState, secrets.SystemKeyring(), filepath.Dir(dbPath),
 		func(name string, data any) { app.Event.Emit(name, data) },
@@ -237,7 +239,7 @@ func main() {
 	teamHosts.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
 	store.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
 	prefs.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
-	hostio.UsePasswords(hostFiles, func() bool { return prefs.Get().Settings.SavePasswords }, logins.SavePassword)
+	hostio.UsePasswords(hostFiles, func() bool { return prefs.Get().Settings.SavePasswords }, func(id int64, password string) error { return logins.SavePassword(id, password, "") })
 	if exe, err := os.Executable(); err != nil || controlDir == "" {
 		log.Printf("saved passwords unavailable: no executable path or private socket directory")
 	} else if err := logins.Start(controlDir, exe); err != nil {
@@ -246,7 +248,7 @@ func main() {
 
 	// Remote desktops open in FreeRDP's own window; saved passwords come from
 	// the keyring like ssh's.
-	remoteDesktops := rdp.NewService(store, resolver, rdpPasswords{store: store, keyring: keyring, logins: logins, vault: vault,
+	remoteDesktops := rdp.NewService(allHosts, resolver, rdpPasswords{hosts: allHosts, keyring: keyring, logins: logins, vault: vault,
 		enabled: func() bool { return prefs.Get().Settings.SavePasswords }},
 		func() string { return prefs.Get().Settings.RDPClient },
 		func(name string, data any) { app.Event.Emit(name, data) })
@@ -281,6 +283,7 @@ func main() {
 	}
 	terminal.SetHistory(terminals, hosts.Recorder{
 		Store:   store,
+		Get:     allHosts.Get,
 		Enabled: func() bool { return prefs.Get().Settings.History.Enabled },
 		Limits: func() hosts.HistoryLimits {
 			h := prefs.Get().Settings.History
@@ -314,6 +317,7 @@ func main() {
 			application.NewService(terminals),
 			application.NewService(logins.Service()),
 			application.NewService(hosts.NewService(store)),
+			application.NewService(hosts.NewTeamHostService(teamHosts)),
 			application.NewService(osdetect.NewService(resolver)),
 			application.NewService(hostkeys.NewService(resolver)),
 			application.NewService(keygen.NewService(keyServers{files.NewAuthorizer(resolver), resolver})),
@@ -452,7 +456,7 @@ func main() {
 // rdpPasswords gives remote desktops their password: from 1Password when the
 // host has a reference, else the saved one while "Allow saving passwords" is on.
 type rdpPasswords struct {
-	store   *hosts.Store
+	hosts   hosts.Book
 	keyring *secrets.Store
 	logins  *login.Manager
 	enabled func() bool
@@ -473,10 +477,14 @@ func (v passwordManagers) Read(ctx context.Context, ref string) (string, error) 
 	return v.op.Read(ctx, ref)
 }
 
-func (p rdpPasswords) Saved(id int64) (string, error) {
-	h, err := p.store.Get(id)
+func (p rdpPasswords) Saved(id int64, target string) (string, error) {
+	h, now, err := p.hosts.Lookup(id)
 	if err != nil {
 		return "", err
+	}
+	if now != target {
+		// A teammate changed the host while this connection was being made.
+		return "", hosts.ErrTargetChanged
 	}
 	if h.PasswordRef != "" {
 		return p.vault.Read(context.Background(), h.PasswordRef)
@@ -490,11 +498,11 @@ func (p rdpPasswords) Saved(id int64) (string, error) {
 	return "", nil
 }
 
-func (p rdpPasswords) Save(id int64, password string) error {
+func (p rdpPasswords) Save(id int64, password, target string) error {
 	if !p.enabled() {
 		return login.ErrDisabled
 	}
-	return p.logins.SavePassword(id, password)
+	return p.logins.SavePassword(id, password, target)
 }
 
 // runBriefly runs cmd, killing it if it takes longer than limit.

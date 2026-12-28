@@ -16,8 +16,8 @@ import (
 
 type memPasswords map[int64]string
 
-func (m memPasswords) Saved(id int64) (string, error) { return m[id], nil }
-func (m memPasswords) Save(id int64, p string) error  { m[id] = p; return nil }
+func (m memPasswords) Saved(id int64, _ string) (string, error) { return m[id], nil }
+func (m memPasswords) Save(id int64, p, _ string) error         { m[id] = p; return nil }
 
 // fakeClient puts an "xfreerdp" on PATH that records its arguments and stdin.
 func fakeClient(t *testing.T, exit int) (argvFile, stdinFile string) {
@@ -50,7 +50,7 @@ func TestConnectFlow(t *testing.T) {
 	}
 	changes := make(chan struct{}, 10)
 	pw := memPasswords{}
-	s := NewService(store, nil, pw, func() string { return "auto" }, func(string, any) { changes <- struct{}{} })
+	s := NewService(hosts.Book{Store: store}, nil, pw, func() string { return "auto" }, func(string, any) { changes <- struct{}{} })
 	ctx := context.Background()
 
 	// First connection: the certificate must be trusted first.
@@ -128,5 +128,53 @@ func TestExplain(t *testing.T) {
 	}
 	if explain([]string{"ERRCONNECT_ACCOUNT_LOCKED_OUT"}, nil) != "The account is locked." {
 		t.Error("locked")
+	}
+}
+
+// A changed team desktop is refused before anything connects, in its own window and in a tab.
+func TestChangedTeamDesktopRefused(t *testing.T) {
+	fakeClient(t, 0)
+	teams, err := hosts.OpenTeams(filepath.Join(t.TempDir(), "teams.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer teams.Close()
+	addr := fakeRDP(t, selfSigned(t), protocolSSL)
+	host, port, _ := net.SplitHostPort(addr)
+	p, _ := strconv.Atoi(port)
+	shared := hosts.SharedHost{Name: "win", Hostname: host, Port: p, User: "admin", Protocol: hosts.ProtocolRDP}
+	id, _, err := teams.SaveShared("v", 0, shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewService(hosts.Book{Teams: teams}, nil, memPasswords{}, func() string { return "auto" }, nil)
+	relay, err := StartRelay()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relay.Close()
+	UseRelay(s, relay)
+	ctx := context.Background()
+	var ce *CertError
+	if _, err := s.OpenTab(ctx, id, ""); !errors.As(err, &ce) {
+		t.Fatalf("first: %v", err)
+	}
+	if _, err := s.OpenTab(ctx, id, ce.Cert.Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := teams.Get(id); h.RDPCert != ce.Cert.Fingerprint {
+		t.Fatal("certificate not pinned")
+	}
+
+	shared.User = "other"
+	if _, _, err := teams.SaveShared("v", id, shared); err != nil {
+		t.Fatal(err)
+	}
+	var changed *hosts.TargetChangedError
+	if _, err := s.OpenTab(ctx, id, ce.Cert.Fingerprint); !errors.As(err, &changed) {
+		t.Fatalf("tab: %v", err)
+	}
+	if _, err := s.Connect(ctx, id, ConnectOptions{Password: "x", Trust: ce.Cert.Fingerprint}); !errors.As(err, &changed) {
+		t.Fatalf("window: %v", err)
 	}
 }

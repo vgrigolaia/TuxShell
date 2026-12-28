@@ -21,7 +21,7 @@ import (
 // EventChanged is emitted (without data) whenever a tunnel starts or stops.
 const EventChanged = "tunnels:changed"
 
-// Store keeps tunnel definitions; satisfied by *hosts.Store.
+// Store keeps tunnel definitions; satisfied by hosts.Book.
 type Store interface {
 	ListTunnels() ([]hosts.Tunnel, error)
 	GetTunnel(id int64) (hosts.Tunnel, error)
@@ -54,6 +54,9 @@ type live struct {
 	since   time.Time
 	shared  bool
 	stopped bool
+	// cancel ends a shared forward. It is made when the forward starts, because
+	// a teammate may change or delete the host while it runs.
+	cancel *exec.Cmd
 }
 
 // Service is bound to the frontend.
@@ -170,9 +173,13 @@ func (s *Service) Start(id int64) error {
 	select {
 	case err := <-done:
 		msg := explain(stderr.String(), err)
-		if strings.Contains(stderr.String(), "Permission denied") && s.shared(t.HostID, f) {
+		if strings.Contains(stderr.String(), "Permission denied") {
+			cancel, ok := s.shared(t.HostID, f)
+			if !ok {
+				return s.fail(id, msg)
+			}
 			s.mu.Lock()
-			s.running[id] = &live{forward: f, hostID: t.HostID, since: time.Now(), shared: true}
+			s.running[id] = &live{forward: f, hostID: t.HostID, since: time.Now(), shared: true, cancel: cancel}
 			delete(s.failed, id)
 			s.mu.Unlock()
 			s.emit()
@@ -204,14 +211,21 @@ func (s *Service) Start(id int64) error {
 	return nil
 }
 
-// shared adds f to an open terminal's connection to the host, if any.
-func (s *Service) shared(hostID int64, f sshcmd.Forward) bool {
+// shared adds f to an open terminal's connection to the host, if any, and
+// returns the command that ends it.
+func (s *Service) shared(hostID int64, f sshcmd.Forward) (cancel *exec.Cmd, ok bool) {
 	check, err := s.cmds.ControlCommand(hostID, "check", f)
 	if err != nil || check.Run() != nil {
-		return false
+		return nil, false
 	}
 	fwd, err := s.cmds.ControlCommand(hostID, "forward", f)
-	return err == nil && fwd.Run() == nil
+	if err != nil {
+		return nil, false
+	}
+	if cancel, err = s.cmds.ControlCommand(hostID, "cancel", f); err != nil {
+		return nil, false
+	}
+	return cancel, fwd.Run() == nil
 }
 
 // SharesConnection reports whether a running forward rides on the host's open
@@ -242,8 +256,8 @@ func (s *Service) Stop(id int64) {
 	}
 	if l.cmd != nil {
 		_ = l.cmd.Process.Signal(syscall.SIGTERM)
-	} else if c, err := s.cmds.ControlCommand(l.hostID, "cancel", l.forward); err == nil {
-		_ = c.Run()
+	} else {
+		_ = l.cancel.Run()
 	}
 	s.emit()
 }
@@ -282,6 +296,22 @@ func (s *Service) fail(id int64, msg string) error {
 	return errors.New(msg)
 }
 
+// stopDeleted stops running tunnels that sync removed: they'd stay open without
+// showing up anywhere.
+func (s *Service) stopDeleted() {
+	s.mu.Lock()
+	ids := make([]int64, 0, len(s.running))
+	for id := range s.running {
+		ids = append(ids, id)
+	}
+	s.mu.Unlock()
+	for _, id := range ids {
+		if _, err := s.store.GetTunnel(id); errors.Is(err, hosts.ErrNotFound) {
+			s.Stop(id)
+		}
+	}
+}
+
 // watchShared notices when the terminal connection behind a shared forward closes.
 func (s *Service) watchShared(ctx context.Context) {
 	t := time.NewTicker(15 * time.Second)
@@ -292,6 +322,7 @@ func (s *Service) watchShared(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+		s.stopDeleted()
 		s.mu.Lock()
 		var shared []int64
 		for id, l := range s.running {
@@ -307,16 +338,23 @@ func (s *Service) watchShared(ctx context.Context) {
 			if l == nil {
 				continue
 			}
+			msg := "The terminal connection it used was closed"
 			c, err := s.cmds.ControlCommand(l.hostID, "check", l.forward)
 			if err == nil && c.Run() == nil {
 				continue
+			} else if err != nil {
+				msg = "Stopped, because its host was changed or removed"
 			}
 			s.mu.Lock()
-			if s.running[id] == l {
+			mine := s.running[id] == l
+			if mine {
 				delete(s.running, id)
-				s.failed[id] = "The terminal connection it used was closed"
+				s.failed[id] = msg
 			}
 			s.mu.Unlock()
+			if mine {
+				_ = l.cancel.Run() // fails if the connection is gone, which is fine
+			}
 			s.emit()
 		}
 	}

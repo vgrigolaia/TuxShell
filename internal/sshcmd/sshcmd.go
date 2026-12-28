@@ -94,6 +94,8 @@ func ParseTarget(target string) (hosts.Host, error) {
 // Resolver builds ssh commands from the host store.
 type Resolver struct {
 	Store *hosts.Store
+	// Teams has the hosts of team vaults; nil without teams.
+	Teams *hosts.TeamStore
 	// ControlDir holds ControlMaster sockets; empty disables connection sharing.
 	ControlDir string
 	// RemoteCommand, when set, returns a command for interactive sessions to
@@ -141,10 +143,15 @@ func (r Resolver) command(ssh string, args ...string) *exec.Cmd {
 	return cmd
 }
 
+func (r Resolver) book() hosts.Book { return hosts.Book{Store: r.Store, Teams: r.Teams} }
+
 // host loads and re-validates a saved host (the database may have been edited
-// by hand), optionally replacing its login user.
+// by hand), optionally replacing its login user. Jump hosts that name a saved
+// SSH host become its [user@]address[:port], so ssh -J can reach them. A team
+// host whose target changed is refused (hosts.TargetChangedError), so nothing
+// here connects to it before the member approved it.
 func (r Resolver) host(id int64, user *string) (hosts.Host, error) {
-	h, err := r.Store.Get(id)
+	h, _, err := r.book().Connect(id)
 	if err != nil {
 		return h, err
 	}
@@ -158,26 +165,7 @@ func (r Resolver) host(id int64, user *string) (hosts.Host, error) {
 	if err := h.Validate(); err != nil {
 		return h, fmt.Errorf("host %q: %w", h.Name, err)
 	}
-	h.ProxyJump = r.resolveJump(h)
 	return h, nil
-}
-
-// resolveJump turns jump hops that name a saved SSH host into that host's
-// [user@]address[:port], so ssh -J can reach them; other hops (ssh_config
-// aliases, plain addresses) are kept as typed.
-func (r Resolver) resolveJump(h hosts.Host) string {
-	if h.ProxyJump == "" {
-		return ""
-	}
-	list, err := r.Store.List()
-	if err != nil {
-		return h.ProxyJump
-	}
-	byName := make(map[string]hosts.Host, len(list))
-	for _, x := range list {
-		byName[strings.ToLower(x.Name)] = x
-	}
-	return hosts.ResolveJump(h.Name, h.ProxyJump, byName)
 }
 
 // HostCommand returns the interactive command for a saved host.
@@ -233,7 +221,7 @@ func (r Resolver) DraftRemote(h hosts.Host) (Remote, error) {
 	if err := h.Validate(); err != nil {
 		return Remote{}, err
 	}
-	h.ProxyJump = r.resolveJump(h)
+	h.ProxyJump = r.book().ResolveJump(h)
 	return r.remote(h)
 }
 
