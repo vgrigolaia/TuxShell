@@ -302,6 +302,15 @@ class Workspace {
     if (pane) Object.assign(pane, patch)
   }
 
+  /** Hosts that moved to a team vault have new ids; their panes follow, so Reconnect still works. */
+  replaceHosts(ids: Map<number, number>) {
+    for (const p of this.panes) {
+      const s = p.source
+      const id = s.kind === 'host' || s.kind === 'rdp' ? ids.get(s.hostId) : undefined
+      if (id && (s.kind === 'host' || s.kind === 'rdp')) p.source = { ...s, hostId: id }
+    }
+  }
+
   /** Keeps pane labels in sync when a saved host is renamed. */
   renameHost(hostId: number, name: string) {
     for (const p of this.panes) if (p.source.kind === 'host' && p.source.hostId === hostId) p.title = name

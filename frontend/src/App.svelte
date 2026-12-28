@@ -10,6 +10,7 @@
   import type TerminalPane from './lib/components/TerminalPane.svelte'
   import ImportDialog from './lib/components/ImportDialog.svelte'
   import QuickConnect from './lib/components/QuickConnect.svelte'
+  import ChangedHost from './lib/components/ChangedHost.svelte'
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
   import ClipboardPanel from './lib/components/ClipboardPanel.svelte'
   import Icon from './lib/components/Icon.svelte'
@@ -22,6 +23,7 @@
   import { remoteDesktops } from './lib/rdp.svelte'
   import RdpConnect from './lib/components/RdpConnect.svelte'
   import PromptDialog from './lib/components/PromptDialog.svelte'
+  import ShareHosts from './lib/components/ShareHosts.svelte'
   import { prefs } from './lib/settings.svelte'
   import { closer } from './lib/close.svelte'
   import type { TabActions } from './lib/tabbar.svelte'
@@ -31,7 +33,8 @@
   import { tunnels } from './lib/tunnels.svelte'
   import { cloudSync } from './lib/cloudsync.svelte'
   import { snippets } from './lib/snippets.svelte'
-  import { emptyHost, errorMessage, hostStore, type Host } from './lib/hosts.svelte'
+  import { asTeam, emptyHost, emptyTeamHost, errorMessage, hostStore, type Host } from './lib/hosts.svelte'
+  import { changedHosts, sharing, teams } from './lib/teams.svelte'
   import { HOME, workspace, type Pane } from './lib/workspace.svelte'
   import Launchpad from './lib/components/Launchpad.svelte'
   import { MAX_PANES, fromOrientation, type Dir } from './lib/layout'
@@ -208,7 +211,7 @@
     },
     editHost: (hostId) => {
       const host = hostStore.get(hostId)
-      if (host) panel = { kind: 'host', host }
+      if (host) void edit(host)
     },
     duplicate: (key) => layouts.duplicate(key),
     reconnect: (key) => workspace.tabs.find((t) => t.key === key)?.paneIds.forEach((id) => panes[id]?.restart()),
@@ -284,6 +287,7 @@
     const offStatus = hostStatus.start()
     const offTunnels = tunnels.start()
     const offSync = cloudSync.start()
+    const offTeams = teams.start()
     const offLogins = logins.start()
     const offEdits = edits.start()
     const offRdp = remoteDesktops.start()
@@ -313,6 +317,7 @@
       offStatus()
       offTunnels()
       offSync()
+      offTeams()
       offLogins()
       offEdits()
       offRdp()
@@ -340,18 +345,32 @@
 
   // Hosts without a saved user ask for one in the pane before connecting.
   // Remote desktop hosts open their own window instead of a terminal.
+  // A remote desktop a teammate changed is asked about first, so its window shows the settings that count.
+  async function connectDesktop(host: Host) {
+    const h = await changedHosts.settle(host)
+    if (h) remoteDesktops.connecting = h
+  }
+
+  // The editor of a team host that changed would show it without the user's own settings: ask first.
+  async function edit(host: Host) {
+    const h = await changedHosts.settle(host)
+    if (h) panel = { kind: 'host', host: h }
+  }
+
+  const newHost = (group = '', vaultId = '') => (panel = { kind: 'host', host: { ...(vaultId ? emptyTeamHost(vaultId) : emptyHost()), group } })
+
   function connect(host: Host) {
-    if (host.protocol === 'rdp') remoteDesktops.connecting = host
+    if (host.protocol === 'rdp') void connectDesktop(host)
     else open({ kind: 'host', hostId: host.id, askUser: !host.user }, host.name)
   }
   function connectAs(host: Host) {
-    if (host.protocol === 'rdp') remoteDesktops.connecting = host
+    if (host.protocol === 'rdp') void connectDesktop(host)
     else open({ kind: 'host', hostId: host.id, askUser: true }, host.name)
   }
 
   // Opens hosts as the panes of one new tab (quick connect's "Open all in split").
   function openSplit(all: Host[]) {
-    for (const h of all) if (h.protocol === 'rdp') remoteDesktops.connecting = h
+    for (const h of all) if (h.protocol === 'rdp') void connectDesktop(h)
     const hosts = all.filter((h) => h.protocol !== 'rdp')
     if (!hosts.length) return
     const [first, ...rest] = hosts
@@ -437,7 +456,10 @@
 
   function duplicate(host: Host) {
     // The saved password stays with the original (keyring entries are per host id).
-    panel = { kind: 'host', host: { ...host, id: 0, name: `${host.name} copy`, tags: [...(host.tags ?? [])], passwordSaved: false } }
+    const copy: Host = { ...host, id: 0, name: `${host.name} copy`, tags: [...(host.tags ?? [])], passwordSaved: false }
+    const team = asTeam(copy)
+    if (team) Object.assign(team, { user: team.sharedUser, target: '' })
+    panel = { kind: 'host', host: copy }
   }
 
   async function confirmDelete(host: Host) {
@@ -455,7 +477,7 @@
   // Check new or edited hosts right away rather than at the next round.
   let knownHosts = ''
   $effect(() => {
-    const key = hostStore.list.map((h) => `${h.id}:${h.hostname}:${h.proxyJump}`).join(',')
+    const key = hostStore.all.map((h) => `${h.id}:${h.hostname}:${h.proxyJump}`).join(',')
     if (hostStore.loaded && key !== knownHosts) {
       if (knownHosts) hostStatus.refresh()
       knownHosts = key
@@ -521,11 +543,11 @@
   <Sidebar
         selectedId={panel.kind === 'host' ? panel.host.id : activeHostId}
         onConnect={connect}
-        onEdit={(host) => (panel = { kind: 'host', host })}
+        onEdit={(host) => void edit(host)}
         onConnectAs={connectAs}
         onDuplicate={duplicate}
         onDelete={(host) => (deleting = host)}
-        onNew={(group) => (panel = { kind: 'host', host: { ...emptyHost(), group: group ?? '' } })}
+        onNew={newHost}
         onImport={() => openImport()}
         onOpenTiles={openSplit}
         onOpenTabs={(hosts) => hosts.forEach(connect)}
@@ -586,7 +608,7 @@
     {#if home}
       <Launchpad
         selectedId={panel.kind === 'host' ? panel.host.id : null}
-        onEdit={(host) => (panel = { kind: 'host', host })}
+        onEdit={(host) => void edit(host)}
         onConnect={connect}
         onConnectAs={connectAs}
         onDuplicate={duplicate}
@@ -594,7 +616,7 @@
         onConnectTarget={(target) => open({ kind: 'target', target }, target)}
         onOpenSplit={openSplit}
         onOpenTabs={(hosts) => hosts.forEach(connect)}
-        onNew={(group) => (panel = { kind: 'host', host: { ...emptyHost(), group: group ?? '' } })}
+        onNew={newHost}
         onImport={openImport}
         onOpenHostList={openHostList}
         onPreferences={() => (prefsOpen = true)}
@@ -791,11 +813,21 @@
   <ConfirmDialog title={pending.title} message={pending.message} confirmLabel="Close" onConfirm={pending.run} onClose={() => (closer.pending = null)} onDontAsk={() => closer.stopAsking()} />
 {/if}
 
+{#if sharing.open}
+  {#key sharing.open}<ShareHosts hosts={sharing.open.hosts} move={sharing.open.move} />{/key}
+{/if}
+{#if changedHosts.queue.length}
+  {#key changedHosts.queue[0]}<ChangedHost change={changedHosts.queue[0]} />{/key}
+{/if}
+
 {#if deleting}
   {@const host = deleting}
+  {@const vault = hostStore.vault(asTeam(host)?.vaultId ?? '')}
   <ConfirmDialog
     title="Delete {host.name}?"
-    message="This removes the saved host from TuxShell. Open sessions keep running, and your ~/.ssh/config is not changed."
+    message="{vault
+      ? `This deletes the host from ${vault.name} for everyone in the team, with its tunnels.`
+      : 'This removes the saved host from TuxShell.'} Open sessions keep running, and your ~/.ssh/config is not changed."
     confirmLabel="Delete"
     onConfirm={() => confirmDelete(host)}
     onClose={() => (deleting = null)}

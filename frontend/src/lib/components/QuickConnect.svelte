@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import { MAX_PANES } from '../layout'
-  import { describe, hostStore, type Host } from '../hosts.svelte'
+  import { asTeam, describe, hostStore, type Host } from '../hosts.svelte'
   import HostBadge from './HostBadge.svelte'
   import { snippets, type Snippet } from '../snippets.svelte'
   import { describeTunnel, tunnels, type TunnelState } from '../tunnels.svelte'
@@ -44,15 +44,17 @@
   let query = $state('')
   let index = $state(0)
 
+  const vaultName = (h: Host | undefined) => hostStore.vault(asTeam(h)?.vaultId ?? '')?.name ?? ''
+
   // Loose check for "[user@]host[:port]"; Go does the real validation.
   const looksLikeTarget = (q: string) => /^[^\s-][^\s]*$/.test(q) && /[@.:]/.test(q)
 
   const items = $derived.by<Item[]>(() => {
     const q = query.trim()
-    const hosts = hostStore.list
+    const hosts = hostStore.all
       .map((host) => ({
         host,
-        s: best(q, [host.name, host.hostname, host.alias, host.group, describe(host), ...(host.tags ?? [])]),
+        s: best(q, [host.name, host.hostname, host.alias, host.group, vaultName(host), describe(host), ...(host.tags ?? [])]),
       }))
       .filter((r) => r.s > 0)
       .sort((a, b) => b.s - a.s)
@@ -63,7 +65,7 @@
     const out: Item[] = show('hosts') ? [...hosts] : []
     if (show('hosts') && q && looksLikeTarget(q)) out.push({ kind: 'target', id: 'target', target: q })
     if (show('snippets') && onSnippet)
-      for (const sn of snippets.list.filter((s) => !q || best(q, [s.name, s.group, s.command]) > 0).slice(0, filter === 'snippets' ? 20 : 4))
+      for (const sn of snippets.all.filter((s) => !q || best(q, [s.name, s.group, s.command]) > 0).slice(0, filter === 'snippets' ? 20 : 4))
         out.push({ kind: 'snippet', id: `s${sn.id}`, snippet: sn })
     if (show('tunnels'))
       for (const t of tunnels.list.filter((t) => !q || best(q, [t.name, describeTunnel(t), hostStore.get(t.hostId)?.name ?? '']) > 0).slice(0, filter === 'tunnels' ? 20 : 3))
@@ -237,6 +239,7 @@
               {describe(item.host)}{item.host.proxyJump ? ` · via ${item.host.proxyJump}` : ''}
             </span>
           </span>
+          {#if vaultName(item.host)}<span class="flex max-w-40 shrink-0 items-center gap-1.5 text-xs text-subtle"><Icon name="users" size={12} /><span class="truncate">{vaultName(item.host)}</span></span>{/if}
         {:else if item.kind === 'snippet'}
           <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-hop text-muted"><Icon name="code" size={15} /></span>
           <span class="min-w-0 flex-1">

@@ -5,6 +5,14 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- Teams (beta, *Sync & Teams*): shared vaults of hosts, snippets and tunnels, end-to-end encrypted. Invite people
+  with a one-time code, compare a safety code before letting them in, and choose per vault who can connect and who
+  can edit. Copy or move your own hosts to a vault from their right-click menu.
+- Each person keeps their own login name, password, key and password manager reference for a team host; they never
+  leave the computer. If a teammate changes where a host connects, TuxShell asks before it uses them again.
+
 ### Fixed
 
 - Closing the last tab of a host no longer ends the sessions of another saved host with the same address.

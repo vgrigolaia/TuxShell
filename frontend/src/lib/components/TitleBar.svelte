@@ -207,7 +207,7 @@
         Update {updates.result.latest}
       </button>
     {/if}
-    {#if remoteDesktops.sessions.length || hostStore.list.some((h) => h.protocol === 'rdp')}
+    {#if remoteDesktops.sessions.length || hostStore.all.some((h) => h.protocol === 'rdp')}
       <span class="relative">
         <button
           class="relative {wc} {rdpOpen ? 'bg-accent-chip text-accent-ink' : ''}"

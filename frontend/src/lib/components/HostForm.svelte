@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { defaultRDP, errorMessage, hostStore, type Host, type SaveError } from '../hosts.svelte'
+  import { asTeam, defaultRDP, errorMessage, hostStore, type Host, type SaveError, type TeamHost } from '../hosts.svelte'
   import * as RDP from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/rdp/service'
   import * as Status from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/status/service'
   import * as OSDetect from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/osdetect/service'
@@ -24,9 +24,18 @@
   let { host, onClose, onSaved, onConnect }: Props = $props()
 
   // Edit a copy so Cancel discards changes.
+  // For a team host, user is the team's login name and ownUser the user's own; hosts in "My hosts" have no vault.
   // svelte-ignore state_referenced_locally
-  let draft = $state<Host>({
+  let draft = $state<TeamHost>({
+    vaultId: '',
+    target: '',
+    changed: false,
+    before: '',
+    changedBy: '',
+    ownUser: '',
     ...host,
+    sharedUser: '',
+    user: asTeam(host)?.id ? asTeam(host)!.sharedUser : host.user,
     protocol: host.protocol || 'ssh',
     tags: [...(host.tags ?? [])],
     rdp: {
@@ -39,6 +48,12 @@
     },
   })
   const isRDP = $derived(draft.protocol === 'rdp')
+  const vault = $derived(draft.vaultId ? hostStore.vault(draft.vaultId) : undefined)
+  const isTeam = $derived(!!draft.vaultId)
+  // In a read-only vault only the settings of this computer can be changed.
+  const readOnly = $derived(isTeam && vault?.readOnly !== false)
+  /** The login name used here. */
+  const loginUser = $derived((isTeam && draft.ownUser.trim()) || draft.user.trim())
   let generatingKey = $state(false)
 
   function setProtocol(p: 'ssh' | 'rdp') {
@@ -77,23 +92,30 @@
 
   const isNew = $derived(draft.id === 0)
   // Saved SSH hosts that can be a jump host, by name (names are unique; Go turns
-  // a hop that names a saved host into its address at connect time).
+  // a hop that names a saved host into its address at connect time). A team
+  // host goes through hosts of its vault, which the others have too.
+  const peers = $derived<Host[]>(isTeam ? hostStore.team.filter((h) => h.vaultId === draft.vaultId) : hostStore.list)
   const jumpHosts = $derived(
-    hostStore.list
+    peers
       .filter((h) => h.id !== draft.id && h.protocol !== 'rdp')
       .map((h) => ({ name: h.name, address: h.hostname || h.alias }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   )
+  const groupNames = $derived(isTeam ? [...new Set(peers.map((h) => h.group).filter(Boolean))] : hostStore.groupNames)
   // The dropdown's value: '' (none), a saved host's name, or OTHER_JUMP for a typed
   // address, ssh_config alias or several hops.
   const OTHER_JUMP = '\u0000other'
   function jumpChoice(value: string): string {
     const v = value.trim()
     if (!v) return ''
-    return hostStore.list.find((h) => h.id !== draft.id && h.protocol !== 'rdp' && h.name.toLowerCase() === v.toLowerCase())?.name ?? OTHER_JUMP
+    return peers.find((h) => h.id !== draft.id && h.protocol !== 'rdp' && h.name.toLowerCase() === v.toLowerCase())?.name ?? OTHER_JUMP
   }
   // svelte-ignore state_referenced_locally
   let jumpPick = $state(jumpChoice(host.proxyJump ?? ''))
+  function setVault(id: string) {
+    draft.vaultId = id
+    jumpPick = jumpChoice(draft.proxyJump)
+  }
   function pickJump(value: string) {
     jumpPick = value
     if (value !== OTHER_JUMP) draft.proxyJump = value
@@ -107,13 +129,19 @@
   let testing = $state(false)
   let tested = $state<{ ok: boolean; message: string } | null>(null)
 
+  /** The draft without the fields only team hosts have. */
+  function plain(): Host {
+    const { vaultId: _v, target: _t, changed: _c, before: _b, changedBy: _w, ownUser: _o, sharedUser: _s, ...h } = draft
+    return h
+  }
+
   // Logs in with the values as typed (not saved) and reports the result.
   async function test() {
     testing = true
     tested = null
     error = null
     try {
-      const r = await Status.Test({ ...draft, port: Number(draft.port) || 0, tags: [] }, '')
+      const r = await Status.Test({ ...plain(), user: loginUser, port: Number(draft.port) || 0, tags: [] }, draft.vaultId)
       tested = { ok: r.ok, message: r.ok ? `${r.message} · ${Math.round(r.ms)} ms` : r.message }
     } catch (e) {
       const cause = (e as { cause?: SaveError })?.cause
@@ -181,7 +209,7 @@
     const port = Number(draft.port) || 0
     let at = host.includes(':') ? `[${host}]` : host
     if (port && port !== (isRDP ? 3389 : 22)) at += `:${port}`
-    const user = draft.user.trim()
+    const user = loginUser
     return `keepassxc:${scheme}://${user ? encodeURIComponent(user) + '@' : ''}${at}`
   }
 
@@ -195,10 +223,13 @@
     draft.tags = tagText.split(',').map((t) => t.trim()).filter(Boolean)
     draft.port = Number(draft.port) || 0
     try {
-      const saved = await hostStore.save(draft)
+      const saved: Host = isTeam ? await hostStore.saveTeam($state.snapshot(draft)) : await hostStore.save(plain())
       if (password) {
         try {
-          await Login.SetPassword(saved.id, password)
+          const team = asTeam(saved)
+          // With the target just saved: if a teammate changes the host meanwhile, Go refuses the password.
+          if (team) await Login.SetTeamPassword(saved.id, password, team.target)
+          else await Login.SetPassword(saved.id, password)
           password = ''
           passwordSaved = true
           changingPassword = false
@@ -240,6 +271,20 @@
     }
   }
 
+  const facts = $derived(
+    [
+      ['Address', `${draft.hostname}${draft.port ? `:${draft.port}` : ''}`],
+      ['Login name', draft.user],
+      ['Jump host', draft.proxyJump],
+      ['Domain', isRDP ? draft.rdp.domain : ''],
+      ['RD Gateway', isRDP ? draft.rdp.gateway.host : ''],
+      ['Program', isRDP ? draft.rdp.remoteApp.program : ''],
+      ['Group', draft.group],
+      ['Tags', (draft.tags ?? []).join(', ')],
+      ['System', OSES[draft.os]?.label ?? ''],
+    ].filter(([, v]) => v),
+  )
+
   const input =
     'h-10 w-full rounded-[11px] border border-strong bg-field px-3 text-[13.5px] text-fg placeholder:text-subtle focus:border-accent focus:outline-none focus-visible:outline-none aria-[invalid=true]:border-warning'
   const label = 'mb-1.5 block text-xs font-semibold text-text'
@@ -248,7 +293,7 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && formEl?.contains(document.activeElement) && onClose()} />
 
 <aside
-  aria-label={isNew ? 'New host' : `Edit ${host.name}`}
+  aria-label={isNew ? 'New host' : readOnly ? `My settings for ${host.name}` : `Edit ${host.name}`}
   class="flex w-[360px] shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-panel"
 >
   <form
@@ -265,7 +310,7 @@
       <div class="min-w-0 flex-1">
         <h2 class="truncate font-display text-lg font-bold">{isNew ? 'New host' : host.name}</h2>
         <p class="truncate text-xs text-subtle">
-          {draft.alias ? `from ~/.ssh/config · ${draft.alias}` : draft.group || (isNew ? (isRDP ? 'Opens in its own window with FreeRDP' : 'Saved hosts connect with your ssh') : isRDP ? 'Remote desktop' : 'Saved host')}
+          {isTeam ? `${vault?.name ?? 'Team vault'} · ${vault?.teamName ?? 'team'}` : draft.alias ? `from ~/.ssh/config · ${draft.alias}` : draft.group || (isNew ? (isRDP ? 'Opens in its own window with FreeRDP' : 'Saved hosts connect with your ssh') : isRDP ? 'Remote desktop' : 'Saved host')}
         </p>
       </div>
       <button type="button" class="grid size-7 place-items-center rounded-lg bg-hop text-muted hover:text-fg" aria-label="Close" onclick={onClose}>
@@ -279,7 +324,7 @@
         {#if msg}<p id="host-{id}-error" class="mt-1 text-xs text-warning">{msg}</p>{/if}
       {/snippet}
 
-      {#snippet rdpOptions()}
+      {#snippet rdpDisplay(part: 'all' | 'shared' | 'own')}
         {@const r = draft.rdp}
         {@const box = 'flex min-w-0 flex-col gap-2.5 rounded-2xl border border-line bg-ground/60 p-4'}
         {@const head = 'flex items-center gap-2 text-[13px] font-bold'}
@@ -288,10 +333,13 @@
         <fieldset class={box}>
           <legend class="sr-only">Display</legend>
           <p class={head} aria-hidden="true"><span class="text-muted"><Icon name="monitor" size={14} /></span>Display</p>
+          {#if part !== 'shared'}
           <div class="flex gap-1 rounded-[10px] bg-ground p-1" role="radiogroup" aria-label="Window">
             <button type="button" role="radio" aria-checked={r.window === 'window'} class={seg(r.window === 'window')} onclick={() => (r.window = 'window')}>Window</button>
             <button type="button" role="radio" aria-checked={r.window === 'fullscreen'} class={seg(r.window === 'fullscreen')} onclick={() => (r.window = 'fullscreen')}>Fullscreen</button>
           </div>
+          {/if}
+          {#if part !== 'own'}
           <label class={check}>
             <input type="radio" class="mt-0.5 accent-accent" name="rdp-size" checked={r.size === 'fit'} onchange={() => (r.size = 'fit')} />
             <span>Fit the window<span class="mt-0.5 block text-[11.5px] text-subtle">The remote desktop resizes when you resize the window.</span></span>
@@ -306,11 +354,18 @@
             </span>
           </label>
           {@render field('rdp.size')}
-          {#if r.window === 'fullscreen'}
+          {/if}
+          {#if part !== 'shared' && r.window === 'fullscreen'}
             <label class={check}><input type="checkbox" class="mt-0.5 accent-accent" bind:checked={r.multimon} /><span>Use all monitors</span></label>
           {/if}
         </fieldset>
+      {/snippet}
 
+      {#snippet rdpDevices()}
+        {@const r = draft.rdp}
+        {@const box = 'flex min-w-0 flex-col gap-2.5 rounded-2xl border border-line bg-ground/60 p-4'}
+        {@const head = 'flex items-center gap-2 text-[13px] font-bold'}
+        {@const check = 'flex items-start gap-2.5 text-[13px]'}
         <fieldset class={box}>
           <legend class="sr-only">Sharing</legend>
           <p class={head} aria-hidden="true"><span class="text-muted"><Icon name="folder" size={14} /></span>Sharing</p>
@@ -403,6 +458,18 @@
           </select>
         </fieldset>
 
+      {/snippet}
+
+      {#snippet rdpGateway(part: 'all' | 'shared' | 'own')}
+        {@const r = draft.rdp}
+        {#if part === 'own'}
+          {#if r.gateway.host}
+            <div>
+              <label class={label} for="rdp-gw-user">My RD Gateway user</label>
+              <input id="rdp-gw-user" class={input} bind:value={r.gateway.user} placeholder="Same as the host" autocomplete="off" spellcheck="false" />
+            </div>
+          {/if}
+        {:else}
         <details class="rounded-2xl border border-line bg-ground/60 px-4 py-3" open={!!r.gateway?.host}>
           <summary class="cursor-pointer text-[13px] font-bold">RD Gateway <span class="font-normal text-subtle">(optional)</span></summary>
           <div class="mt-3 grid grid-cols-3 gap-2.5">
@@ -415,10 +482,12 @@
               <label class={label} for="rdp-gw-port">Port</label>
               <input id="rdp-gw-port" class={input} type="number" min="1" max="65535" bind:value={r.gateway.port} />
             </div>
+            {#if part === 'all'}
             <div class="col-span-2">
               <label class={label} for="rdp-gw-user">Gateway user</label>
               <input id="rdp-gw-user" class={input} bind:value={r.gateway.user} placeholder="Same as the host" autocomplete="off" spellcheck="false" />
             </div>
+            {/if}
             <div>
               <label class={label} for="rdp-gw-domain">Domain</label>
               <input id="rdp-gw-domain" class={input} bind:value={r.gateway.domain} autocomplete="off" spellcheck="false" />
@@ -428,6 +497,11 @@
           <p class="mt-2 text-[11.5px] leading-normal text-subtle">The gateway logs in with the host's password.</p>
         </details>
 
+        {/if}
+      {/snippet}
+
+      {#snippet rdpApp()}
+        {@const r = draft.rdp}
         <details class="rounded-2xl border border-line bg-ground/60 px-4 py-3" open={!!r.remoteApp?.program}>
           <summary class="cursor-pointer text-[13px] font-bold">One program only (RemoteApp) <span class="font-normal text-subtle">(optional)</span></summary>
           <div class="mt-3 flex flex-col gap-2.5">
@@ -454,21 +528,7 @@
         </details>
       {/snippet}
 
-      <div class="grid grid-cols-2 gap-1 rounded-[13px] bg-ground p-1" role="radiogroup" aria-label="Connection type">
-        {#each [['ssh', 'SSH terminal', 'terminal'], ['rdp', 'Remote desktop', 'monitor']] as const as [p, name, icon] (p)}
-          <button
-            type="button"
-            role="radio"
-            aria-checked={draft.protocol === p}
-            class="flex h-9 items-center justify-center gap-2 rounded-[10px] text-[13px] font-semibold {draft.protocol === p ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}"
-            onclick={() => setProtocol(p)}
-          >
-            <Icon name={icon} size={14} />{name}
-          </button>
-        {/each}
-      </div>
-
-      <div class="grid grid-cols-3 gap-2.5">
+      {#snippet addressFields()}
         <div class="col-span-3">
           <label class={label} for="host-name">Name</label>
           <input id="host-name" class={input} bind:this={nameInput} bind:value={draft.name} placeholder="pg-primary"
@@ -486,12 +546,27 @@
             aria-invalid={!!fieldError('port')} aria-describedby="host-port-error" />
         </div>
         <div class="col-span-3 -mt-1.5 empty:hidden">{@render field('hostname')}{@render field('port')}</div>
+      {/snippet}
+
+      {#snippet userField()}
         <div class="col-span-3">
-          <label class={label} for="host-user">User</label>
+          <label class={label} for="host-user">{isTeam ? 'Login name for the team' : 'User'}{#if isTeam}<span class="ml-1 font-normal text-subtle">(optional)</span>{/if}</label>
           <input id="host-user" class={input} bind:value={draft.user} placeholder={isRDP ? 'Administrator' : 'Asked when you connect'}
             aria-invalid={!!fieldError('user')} aria-describedby="host-user-error" autocomplete="off" spellcheck="false" />
           {@render field('user')}
         </div>
+      {/snippet}
+
+      {#snippet ownUserField()}
+        <div class="col-span-3">
+          <label class={label} for="host-ownUser">My login name <span class="font-normal text-subtle">(optional)</span></label>
+          <input id="host-ownUser" class={input} bind:value={draft.ownUser} placeholder={draft.user ? `${draft.user} (the team's)` : 'Asked when you connect'}
+            aria-invalid={!!fieldError('user')} aria-describedby="host-user-error" autocomplete="off" spellcheck="false" />
+          {#if readOnly}{@render field('user')}{/if}
+        </div>
+      {/snippet}
+
+      {#snippet domainField()}
         {#if isRDP}
           <div class="col-span-3">
             <label class={label} for="host-rdp.domain">Domain <span class="font-normal text-subtle">(optional)</span></label>
@@ -500,6 +575,9 @@
             {@render field('rdp.domain')}
           </div>
         {/if}
+      {/snippet}
+
+      {#snippet passwordField()}
         {#if prefs.value.savePasswords}
           <div class="col-span-3">
             <label class={label} for="host-password">Password <span class="font-normal text-subtle">(optional)</span></label>
@@ -524,6 +602,9 @@
             <span id="host-password-hint" class="mt-1 block text-[11.5px] text-subtle">Stored encrypted in your system keyring. Keys or 1Password are safer.</span>
           </div>
         {/if}
+      {/snippet}
+
+      {#snippet jumpField()}
         <div class="col-span-3">
           <label class={label} for="host-proxyJump">{isRDP ? 'SSH jump host' : 'Jump host'} {#if isRDP}<span class="font-normal text-subtle">(optional)</span>{/if}</label>
           <JumpHostPicker id="host-proxyJump" value={jumpPick} other={OTHER_JUMP} hosts={jumpHosts} onpick={pickJump}
@@ -537,16 +618,23 @@
           <span id="host-proxyJump-hint" class="mt-1 block text-[11.5px] text-subtle">
             {#if isRDP}Reach the desktop through an SSH tunnel (the jump host needs a key or the agent).
             {:else if jumpPick === OTHER_JUMP}An address or ~/.ssh/config name; separate several hops with commas.
+            {:else if isTeam}Connect through this host of the vault first.
             {:else}Connect through this host first. Any saved SSH host can be a jump host.{/if}
           </span>
         </div>
+      {/snippet}
+
+      {#snippet groupField()}
         <div class="col-span-3">
           <label class={label} for="host-group">Group</label>
           <input id="host-group" class={input} bind:value={draft.group} list="host-groups" placeholder="PostgreSQL · prod" autocomplete="off" />
           <datalist id="host-groups">
-            {#each hostStore.groupNames as g (g)}<option value={g}></option>{/each}
+            {#each groupNames as g (g)}<option value={g}></option>{/each}
           </datalist>
         </div>
+      {/snippet}
+
+      {#snippet keyField()}
         {#if !isRDP}
         <div class="col-span-3">
           <div class="flex items-center justify-between">
@@ -558,6 +646,9 @@
           {@render field('identityFile')}
         </div>
         {/if}
+      {/snippet}
+
+      {#snippet tagAndOSFields()}
         <div class="col-span-3">
           <label class={label} for="host-tags">Tags</label>
           <input id="host-tags" class={input} bind:value={tagText} placeholder="patroni, leader"
@@ -588,6 +679,9 @@
             <p id="host-os-detected" role="status" class="mt-1 text-xs {detected.ok ? 'text-muted' : 'text-warning'}">{detected.message}</p>
           {/if}
         </div>
+      {/snippet}
+
+      {#snippet profileField()}
         {#if !isRDP}
         <div class="col-span-3">
           <label class={label} for="host-profile">Terminal profile</label>
@@ -599,12 +693,9 @@
           {@render field('profile')}
         </div>
         {/if}
-      </div>
+      {/snippet}
 
-      {#if isRDP}
-        {@render rdpOptions()}
-      {/if}
-
+      {#snippet passwordManager()}
       <fieldset class="flex flex-col gap-2.5 rounded-2xl border border-accent-line bg-accent-soft p-4">
         <legend class="sr-only">Password manager</legend>
         <p class="flex items-center gap-2 text-[13px] font-bold text-accent-ink" aria-hidden="true">
@@ -641,7 +732,113 @@
           {/if}{#if isRDP}{' '}Remote desktops in a tab still ask each time.{/if}
         </p>
       </fieldset>
+      {/snippet}
 
+      {#if isNew && hostStore.writable.length}
+        <div>
+          <label class={label} for="host-vault">Save in</label>
+          <select id="host-vault" class={input} value={draft.vaultId} onchange={(e) => setVault(e.currentTarget.value)}>
+            <option value="">My hosts</option>
+            {#each hostStore.writable as v (v.id)}<option value={v.id}>{v.name} · {v.teamName}</option>{/each}
+          </select>
+        </div>
+      {/if}
+
+      {#if !isTeam}
+        <div class="grid grid-cols-2 gap-1 rounded-[13px] bg-ground p-1" role="radiogroup" aria-label="Connection type">
+          {#each [['ssh', 'SSH terminal', 'terminal'], ['rdp', 'Remote desktop', 'monitor']] as const as [p, name, icon] (p)}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={draft.protocol === p}
+              class="flex h-9 items-center justify-center gap-2 rounded-[10px] text-[13px] font-semibold {draft.protocol === p ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}"
+              onclick={() => setProtocol(p)}
+            >
+              <Icon name={icon} size={14} />{name}
+            </button>
+          {/each}
+        </div>
+
+        <div class="grid grid-cols-3 gap-2.5">
+          {@render addressFields()}
+          {@render userField()}
+          {@render domainField()}
+          {@render passwordField()}
+          {@render jumpField()}
+          {@render groupField()}
+          {@render keyField()}
+          {@render tagAndOSFields()}
+          {@render profileField()}
+        </div>
+        {#if isRDP}
+          {@render rdpDisplay('all')}
+          {@render rdpDevices()}
+          {@render rdpGateway('all')}
+          {@render rdpApp()}
+        {/if}
+        {@render passwordManager()}
+      {:else}
+        <section class="flex flex-col gap-[18px]" aria-labelledby="host-shared-title">
+          <div>
+            <h3 id="host-shared-title" class="flex items-center gap-2 text-[13px] font-bold"><span class="text-accent-text"><Icon name="users" size={15} /></span>Shared with the team</h3>
+            <p class="mt-1 text-[11.5px] leading-normal text-subtle">
+              {#if readOnly}You can connect to this host. Only members who may edit {vault?.name ?? 'the vault'} can change these.
+              {:else}Everyone who can open {vault?.name ?? 'the vault'} sees these.{/if}
+            </p>
+          </div>
+          {#if readOnly}
+            <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-2xl border border-line bg-ground/60 p-4 text-xs">
+              {#each facts as [name, value] (name)}<dt class="text-subtle">{name}</dt><dd class="break-all">{value}</dd>{/each}
+            </dl>
+          {:else}
+            <div class="grid grid-cols-2 gap-1 rounded-[13px] bg-ground p-1" role="radiogroup" aria-label="Connection type">
+              {#each [['ssh', 'SSH terminal', 'terminal'], ['rdp', 'Remote desktop', 'monitor']] as const as [p, name, icon] (p)}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={draft.protocol === p}
+                  class="flex h-9 items-center justify-center gap-2 rounded-[10px] text-[13px] font-semibold {draft.protocol === p ? 'bg-panel text-fg shadow-sm' : 'text-muted hover:text-fg'}"
+                  onclick={() => setProtocol(p)}
+                >
+                  <Icon name={icon} size={14} />{name}
+                </button>
+              {/each}
+            </div>
+            <div class="grid grid-cols-3 gap-2.5">
+              {@render addressFields()}
+              {@render userField()}
+              {@render domainField()}
+              {@render jumpField()}
+              {@render groupField()}
+              {@render tagAndOSFields()}
+            </div>
+            {#if isRDP}
+              {@render rdpDisplay('shared')}
+              {@render rdpGateway('shared')}
+              {@render rdpApp()}
+            {/if}
+          {/if}
+        </section>
+
+        <section class="flex flex-col gap-[18px] border-t border-line pt-[18px]" aria-labelledby="host-own-title">
+          <div>
+            <h3 id="host-own-title" class="flex items-center gap-2 text-[13px] font-bold"><span class="text-success"><Icon name="lock" size={15} /></span>Only on this computer</h3>
+            <p class="mt-1 text-[11.5px] leading-normal text-subtle">Never sent to the team. If a teammate changes where this host connects, TuxShell asks you before it uses them again.</p>
+          </div>
+          <div class="grid grid-cols-3 gap-2.5">
+            {@render ownUserField()}
+            {@render passwordField()}
+            {@render keyField()}
+            {@render profileField()}
+          </div>
+          {#if isRDP}
+            {@render rdpDisplay('own')}
+            {@render rdpDevices()}
+            {@render rdpGateway('own')}
+          {/if}
+          {@render passwordManager()}
+        </section>
+      {/if}
 
       {#if tested}
         <p role="status" class="rounded-xl border px-3 py-2 text-xs {tested.ok ? 'border-success/40 bg-success/10 text-success' : 'border-warning/40 bg-warning/10 text-warning'}">
@@ -655,9 +852,9 @@
 
     <div class="flex flex-col gap-2.5 px-6 pt-2 pb-6">
       <div class="flex items-center gap-2 text-xs">
-        {#if !isNew}
+        {#if !isNew && !readOnly}
           {#if confirmDelete}
-            <span class="text-muted">Delete this host?</span>
+            <span class="text-muted">{isTeam ? 'Delete it for the whole team?' : 'Delete this host?'}</span>
             <button type="button" class="rounded-lg bg-danger px-2.5 py-1 text-white hover:bg-danger/90" onclick={remove}>Delete</button>
             <button type="button" class="rounded-lg px-2.5 py-1 text-muted hover:bg-raised" onclick={() => (confirmDelete = false)}>Keep</button>
           {:else}

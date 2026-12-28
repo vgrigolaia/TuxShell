@@ -2,6 +2,7 @@ import { Events } from '@wailsio/runtime'
 import * as RDP from '../../bindings/github.com/vgrigolaia/tuxshell/internal/rdp/service'
 import type { ClientInfo, Offered, Session, TabSession } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/rdp/models'
 import { errorMessage, type Host } from './hosts.svelte'
+import { changedHosts } from './teams.svelte'
 
 export type { ClientInfo, Offered, Session, TabSession }
 
@@ -43,7 +44,7 @@ class RemoteDesktops {
   /** Prepares a tab (certificate check and tunnel in Go) and returns its ticket. */
   async openTab(host: Host, trust = ''): Promise<TabSession | { cert: CertProblem }> {
     try {
-      return await RDP.OpenTab(host.id, trust)
+      return await changedHosts.around(() => RDP.OpenTab(host.id, trust))
     } catch (e) {
       const cause = (e as { cause?: Partial<CertProblem> })?.cause
       if (cause?.kind === 'new' || cause?.kind === 'changed') return { cert: cause as CertProblem }
@@ -87,7 +88,7 @@ class RemoteDesktops {
 
   async connect(host: Host, password: string, remember: boolean, trust = ''): Promise<Attempt> {
     try {
-      await RDP.Connect(host.id, { password, remember, trust })
+      await changedHosts.around(() => RDP.Connect(host.id, { password, remember, trust }))
       await this.refresh()
       return { ok: true }
     } catch (e) {
