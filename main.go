@@ -291,13 +291,13 @@ func main() {
 		},
 		Changed: func() { app.Event.Emit(hosts.EventHistoryChanged) },
 	})
-	// Closing a host's last tab (or quitting) closes its shared ssh connection,
+	// Closing the last tab of a shared ssh connection (or quitting) closes it,
 	// unless a tunnel still rides on it.
-	terminal.SetRelease(terminals, func(hostID int64, user, target string) {
-		if hostID != 0 && tunnels.SharesConnection(forwards, hostID) {
+	terminal.SetRelease(terminals, sshcmd.SharedPath, func(path string) {
+		if tunnels.SharesConnection(forwards, path) {
 			return
 		}
-		if cmd, err := resolver.CloseShared(hostID, user, target); err == nil {
+		if cmd, err := sshcmd.CloseShared(path); err == nil {
 			runBriefly(cmd, 5*time.Second)
 		}
 	})

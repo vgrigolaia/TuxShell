@@ -51,6 +51,7 @@ type live struct {
 	cmd     *exec.Cmd // nil for shared forwards
 	forward sshcmd.Forward
 	hostID  int64
+	path    string // the shared connection's socket
 	since   time.Time
 	shared  bool
 	stopped bool
@@ -179,7 +180,7 @@ func (s *Service) Start(id int64) error {
 				return s.fail(id, msg)
 			}
 			s.mu.Lock()
-			s.running[id] = &live{forward: f, hostID: t.HostID, since: time.Now(), shared: true, cancel: cancel}
+			s.running[id] = &live{forward: f, hostID: t.HostID, since: time.Now(), shared: true, cancel: cancel, path: sshcmd.SharedPath(cancel)}
 			delete(s.failed, id)
 			s.mu.Unlock()
 			s.emit()
@@ -228,13 +229,14 @@ func (s *Service) shared(hostID int64, f sshcmd.Forward) (cancel *exec.Cmd, ok b
 	return cancel, fwd.Run() == nil
 }
 
-// SharesConnection reports whether a running forward rides on the host's open
-// terminal connection, which must then stay up. A function, so it isn't bound.
-func SharesConnection(s *Service, hostID int64) bool {
+// SharesConnection reports whether a running forward rides on the terminal
+// connection with this socket (sshcmd.SharedPath), which must then stay up. A
+// function, so it isn't bound.
+func SharesConnection(s *Service, path string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, l := range s.running {
-		if l.shared && l.hostID == hostID {
+		if l.shared && l.path == path {
 			return true
 		}
 	}

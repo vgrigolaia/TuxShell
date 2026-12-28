@@ -3,6 +3,7 @@ package sshcmd
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -102,42 +103,62 @@ func TestSessionAndBatchArgs(t *testing.T) {
 	}
 }
 
-func TestCloseShared(t *testing.T) {
-	bin := t.TempDir()
-	fake := filepath.Join(bin, "ssh")
-	os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755)
-	t.Setenv("PATH", bin)
-
+func TestSharedPath(t *testing.T) {
+	if _, err := exec.LookPath("ssh"); err != nil {
+		t.Skip("needs ssh")
+	}
+	t.Setenv("HOME", t.TempDir())
 	store, err := hosts.Open(filepath.Join(t.TempDir(), "hosts.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	h, _ := store.Save(hosts.Host{Name: "web", Hostname: "web.internal", User: "deploy", Port: 22, ProxyJump: "bastion"})
-	r := Resolver{Store: store, ControlDir: "/run/user/1000/tuxshell"}
-	stop := []string{fake, "-o", "ControlPath=/run/user/1000/tuxshell/cm-%C", "-O", "exit"}
-
-	// The same host arguments as the session, so ssh finds the same socket.
-	cases := []struct {
-		hostID       int64
-		user, target string
-		want         []string
-	}{
-		{h.ID, "", "", []string{"-p", "22", "-l", "deploy", "-J", "bastion", "--", "web.internal"}},
-		{h.ID, "admin", "", []string{"-p", "22", "-l", "admin", "-J", "bastion", "--", "web.internal"}},
-		{0, "", "root@db.internal:2222", []string{"-p", "2222", "-l", "root", "--", "db.internal"}},
-	}
-	for _, c := range cases {
-		cmd, err := r.CloseShared(c.hostID, c.user, c.target)
+	dir := t.TempDir()
+	r := Resolver{Store: store, ControlDir: dir}
+	path := func(h hosts.Host) string {
+		t.Helper()
+		h, err := store.Save(h)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := append(slices.Clone(stop), c.want...); !slices.Equal(cmd.Args, want) {
-			t.Errorf("CloseShared(%d, %q, %q) = %q, want %q", c.hostID, c.user, c.target, cmd.Args, want)
+		cmd, err := r.HostCommand(h.ID)
+		if err != nil {
+			t.Fatal(err)
 		}
+		p := SharedPath(cmd)
+		if !strings.HasPrefix(p, dir+"/cm-") || strings.Contains(p, "%") {
+			t.Fatalf("path %q", p)
+		}
+		// The file panel and shared tunnels use the same one.
+		c, err := r.ControlCommand(h.ID, "cancel", DynamicForward(1080))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := SharedPath(c); got != p {
+			t.Fatalf("forward uses %q, session %q", got, p)
+		}
+		return p
 	}
-	if _, err := (Resolver{Store: store}).CloseShared(h.ID, "", ""); err == nil {
-		t.Error("CloseShared worked without a control directory")
+	web := path(hosts.Host{Name: "web", Hostname: "10.0.0.1", User: "deploy"})
+	if got := path(hosts.Host{Name: "web copy", Hostname: "10.0.0.1", User: "deploy", IdentityFile: "/k"}); got != web {
+		t.Error("the same address and user should share a connection")
+	}
+	if got := path(hosts.Host{Name: "web as root", Hostname: "10.0.0.1", User: "root"}); got == web {
+		t.Error("another user has its own connection")
+	}
+	if got := path(hosts.Host{Name: "web by jump", Hostname: "10.0.0.1", User: "deploy", ProxyJump: "10.0.0.2"}); got == web {
+		t.Error("through a jump host it is another connection")
+	}
+	cmd, err := Resolver{Store: store}.TargetCommand("root@10.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := SharedPath(cmd); got != "" {
+		t.Errorf("no sharing, but path %q", got)
+	}
+	exit, err := CloseShared("/run/a%b/cm-1")
+	if err != nil || !slices.Contains(exit.Args, "ControlPath=/run/a%%b/cm-1") {
+		t.Errorf("%v, %v", exit, err)
 	}
 }
 
