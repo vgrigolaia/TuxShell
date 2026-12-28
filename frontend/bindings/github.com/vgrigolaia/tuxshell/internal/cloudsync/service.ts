@@ -53,6 +53,14 @@ export function Emails(): $CancellablePromise<$models.Emails> {
 }
 
 /**
+ * Focused is called when the user comes back to the window: what teammates changed meanwhile shows sooner than with the
+ * next timed sync. At most one sync a minute starts this way.
+ */
+export function Focused(): $CancellablePromise<void> {
+    return $Call.ByID(3571074020);
+}
+
+/**
  * ForgetEmergencyKit drops a Secret Key loaded with LoadEmergencyKit.
  */
 export function ForgetEmergencyKit(): $CancellablePromise<void> {
@@ -75,10 +83,25 @@ export function RemoveEmail(email: string): $CancellablePromise<void> {
 }
 
 /**
+ * RequestPasswordCode emails the user a code for ResetPassword, or another one.
+ */
+export function RequestPasswordCode(): $CancellablePromise<void> {
+    return $Call.ByID(97869076);
+}
+
+/**
  * ResendCode asks the service for a new verification email.
  */
 export function ResendCode(): $CancellablePromise<void> {
     return $Call.ByID(3319876269);
+}
+
+/**
+ * ResetPassword sets a new password when the current one is forgotten, with the emailed code. Everything else is as
+ * after ChangePassword.
+ */
+export function ResetPassword(code: string, newPassword: string): $CancellablePromise<void> {
+    return $Call.ByID(4030928935, code, newPassword);
 }
 
 /**

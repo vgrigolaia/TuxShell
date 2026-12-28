@@ -8,14 +8,26 @@ import { tunnels } from './tunnels.svelte'
 
 export type { Status as SyncStatus }
 
+/** cloudsync.Progress in Go, the data of sync:progress. */
+export interface SyncProgress {
+  /** "" for the user's own hosts. */
+  vaultId: string
+  upload: boolean
+  done: number
+  /** 0 while it isn't known yet. */
+  total: number
+}
+
 /** The hosted service; the server field in Preferences can point elsewhere (a test server on this computer). */
 export const DEFAULT_SYNC_SERVER = 'https://sync.tuxshell.io'
 
 /** Sign-in state of end-to-end encrypted sync. Never holds a key, token or the Secret Key. */
 class CloudSync {
-  status = $state<Status>({ signedIn: false, email: '', server: '', syncing: false, lastSync: 0, lastError: '', kitPending: false, needsPassword: false, needsVerify: false, codeNotSent: false, deleteKind: '', deleteCount: 0, signUpKey: false })
+  status = $state<Status>({ signedIn: false, email: '', server: '', syncing: false, lastSync: 0, lastError: '', sent: 0, received: 0, kitPending: false, needsPassword: false, needsVerify: false, codeNotSent: false, deleteKind: '', deleteCount: 0, signUpKey: false })
   /** Added addresses, for invites to a work address. They can't sign in. */
   emails = $state<Emails>({ available: false, emails: [], adding: '' })
+  /** How far the running sync is; null when there is nothing to show. */
+  progress = $state<SyncProgress | null>(null)
   busy = $state(false)
   error = $state('')
 
@@ -31,7 +43,14 @@ class CloudSync {
 
   start() {
     void this.refresh()
-    const offStatus = Events.On('sync:status', (ev) => (this.status = ev.data as Status))
+    const offStatus = Events.On('sync:status', (ev) => {
+      this.status = ev.data as Status
+      if (!this.status.syncing) this.progress = null
+    })
+    const offProgress = Events.On('sync:progress', (ev) => (this.progress = ev.data as SyncProgress))
+    // Back at the window: see what teammates changed without waiting for the next timed sync (Go limits how often).
+    const onFocus = () => void SyncService.Focused().catch(() => {})
+    window.addEventListener('focus', onFocus)
     // Records changed here by a sync: reload the lists.
     const offChanged = Events.On('sync:changed', () => {
       void hostStore.load()
@@ -41,6 +60,8 @@ class CloudSync {
     })
     return () => {
       offStatus()
+      offProgress()
+      window.removeEventListener('focus', onFocus)
       offChanged()
     }
   }
@@ -97,6 +118,16 @@ class CloudSync {
 
   changePassword(current: string, next: string) {
     return this.act(() => SyncService.ChangePassword(current, next))
+  }
+
+  /** Emails a code for resetPassword, or another one. */
+  requestPasswordCode() {
+    return this.act(() => SyncService.RequestPasswordCode())
+  }
+
+  /** A new password when the current one is forgotten; only while this computer is signed in. */
+  resetPassword(code: string, next: string) {
+    return this.act(() => SyncService.ResetPassword(code, next))
   }
 
   deleteAccount(password: string) {
@@ -170,6 +201,16 @@ class CloudSync {
 }
 
 export const cloudSync = new CloudSync()
+
+/** "Uploading 40 of 165 · 125 left"; the total of a download isn't known at first. */
+export function progressText(p: SyncProgress): string {
+  const what = p.upload ? 'Uploading' : 'Downloading'
+  if (!p.total) return `${what} · ${p.done} so far`
+  return `${what} ${p.done} of ${p.total} · ${p.total - p.done} left`
+}
+
+/** What the last sync moved: "5 sent, 2 received"; "" when nothing changed. */
+export const syncedText = (st: Pick<Status, 'sent' | 'received'>) => [st.sent ? `${st.sent} sent` : '', st.received ? `${st.received} received` : ''].filter(Boolean).join(', ')
 
 /** "just now", "5 min ago", or a date. */
 export function syncedAgo(ms: number, now = Date.now()): string {

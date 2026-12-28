@@ -33,7 +33,7 @@ export interface SaveError {
 }
 
 /** An empty host for a team vault. */
-export const emptyTeamHost = (vaultId: string): TeamHost => ({ ...emptyHost(), vaultId, target: '', changed: false, before: '', changedBy: '', sharedUser: '', ownUser: '' })
+export const emptyTeamHost = (vaultId: string): TeamHost => ({ ...emptyHost(), vaultId, target: '', changed: false, before: '', changedBy: '', addedBy: '', sharedUser: '', ownUser: '', new: false })
 
 export const emptyHost = (): Host => ({
   id: 0,
@@ -92,6 +92,8 @@ class HostStore {
   vaults = $state<VaultInfo[]>([])
   /** Everything that can be connected to. */
   all = $derived<Host[]>([...this.list, ...this.team])
+  /** How many: the user's own, and those of teams apart, since a shared host is there as the team's copy too. */
+  counted = $derived(this.team.length ? `${this.list.length} + ${this.team.length} team` : `${this.list.length}`)
   /** Vaults the user may change. */
   writable = $derived(this.vaults.filter((v) => !v.readOnly))
   sections = $derived.by<VaultSection[]>(() =>
@@ -161,6 +163,12 @@ class HostStore {
   /** The group's name as shown, when one exists (any case); NO_GROUP and the jump hosts group don't count. */
   findGroup(name: string): string | undefined {
     return this.groups.find((g) => g.name !== NO_GROUP && g.name !== JUMP_GROUP && same(g.name, name))?.name
+  }
+
+  /** Where a new group can go: the user's own hosts, or a vault they may change. */
+  groupPlaces(ownHint: string) {
+    const hint = 'Next you add its first host: the team sees the group once it has one.'
+    return [{ id: '', name: 'My hosts', hint: ownHint }, ...this.writable.map((v) => ({ id: v.id, name: `${v.name} · ${v.teamName}`, hint }))]
   }
 
   /** Adds an empty group at the top (after the jump hosts) and returns its name; an existing one is returned as it is. */

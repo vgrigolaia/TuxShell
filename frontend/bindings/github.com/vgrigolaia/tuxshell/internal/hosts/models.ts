@@ -390,10 +390,21 @@ export interface TeamHost {
     "changedBy": string;
 
     /**
+     * AddedBy is the account that shared it, "" if it was shared here and not synced yet. A computer that joined later
+     * only knows who had changed it last by then.
+     */
+    "addedBy": string;
+
+    /**
      * SharedUser is the team's default login name and OwnUser the member's own; Host has the one that counts.
      */
     "sharedUser": string;
     "ownUser": string;
+
+    /**
+     * New means a teammate shared it since the member last looked at the vault (MarkSeen).
+     */
+    "new": boolean;
 }
 
 /**

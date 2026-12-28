@@ -100,14 +100,37 @@ func TestRealServer(t *testing.T) {
 	}
 	a.sync(t)
 
+	// Forgotten: the same computer sets another one with an emailed code.
+	const resetPass = "yet another passphrase"
+	oldCode := devCode(t, logPath, email)
+	if err := RequestPasswordCode(context.Background(), a.engine.Client); err != nil {
+		t.Fatal(err)
+	}
+	code := oldCode
+	for i := 0; i < 50 && code == oldCode; i++ {
+		time.Sleep(100 * time.Millisecond)
+		code = devCode(t, logPath, email)
+	}
+	if err := ResetPassword(context.Background(), a.engine.Client, a.engine.Session, sk, code, resetPass); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Login(context.Background(), NewClient(url), email, newPass, sk); !errors.Is(err, ErrWrongLogin) {
+		t.Fatalf("forgotten password: %v", err)
+	}
+	s3, err := Login(context.Background(), NewClient(url), email, resetPass, sk)
+	if err != nil || s3.Personal.Key != a.engine.Session.Personal.Key {
+		t.Fatalf("reset password: %v", err)
+	}
+	a.sync(t)
+
 	// Delete the account: the password is checked, then nothing of it is left to sign in to.
 	if err := DeleteAccount(context.Background(), a.engine.Client, a.engine.Session, sk, testPass); !errors.Is(err, ErrWrongPassword) {
 		t.Fatalf("delete with the old password: %v", err)
 	}
-	if err := DeleteAccount(context.Background(), a.engine.Client, a.engine.Session, sk, newPass); err != nil {
+	if err := DeleteAccount(context.Background(), a.engine.Client, a.engine.Session, sk, resetPass); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Login(context.Background(), NewClient(url), email, newPass, sk); !errors.Is(err, ErrWrongLogin) {
+	if _, err := Login(context.Background(), NewClient(url), email, resetPass, sk); !errors.Is(err, ErrWrongLogin) {
 		t.Fatalf("login after delete: %v", err)
 	}
 }

@@ -10,8 +10,8 @@
   import { SvelteSet } from 'svelte/reactivity'
   import { MAX_PANES } from '../layout'
   import * as SshConfig from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/sshconfig/service'
-  import { JUMP_GROUP, NO_GROUP, asTeam, describe, hostStore, type Host } from '../hosts.svelte'
-  import { sharing } from '../teams.svelte'
+  import { JUMP_GROUP, NO_GROUP, asTeam, describe, hostStore, type Host, type HostGroup } from '../hosts.svelte'
+  import { arrivals, sharing } from '../teams.svelte'
   import { hostStatus } from '../status.svelte'
   import { best } from '../fuzzy'
   import HostBadge from './HostBadge.svelte'
@@ -87,6 +87,7 @@
   }
 
   const pickedHosts = $derived(hostStore.all.filter((h) => picks.has(h.id)))
+  const ownPicked = $derived(pickedHosts.filter((h) => !asTeam(h)))
 
   function openPicked(how: 'split' | 'tabs') {
     const hosts = pickedHosts
@@ -132,8 +133,8 @@
       { label: 'Duplicate…', run: () => onDuplicate(host) },
       ...(!team && hostStore.writable.length
         ? [
-            { label: 'Copy to vault…', separator: true, run: () => sharing.start([host], false) },
-            { label: 'Move to vault…', run: () => sharing.start([host], true) },
+            { label: 'Share with team…', separator: true, run: () => sharing.start([host], false) },
+            { label: 'Move to team…', run: () => sharing.start([host], true) },
           ]
         : []),
       { label: team ? 'Delete for the team…' : 'Delete…', separator: hostStore.writable.length > 0, run: () => onDelete(host), danger: true },
@@ -157,6 +158,26 @@
     // Left the team, or lost access to the vault.
     if (group?.startsWith(VAULT) && hostStore.loaded && !section) group = null
   })
+  $effect(() => {
+    if (!arrivals.open) return
+    const id = arrivals.open
+    arrivals.open = ''
+    query = ''
+    page = 'hosts'
+    if (hostStore.vault(id)) pick(VAULT + id)
+  })
+  // Looking at a vault is seeing its new hosts; they stay marked meanwhile.
+  $effect(() => {
+    if (section && page === 'hosts' && !query && document.hasFocus()) void arrivals.seen(section.vault.id)
+  })
+  const groupHint = "Then add hosts to it, or pick it in a host's Group field."
+  // In a vault the cards stand under their groups. Each heading is before the first card of its group.
+  const headings = $derived.by(() => {
+    const out = new Map<number, HostGroup>()
+    if (!section || query.trim() || (section.groups.length === 1 && section.groups[0].name === NO_GROUP)) return out
+    for (const g of section.groups) out.set(g.hosts[0].id, g)
+    return out
+  })
   // Right-click on a group chip: add a host to it, or a new group.
   let chipMenu = $state<{ x: number; y: number; name: string } | null>(null)
   let newGroup = $state(false)
@@ -167,9 +188,11 @@
     e.preventDefault()
     chipMenu = { x: e.clientX, y: e.clientY, name }
   }
+  const groupHosts = (name: string) => hostStore.groups.find((g) => g.name === name)?.hosts ?? []
   const chipMenuItems = (name: string): MenuItem[] => [
     ...(name === JUMP_GROUP ? [] : [{ label: 'Add host here', run: () => onNew(name === NO_GROUP ? undefined : name) }]),
     { label: 'New group…', run: () => (newGroup = true) },
+    ...(hostStore.writable.length && groupHosts(name).length ? [{ label: 'Share group with team…', icon: 'users' as const, run: () => sharing.start(groupHosts(name), false, { group: name }) }] : []),
     ...(name === NO_GROUP || name === JUMP_GROUP ? [] : [{ label: 'Rename group…', separator: true, run: () => (renaming = name) }]),
     { label: hostStore.favorites.has(name) ? 'Remove from favourites' : 'Add to favourites', icon: 'star', separator: name === NO_GROUP || name === JUMP_GROUP, run: () => hostStore.toggleFavorite(name) },
   ]
@@ -293,7 +316,7 @@
 
 <div class="flex min-h-0 min-w-0 flex-1 gap-2.5">
   <nav aria-label="Home" class="flex w-[232px] shrink-0 flex-col gap-1 rounded-panel border border-line bg-raised px-3.5 py-5">
-    {#each [['hosts', 'Hosts', 'server', hostStore.all.length], ['layouts', 'Layouts', 'tab', layouts.list.length], ['snippets', 'Snippets', 'code', snippets.all.length], ['tunnels', 'Tunnels', 'tunnel', tunnels.list.length], ['history', 'History', 'clock', 0], ['sync', 'Sync & Teams', 'cloud', 0]] as const as [id, name, icon, count] (id)}
+    {#each [['hosts', 'Hosts', 'server', hostStore.all.length && hostStore.counted], ['layouts', 'Layouts', 'tab', layouts.list.length], ['snippets', 'Snippets', 'code', snippets.all.length], ['tunnels', 'Tunnels', 'tunnel', tunnels.list.length], ['history', 'History', 'clock', 0], ['sync', 'Sync & Teams', 'cloud', 0]] as const as [id, name, icon, count] (id)}
       <button
         class="flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium {page === id ? 'bg-panel text-fg shadow-sm' : 'text-text hover:bg-panel/60'}"
         aria-current={page === id ? 'page' : undefined}
@@ -397,7 +420,7 @@
     {#if hostStore.all.length || hostStore.sections.length}
       <div role="radiogroup" aria-label="Group" class="flex flex-wrap gap-2">
         <button role="radio" aria-checked={group === null} data-chip="" class="{chip} {group === null ? 'bg-fg text-panel' : 'chip-off'}" onclick={() => pick(null)}>
-          All {hostStore.all.length}
+          All {hostStore.counted}
         </button>
         {#if hostStore.favorites.size}
           {@const favCount = groups.filter((g) => hostStore.favorites.has(g.name)).reduce((n, g) => n + g.hosts.length, 0)}
@@ -416,6 +439,7 @@
           {@const on = group === VAULT + s.vault.id}
           <button role="radio" aria-checked={on} class="{chip} {on ? 'bg-fg text-panel' : 'chip-off'}" title="Vault of {s.vault.teamName}" onclick={() => pick(VAULT + s.vault.id)}>
             <span class={on ? '' : 'text-accent-text'}><Icon name="users" size={13} /></span> {s.vault.name} {s.hosts.length}
+            {#if arrivals.count(s.vault.id)}<span class="rounded-full bg-accent px-1.5 text-[10.5px] font-bold text-on-accent">{arrivals.count(s.vault.id)} new</span>{/if}
           </button>
         {/each}
       </div>
@@ -429,7 +453,7 @@
       </div>
     {:else if !query && group && !cards.length}
       <p class="py-6 text-center text-sm text-subtle">
-        {section ? (section.vault.readOnly ? `No hosts in ${section.vault.name} yet.` : `No hosts in ${section.vault.name} yet. Use + New host, or right-click one of your hosts → Copy to vault.`) : group === FAVORITES ? 'Your favourite groups have no hosts yet. Drag hosts onto them, or use + New host.' : `No hosts in ${group} yet. Drag a host onto this group, or use + New host.`}
+        {section ? (section.vault.readOnly ? `No hosts in ${section.vault.name} yet.` : `No hosts in ${section.vault.name} yet. Use + New host, or right-click one of your hosts → Share with team.`) : group === FAVORITES ? 'Your favourite groups have no hosts yet. Drag hosts onto them, or use + New host.' : `No hosts in ${group} yet. Drag a host onto this group, or use + New host.`}
       </p>
     {:else if query && !cards.length}
       <p class="py-6 text-center text-sm text-subtle">
@@ -441,6 +465,16 @@
       {#each cards as h (h.id)}
         {@const st = hostStatus.state(h.id)}
         {@const off = st === 'down'}
+        {@const heading = headings.get(h.id)}
+        {#if heading}
+          <li class="col-span-full flex items-center gap-2 {h.id === cards[0].id ? '' : 'pt-2'}">
+            <h2 class="min-w-0 truncate font-display text-[15px] font-semibold">{heading.name}</h2>
+            <span class="text-xs text-subtle">{heading.hosts.length}</span>
+            {#if section && !section.vault.readOnly && heading.name !== NO_GROUP}
+              <button class="grid size-6 place-items-center rounded-md text-subtle hover:bg-raised hover:text-fg" aria-label="New host in {heading.name}" title="New host in {heading.name}" onclick={() => section && onNew(heading.name, section.vault.id)}><Icon name="plus" size={13} /></button>
+            {/if}
+          </li>
+        {/if}
         <li class="group relative">
           <button
             class="card flex h-full w-full select-none flex-col gap-3.5 rounded-[20px] p-[18px] text-left {h.id === selectedId || picks.has(h.id) ? 'card-selected' : ''} {off ? 'card-off' : 'bg-panel'}"
@@ -456,7 +490,10 @@
             <span class="flex items-center gap-3">
               <HostBadge name={h.name} os={h.os} size={44} dim={off} />
               <span class="flex min-w-0 flex-col">
-                <span class="truncate text-[15px] font-bold {off ? 'text-subtle' : ''}">{h.name}</span>
+                <span class="flex min-w-0 items-center gap-2">
+                  <span class="truncate text-[15px] font-bold {off ? 'text-subtle' : ''}">{h.name}</span>
+                  {#if arrivals.marked(h)}<span class="shrink-0 rounded-full bg-accent-chip px-1.5 text-[10.5px] font-semibold text-accent-ink">New</span>{/if}
+                </span>
                 <span class="truncate font-mono text-xs text-subtle">{describe(h)}</span>
               </span>
             </span>
@@ -489,6 +526,9 @@
           <span class="font-semibold text-fg">{pickedHosts.length} selected</span> · {pickedHosts.map((h) => h.name).join(', ')}
         </span>
         <button class="shrink-0 text-[13px] text-muted hover:text-fg" onclick={() => picks.clear()}>Clear</button>
+        {#if hostStore.writable.length && ownPicked.length}
+          <button class="shrink-0 rounded-xl border border-line px-3 py-2 text-[13px] text-muted hover:bg-raised hover:text-fg" onclick={() => sharing.start(ownPicked, false, { done: () => picks.clear() })}>Share…</button>
+        {/if}
         <button class="shrink-0 rounded-xl border border-line px-3 py-2 text-[13px] text-muted hover:bg-raised hover:text-fg" title="Each host in its own tab" onclick={() => openPicked('tabs')}>Open as tabs</button>
         <button
           class="shrink-0 rounded-xl bg-accent px-3 py-2 text-[13px] font-semibold text-on-accent hover:bg-accent/90"
@@ -532,9 +572,15 @@
     title="New group"
     label="Name"
     initial=""
-    hint="Then add hosts to it, or pick it in a host's Group field."
+    hint={groupHint}
+    places={hostStore.groupPlaces(groupHint)}
+    place={section && !section.vault.readOnly ? section.vault.id : ''}
     submitLabel="Create"
-    onSubmit={(name) => {
+    onSubmit={(name, vaultId) => {
+      if (vaultId) {
+        if (name.trim()) onNew(name.trim(), vaultId)
+        return
+      }
       const created = hostStore.createGroup(name)
       if (created) group = created
     }}

@@ -45,6 +45,9 @@ func (s *TeamHostService) Vaults() ([]VaultInfo, error) { return s.store.Vaults(
 // List returns the hosts of every team vault.
 func (s *TeamHostService) List() ([]TeamHost, error) { return s.store.List("") }
 
+// MarkSeen notes that the member was shown the new hosts of a vault.
+func (s *TeamHostService) MarkSeen(vaultID string) error { return s.store.MarkSeen(vaultID) }
+
 // Save creates (id 0) or updates a host: the shared part for the whole vault, the own part for this computer. target is
 // the one the host had when the form was opened.
 func (s *TeamHostService) Save(vaultID string, id int64, shared SharedHost, own Own, target string) (TeamHost, error) {

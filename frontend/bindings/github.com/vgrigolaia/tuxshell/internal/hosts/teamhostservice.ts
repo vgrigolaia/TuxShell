@@ -44,6 +44,13 @@ export function List(): $CancellablePromise<$models.TeamHost[] | null> {
 }
 
 /**
+ * MarkSeen notes that the member was shown the new hosts of a vault.
+ */
+export function MarkSeen(vaultID: string): $CancellablePromise<void> {
+    return $Call.ByID(2136534053, vaultID);
+}
+
+/**
  * Save creates (id 0) or updates a host: the shared part for the whole vault, the own part for this computer. target is
  * the one the host had when the form was opened.
  */
