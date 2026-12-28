@@ -102,7 +102,7 @@ func (r *round) vault(ctx context.Context, v vaultSync) error {
 		e := &Engine{Client: r.c, Session: r.sess, Vault: v.Vault, State: s.state, Local: v.Local, AllowDeletes: allow}
 		err := e.Sync(ctx)
 		r.res.applied += e.Applied
-		if err == nil && allow {
+		if wentThrough(err) && allow {
 			s.mu.Lock()
 			delete(s.allowDeletes, key) // a confirmation is for the deletions it was asked about
 			s.mu.Unlock()
@@ -182,7 +182,7 @@ func (r *round) teams(ctx context.Context) {
 		return
 	}
 	for _, v := range list {
-		if err, done := r.res.teams[v.Vault.ID]; done && err == nil {
+		if err, done := r.res.teams[v.Vault.ID]; done && wentThrough(err) {
 			if err = r.vault(ctx, v); stop(err) {
 				return
 			}
@@ -210,7 +210,7 @@ func (s *Service) noteTeams(teams map[string]error) {
 		if errors.As(err, &md) {
 			st.DeleteKind, st.DeleteCount = md.Kind, md.Count
 		}
-		if err == nil {
+		if wentThrough(err) {
 			st.LastSync = time.Now().UnixMilli()
 		}
 		if s.teamStatus == nil {

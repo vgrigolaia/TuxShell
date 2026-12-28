@@ -1,6 +1,12 @@
 package hosts
 
-import "database/sql"
+import (
+	"database/sql"
+	"errors"
+)
+
+// ErrOtherTeam means a vault id is already in use by another team on this computer.
+var ErrOtherTeam = errors.New("the vault belongs to another team")
 
 // VaultInfo is a team vault on this computer.
 type VaultInfo struct {
@@ -42,7 +48,17 @@ func (s *TeamStore) SaveVault(v VaultInfo) (bool, error) {
 		return false, err
 	}
 	n, err := res.RowsAffected()
-	return n > 0, err
+	if err != nil || n > 0 {
+		return n > 0, err
+	}
+	var team string
+	if err := s.db.QueryRow(`SELECT team_id FROM vaults WHERE id = ?`, v.ID).Scan(&team); err != nil {
+		return false, err
+	}
+	if team != v.TeamID {
+		return false, ErrOtherTeam
+	}
+	return false, nil
 }
 
 // SetAuthor records who made the shared part of a host as it is now.

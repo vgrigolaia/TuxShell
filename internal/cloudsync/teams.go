@@ -263,6 +263,12 @@ func (s *Service) openTeam(ctx context.Context, c *Client, sess *Session, r team
 		info.keys[id], info.names[id] = key, name
 		readOnly := access != e2e.AccessWrite
 		changed, err := s.teamStore.SaveVault(hosts.VaultInfo{ID: id, TeamID: t.ID, TeamName: t.Name, Name: name, ReadOnly: readOnly})
+		if errors.Is(err, hosts.ErrOtherTeam) {
+			// Only a service working with one of the teams can do this, to mix that team's hosts into the other's.
+			delete(info.keys, id)
+			info.errs[id] = fmt.Errorf("%w: a vault with this id is in another team", ErrServerData)
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

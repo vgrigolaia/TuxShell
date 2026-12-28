@@ -235,6 +235,7 @@ func friendly(err error) string {
 	var a *APIError
 	var n net.Error
 	var md *MassDeleteError
+	var dm *DamagedError
 	switch {
 	case err == nil:
 		return ""
@@ -245,6 +246,10 @@ func friendly(err error) string {
 	case errors.As(err, &md):
 		return fmt.Sprintf("%d %s were deleted on this computer. Sync is waiting for you before deleting them on your other computers.",
 			md.Count, kindLabel(md.Kind))
+	case errors.As(err, &dm) && dm.Count == 1:
+		return "One record in this vault is damaged and was left out. Everything else is synced. If somebody did this on purpose, an admin can remove them and change the vault's key."
+	case errors.As(err, &dm):
+		return fmt.Sprintf("%d records in this vault are damaged and were left out. Everything else is synced. If somebody did this on purpose, an admin can remove them and change the vault's key.", dm.Count)
 	case errors.Is(err, ErrRollback):
 		return "The sync service sent an older copy of your synced data than this computer has already seen, so sync stopped to keep your hosts safe. Your hosts here are unchanged."
 	case errors.Is(err, ErrServerData):
@@ -288,7 +293,7 @@ func friendly(err error) string {
 	case IsCode(err, "not_allowed"), IsCode(err, "read_only"):
 		return "You don't have the right to do this in the team."
 	case IsCode(err, "too_many_teams"):
-		return "You own as many teams as an account can have."
+		return "You own as many teams as an account can have, or deleted too many lately."
 	case IsCode(err, "too_many_members"):
 		return "The team has as many members as it can have."
 	case IsCode(err, "too_many_vaults"):
@@ -300,7 +305,7 @@ func friendly(err error) string {
 	case IsCode(err, "in_team"):
 		return "You are in a team. Leave it first."
 	case IsCode(err, "owner_has_too_many_teams"):
-		return "This person already owns as many teams as an account can have."
+		return "This person already owns as many teams, or as much in them, as an account can have."
 	case IsCode(err, "no_team"), IsCode(err, "no_vault"):
 		return "This isn't available to you anymore."
 	case IsCode(err, "log_moved"), IsCode(err, "changed_meanwhile"), IsCode(err, "rotate_behind"), IsCode(err, "stale_key_gen"):

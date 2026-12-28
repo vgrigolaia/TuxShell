@@ -115,6 +115,7 @@ func TestChangedTargetHoldsCredentials(t *testing.T) {
 		{"RDP domain", rdp, func(h, _ *SharedHost) { h.RDP.Domain = "EVIL" }, "", true},
 		{"RDP gateway", rdp, func(h, _ *SharedHost) { h.RDP.GatewayHost = "evil.example.com" }, "", true},
 		{"RDP gateway port", rdp, func(h, _ *SharedHost) { h.RDP.GatewayPort = 8443 }, "", true},
+		{"RemoteApp", rdp, func(h, _ *SharedHost) { h.RDP.RemoteApp = RemoteApp{Program: "||evil"} }, "", true},
 		{"RDP gateway domain", rdp, func(h, _ *SharedHost) { h.RDP.GatewayDomain = "EVIL" }, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
