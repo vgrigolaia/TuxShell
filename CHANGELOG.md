@@ -5,6 +5,8 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-28
+
 ### Added
 
 - Teams (beta, *Sync & Teams*): shared vaults of hosts, snippets and tunnels, end-to-end encrypted. Invite people
@@ -623,6 +625,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.12.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.12.0
 [1.11.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.11.0
 [1.10.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.10.0
 [1.9.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.9.1
