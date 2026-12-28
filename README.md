@@ -193,24 +193,24 @@ Or download a package from the releases page and install it:
 
 ```sh
 # Fedora, RHEL, AlmaLinux, Rocky Linux
-sudo dnf install ./tuxshell-1.12.0-1.x86_64.rpm
+sudo dnf install ./tuxshell-1.12.1-1.x86_64.rpm
 
 # Debian, Ubuntu
-sudo apt install ./tuxshell_1.12.0-1_amd64.deb
+sudo apt install ./tuxshell_1.12.1-1_amd64.deb
 ```
 
 Or run the AppImage on any distribution:
 
 ```sh
-chmod +x TuxShell-1.12.0-x86_64.AppImage
-./TuxShell-1.12.0-x86_64.AppImage
+chmod +x TuxShell-1.12.1-x86_64.AppImage
+./TuxShell-1.12.1-x86_64.AppImage
 ```
 
 Or install the Flatpak on any distribution with [Flatpak and Flathub set up](https://flathub.org/setup).
 The GNOME runtime it needs is installed from Flathub along with it:
 
 ```sh
-flatpak install --user TuxShell-1.12.0-x86_64.flatpak
+flatpak install --user TuxShell-1.12.1-x86_64.flatpak
 flatpak run io.github.vgrigolaia.TuxShell
 ```
 
@@ -302,6 +302,8 @@ With a Sync account you can create a team on the *Sync & Teams* page and share v
 - **Leaving.** When someone is removed or loses access, the vaults they could open get a new key, and TuxShell drops
   the team's hosts from their computer at the next sync. They may have kept a copy of what they could already see, so
   also remove their access on the servers.
+- **Share a host or a whole group** from its right-click menu (*Share with team…*). The team gets its own copy, and
+  teammates see a message about the new hosts. A vault on the team's card lists what is in it and who shared it.
 - **Several companies.** One account can be in several teams, and you can add your work emails so each company invites
   you at its own address.
 
