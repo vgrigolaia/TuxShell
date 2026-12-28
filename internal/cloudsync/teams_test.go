@@ -194,7 +194,7 @@ func TestRealTeams(t *testing.T) {
 func teamFlow(t *testing.T, w world) {
 	ctx := t.Context()
 	ana, beka := w.signUp(t, "ana"), w.signUp(t, "beka")
-	must(t, ana.teams.Create(ctx, "Ops", "Servers"))
+	must(t, ana.teams.Create(ctx, "Ops", "Servers", ""))
 	ana.sync(t)
 	team := ana.only(t)
 	if team.Name != "Ops" || team.Role != "owner" || len(team.Vaults) != 1 || team.Vaults[0].Name != "Servers" {
@@ -309,7 +309,7 @@ func (w world) remove(t *testing.T, owner *person, account string) {
 func twoInTeam(t *testing.T) (w world, ana, beka *person, vault string) {
 	w = fakeWorld(t)
 	ana, beka = w.signUp(t, "ana"), w.signUp(t, "beka")
-	must(t, ana.teams.Create(t.Context(), "Ops", "Servers"))
+	must(t, ana.teams.Create(t.Context(), "Ops", "Servers", ""))
 	ana.sync(t)
 	vault = ana.only(t).Vaults[0].ID
 	ana.save(t, vault, 0, "web", "10.0.0.1")
@@ -376,7 +376,7 @@ func TestServerCantChangeTeams(t *testing.T) {
 
 	// Somebody makes a team and signs Beka in without being asked: possible with the public keys alone.
 	mallory := w.signUp(t, "mallory")
-	must(t, mallory.teams.Create(t.Context(), "Ops", "Servers"))
+	must(t, mallory.teams.Create(t.Context(), "Ops", "Servers", ""))
 	mallory.sync(t)
 	ft := w.fake.teams[mallory.only(t).ID]
 	tag := sha256.Sum256([]byte("made up"))

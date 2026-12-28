@@ -45,6 +45,11 @@ type fakeServer struct {
 	puts    int // single item writes
 	batches int // batch writes
 
+	// Added addresses (address → account), the one being added with its code; noEmails: a server without them.
+	emails          map[string]string
+	adding, addCode string
+	noEmails        bool
+
 	teams map[string]*fakeTeam // see fake_teams_test.go
 	// hideTeams leaves out the teams an account is in; oldLog cuts that many records off their logs.
 	hideTeams bool
@@ -232,6 +237,13 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/logout":
 		delete(f.sessions, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		reply(w, 204, nil)
+	case strings.HasPrefix(r.URL.Path, "/v1/account/emails") && !f.noEmails:
+		email, ok := f.sessions[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+		if !ok {
+			fail(w, 401, "no_session")
+			return
+		}
+		f.serveEmails(w, r, email, str)
 	case strings.HasPrefix(r.URL.Path, "/v1/teams") || strings.HasPrefix(r.URL.Path, "/v1/invites"):
 		email, ok := f.sessions[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
 		if !ok {

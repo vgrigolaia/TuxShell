@@ -71,7 +71,7 @@ func TestRealRemoval(t *testing.T) {
 func removalFlow(t *testing.T, w world) {
 	ctx := t.Context()
 	ana, beka, cira := w.signUp(t, "ana"), w.signUp(t, "beka"), w.signUp(t, "cira")
-	must(t, ana.teams.Create(ctx, "Ops", "Servers"))
+	must(t, ana.teams.Create(ctx, "Ops", "Servers", ""))
 	ana.sync(t)
 	team, vault := ana.only(t).ID, ana.only(t).Vaults[0].ID
 	web := ana.save(t, vault, 0, "web", "10.0.0.1")
@@ -395,7 +395,7 @@ func TestTwoTeamsOneAccount(t *testing.T) {
 	ana, beka, me := w.signUp(t, "ana"), w.signUp(t, "beka"), w.signUp(t, "me")
 	vaults := map[*person]string{}
 	for i, boss := range []*person{ana, beka} {
-		must(t, boss.teams.Create(ctx, []string{"First", "Second"}[i], "Servers"))
+		must(t, boss.teams.Create(ctx, []string{"First", "Second"}[i], "Servers", ""))
 		boss.sync(t)
 		vaults[boss] = boss.only(t).Vaults[0].ID
 		boss.save(t, vaults[boss], 0, "web", []string{"10.0.0.1", "10.9.0.1"}[i])

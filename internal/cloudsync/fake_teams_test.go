@@ -31,6 +31,63 @@ func (f *fakeServer) accountByID(id string) (email string, a *fakeAccount) {
 	return "", nil
 }
 
+// emailsOf are the addresses of an account, its own first.
+func (f *fakeServer) emailsOf(id string) []string {
+	own, _ := f.accountByID(id)
+	out := []string{own}
+	for e, a := range f.emails {
+		if a == id {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// emailIn is the address a member uses in a team.
+func (f *fakeServer) emailIn(t *fakeTeam, id string) string {
+	for _, e := range f.emailsOf(id) {
+		if t.team.Members[id].HasEmail(e) {
+			return e
+		}
+	}
+	return ""
+}
+
+func (f *fakeServer) serveEmails(w http.ResponseWriter, r *http.Request, own string, str func(string) string) {
+	me := f.accounts[own].id
+	email := strings.ToLower(str("email"))
+	switch strings.TrimPrefix(r.URL.Path, "/v1/account/emails") {
+	case "":
+		if r.Method == http.MethodGet {
+			reply(w, 200, map[string]any{"emails": f.emailsOf(me)[1:], "adding": f.adding})
+			return
+		}
+		if slices.Contains(f.emailsOf(me), email) {
+			fail(w, 409, "already_added")
+			return
+		}
+		f.adding, f.addCode = email, "204816"
+	case "/verify":
+		if f.adding == "" || str("code") != f.addCode {
+			fail(w, 400, "bad_code")
+			return
+		}
+		if f.emails == nil {
+			f.emails = map[string]string{}
+		}
+		f.emails[f.adding], f.adding = me, ""
+	case "/remove":
+		for _, t := range f.teams {
+			if _, in := t.team.Members[me]; in && f.emailIn(t, me) == email {
+				fail(w, 409, "email_in_team")
+				return
+			}
+		}
+		delete(f.emails, email)
+	}
+	reply(w, 204, nil)
+}
+
 // teamAccess is what an account may do in a team vault.
 func (f *fakeServer) teamAccess(account, vaultID string) e2e.Access {
 	for _, t := range f.teams {
@@ -45,7 +102,6 @@ func (f *fakeServer) serveTeams(w http.ResponseWriter, r *http.Request, me strin
 	str := func(k string) (s string) { _ = json.Unmarshal(body[k], &s); return s }
 	var rec e2e.SignedRecord
 	_ = json.Unmarshal(body["record"], &rec)
-	email, _ := f.accountByID(me)
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")[1:]
 	switch {
 	case parts[0] == "invites":
@@ -55,7 +111,9 @@ func (f *fakeServer) serveTeams(w http.ResponseWriter, r *http.Request, me strin
 			if inv == nil {
 				continue
 			}
-			if inv.Email != email {
+			var macs map[string]string
+			_ = json.Unmarshal(body["macs"], &macs)
+			if !slices.Contains(f.emailsOf(me), inv.Email) || macs[inv.Email] == "" {
 				fail(w, 403, "other_email")
 				return
 			}
@@ -66,7 +124,7 @@ func (f *fakeServer) serveTeams(w http.ResponseWriter, r *http.Request, me strin
 				EncKey  string `json:"encKey"`
 				SigKey  string `json:"sigKey"`
 				MAC     string `json:"mac"`
-			}{me, email, a.pubEnc, a.pubSig, str("mac")}
+			}{me, inv.Email, a.pubEnc, a.pubSig, macs[inv.Email]}
 			reply(w, 200, map[string]string{"teamId": id, "name": t.team.Name})
 			return
 		}
@@ -87,8 +145,7 @@ func (f *fakeServer) serveTeams(w http.ResponseWriter, r *http.Request, me strin
 			}
 			members, vaults := []any{}, []any{}
 			for a := range t.team.Members {
-				e, _ := f.accountByID(a)
-				members = append(members, map[string]any{"account": a, "email": e})
+				members = append(members, map[string]any{"account": a, "email": f.emailIn(t, a)})
 			}
 			for v, keys := range t.keys {
 				if _, ok := t.team.Vaults[v]; !ok {
@@ -106,7 +163,7 @@ func (f *fakeServer) serveTeams(w http.ResponseWriter, r *http.Request, me strin
 		_ = json.Unmarshal(rec.Body, &first)
 		id := e2eTeamID(rec)
 		t, err := e2e.ReplayTeam(id, []e2e.SignedRecord{rec})
-		if err != nil || first.By != me {
+		if err != nil || first.By != me || f.emailIn(&fakeTeam{team: t}, me) == "" {
 			fail(w, 400, "bad_record")
 			return
 		}

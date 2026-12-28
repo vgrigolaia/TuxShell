@@ -9,6 +9,7 @@ export {
 };
 
 export type {
+    Emails,
     KitInfo,
     Status,
     TeamInvite,

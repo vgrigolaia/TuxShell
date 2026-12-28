@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as TeamService from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/teamservice'
+  import { cloudSync } from '../cloudsync.svelte'
   import { teams } from '../teams.svelte'
   import Icon from './Icon.svelte'
   import SafetyCode from './SafetyCode.svelte'
@@ -15,6 +16,7 @@
   let form = $state<'create' | 'join' | null>(null)
   let name = $state('')
   let vault = $state('Servers')
+  let founder = $state('') // the address the team sees; '' is the account's own
   let code = $state('')
   let error = $state('')
 
@@ -27,12 +29,13 @@
     form = f
     error = ''
     code = ''
+    founder = ''
   }
 
   async function submit(e: SubmitEvent) {
     e.preventDefault()
     error = ''
-    const done = form === 'create' ? await teams.act(() => TeamService.Create(name, vault)) : await teams.act(() => TeamService.Join(code.trim()))
+    const done = form === 'create' ? await teams.act(() => TeamService.Create(name, vault, founder)) : await teams.act(() => TeamService.Join(code.trim()))
     if (done) {
       name = ''
       open(null)
@@ -68,6 +71,16 @@
           <input class={field} required maxlength="60" autocomplete="off" bind:value={vault} />
           <span class="font-normal text-subtle">A vault holds shared hosts, snippets and tunnels. You choose who opens each one; its name and contents are encrypted.</span>
         </label>
+        {#if cloudSync.emails.emails?.length}
+          <label class="grid gap-1.5 text-xs font-medium text-muted"
+            >Your address in this team
+            <select class={field} bind:value={founder}>
+              <option value="">{cloudSync.status.email}</option>
+              {#each cloudSync.emails.emails as e (e)}<option value={e}>{e}</option>{/each}
+            </select>
+            <span class="font-normal text-subtle">The people in the team see only this one.</span>
+          </label>
+        {/if}
       {:else}
         <label class="grid gap-1.5 text-xs font-medium text-muted"
           >Invite code
