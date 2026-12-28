@@ -64,7 +64,7 @@ type fakeAccount struct {
 	id, authHash, pubEnc, pubSig, priv, vaultID, wrapped, sig string
 	kdf                                                       json.RawMessage
 	verified                                                  bool
-	code                                                      string
+	code, resetCode                                           string
 }
 
 type fakeItem struct {
@@ -175,7 +175,7 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.sessions[token] = str("email")
 		reply(w, 200, map[string]any{"token": token, "expiresAt": 1, "accountId": a.id, "pubEnc": a.pubEnc, "pubSig": a.pubSig,
 			"privateKeys": a.priv, "emailVerified": a.verified, "vaults": []map[string]any{{"id": a.vaultID, "kind": "personal", "keyGen": 1, "wrapped": a.wrapped, "sig": a.sig}}})
-	case r.Method == http.MethodPost && r.URL.Path == "/v1/account/password":
+	case r.Method == http.MethodPost && (r.URL.Path == "/v1/account/password" || r.URL.Path == "/v1/account/password/reset"):
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		email, ok := f.sessions[token]
 		if !ok {
@@ -187,6 +187,13 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 401, "bad_login")
 			return
 		}
+		if strings.HasSuffix(r.URL.Path, "/reset") {
+			if a.resetCode == "" || str("code") != a.resetCode {
+				fail(w, 400, "bad_code")
+				return
+			}
+			a.resetCode = ""
+		}
 		a.authHash, a.kdf, a.priv = hexHash(str("newAuthKey")), body["kdf"], str("privateKeys")
 		f.blobs = append(f.blobs, a.priv)
 		for t, e := range f.sessions {
@@ -194,6 +201,15 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				delete(f.sessions, t)
 			}
 		}
+		reply(w, 204, nil)
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/account/password/code":
+		email, ok := f.sessions[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+		if !ok {
+			fail(w, 401, "no_session")
+			return
+		}
+		f.codesSent++
+		f.accounts[email].resetCode = fmt.Sprintf("%06d", 100000+f.codesSent)
 		reply(w, 204, nil)
 	case r.Method == http.MethodPost && (r.URL.Path == "/v1/account/verify" || r.URL.Path == "/v1/account/verify/resend"):
 		email, ok := f.sessions[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]

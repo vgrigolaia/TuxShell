@@ -278,7 +278,9 @@ groups the same on every computer you sign in on. It's free for your own compute
   history and your other preferences. 1Password and KeePassXC references sync; the passwords they point to don't.
 - **Your Secret Key** is in the *Emergency Kit* you save when you create the account. You need it, with your
   password, to sign in on another computer. Keep it somewhere safe: if you lose both the kit and every signed-in
-  computer, nobody can recover your data, because nobody else has the key.
+  computer, nobody can recover the synced copy, because nobody else has the key.
+- **Forgot your password?** A computer that is still signed in can set a new one: *Change password… → Forgot your
+  password?* emails you a code. Nobody can do that for you if no computer is signed in.
 - **Automatic.** Changes go out a few seconds after you make them and every few minutes otherwise. It works
   offline and catches up later. If a sync would delete more than half of something (for example most of your
   hosts), TuxShell asks first.

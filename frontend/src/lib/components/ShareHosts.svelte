@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import * as TeamHostService from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/hosts/teamhostservice'
-  import type { SharePlan } from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/hosts/models'
+  import type { ShareHost, SharePlan } from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/hosts/models'
   import { errorMessage, hostStore, type Host } from '../hosts.svelte'
   import { notices } from '../notices.svelte'
   import { sharing } from '../teams.svelte'
@@ -11,12 +11,17 @@
   interface Props {
     hosts: Host[]
     move: boolean
+    /** The group's name, when the hosts are a whole group. */
+    group?: string
+    done?: () => void
   }
-  let { hosts, move }: Props = $props()
+  let { hosts, move, group, done }: Props = $props()
 
   let dialog: HTMLDialogElement
   let vaultId = $state(hostStore.writable[0]?.id ?? '')
   let plan = $state<SharePlan | null>(null)
+  /** Hosts of several that can't be shared: they are left out, so one doesn't stop the rest. */
+  let skipped = $state<ShareHost[]>([])
   let jumps = $state(true)
   let users = $state(true)
   let busy = $state(false)
@@ -28,13 +33,27 @@
   $effect(() => {
     const vault = vaultId
     plan = null
+    skipped = []
     error = ''
     if (!vault) return
-    TeamHostService.SharePlan(vault, hosts.map((h) => h.id)).then(
-      (p) => vault === vaultId && (plan = p),
+    makePlan(vault).then(
+      (r) => {
+        if (vault !== vaultId) return
+        plan = r.plan
+        skipped = r.skipped
+      },
       (e) => vault === vaultId && (error = errorMessage(e)),
     )
   })
+
+  async function makePlan(vault: string) {
+    const all = await TeamHostService.SharePlan(vault, hosts.map((h) => h.id))
+    const bad = (all.hosts ?? []).filter((h) => h.problem)
+    const good = (all.hosts ?? []).filter((h) => !h.problem)
+    if (!bad.length || !good.length) return { plan: all, skipped: [] }
+    // Jump hosts and tunnels depend on which hosts go, so the rest gets a plan of its own.
+    return { plan: await TeamHostService.SharePlan(vault, good.map((h) => h.id)), skipped: bad }
+  }
 
   const items = $derived(plan?.hosts ?? [])
   const jumpList = $derived(plan?.jumps ?? [])
@@ -44,15 +63,16 @@
   const keeps = $derived([...new Set([...items, ...(jumps ? jumpList : [])].flatMap((h) => h.keeps ?? []))])
   const logins = $derived([...new Set([...items, ...(jumps ? jumpList : [])].map((h) => h.user).filter(Boolean))])
   const blocked = $derived(move && (plan?.neededBy ?? []).length > 0)
-  const title = $derived(`${move ? 'Move' : 'Copy'} ${hosts.length === 1 ? hosts[0].name : `${hosts.length} hosts`} to a vault`)
+  const title = $derived(`${move ? 'Move' : 'Share'} ${group ? `the group ${group}` : hosts.length === 1 ? hosts[0].name : `${hosts.length} hosts`} ${move ? 'to' : 'with'} a team`)
 
   async function share() {
     busy = true
     error = ''
     try {
       const vault = hostStore.vault(vaultId)?.name ?? 'the vault'
-      await sharing.share(vaultId, hosts.map((h) => h.id), move, jumps && jumpList.length > 0, users)
-      notices.show(`${move ? 'Moved' : 'Copied'} ${hosts.length === 1 ? hosts[0].name : `${hosts.length} hosts`} to ${vault}.`, 5000)
+      await sharing.share(vaultId, items.map((h) => h.id), move, jumps && jumpList.length > 0, users)
+      notices.show(`${move ? 'Moved' : 'Shared'} ${items.length === 1 ? items[0].name : `${items.length} hosts`} ${move ? 'to' : 'in'} ${vault}.`, 5000)
+      done?.()
       dialog.close()
     } catch (e) {
       error = errorMessage(e)
@@ -75,6 +95,11 @@
       {#each hostStore.writable as v (v.id)}<option value={v.id}>{v.name} · {v.teamName}</option>{/each}
     </select>
   </label>
+
+  <p class="mt-2 text-xs leading-relaxed text-muted">
+    {#if move}{hosts.length === 1 ? 'It leaves' : 'They leave'} My hosts and {hosts.length === 1 ? 'belongs' : 'belong'} to the team from then on.
+    {:else}{hosts.length === 1 ? 'Yours stays' : 'Yours stay'} in My hosts. The team gets {hosts.length === 1 ? 'its own copy' : 'its own copies'}, so later changes to one don't change the other.{/if}
+  </p>
 
   {#if plan}
     <section class="mt-4 rounded-xl border border-line bg-ground px-3.5 py-3 text-[13px]" aria-labelledby="{id}-shared">
@@ -107,7 +132,7 @@
       <label class="mt-3 flex items-start gap-2 text-[13px]">
         <input type="checkbox" class="mt-0.5 accent-accent" bind:checked={jumps} />
         <span>
-          Also copy the jump {jumpList.length === 1 ? 'host' : 'hosts'} {names(jumpList.map((j) => j.name))}
+          Also share the jump {jumpList.length === 1 ? 'host' : 'hosts'} {names(jumpList.map((j) => j.name))}
           <span class="block text-xs text-subtle">Teammates can't get through without {jumpList.length === 1 ? 'it' : 'them'}. Yours {jumpList.length === 1 ? 'stays' : 'stay'} in My hosts as well.</span>
         </span>
       </label>
@@ -127,6 +152,14 @@
         {names(plan.neededBy ?? [])} in My hosts {plan.neededBy?.length === 1 ? 'connects' : 'connect'} through {hosts.length === 1 ? 'this host' : 'one of these'} and would stop working. Copy instead, or move {plan.neededBy?.length === 1 ? 'it' : 'them'} along.
       </p>
     {/if}
+    {#if skipped.length}
+      <div class="mt-3 rounded-xl border border-line bg-ground px-3.5 py-3 text-xs">
+        <p class="font-semibold">{skipped.length === 1 ? '1 host is' : `${skipped.length} hosts are`} left out</p>
+        <ul class="mt-1.5 flex max-h-28 flex-col gap-1 overflow-y-auto text-muted">
+          {#each skipped as h (h.id)}<li>{h.name}: {h.problem}.</li>{/each}
+        </ul>
+      </div>
+    {/if}
     {#each problems as h (h.id)}
       <p role="alert" class="mt-3 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">{h.name}: {h.problem}.</p>
     {/each}
@@ -138,7 +171,7 @@
     <button
       class="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-on-accent hover:bg-accent/90 disabled:opacity-50"
       disabled={busy || !plan || blocked || problems.length > 0}
-      onclick={share}>{busy ? 'Working…' : move ? 'Move and share' : 'Copy and share'}</button
+      onclick={share}>{busy ? 'Working…' : `${move ? 'Move' : 'Share'}${items.length > 1 ? ` ${items.length} hosts` : ''}`}</button
     >
   </div>
 </dialog>
