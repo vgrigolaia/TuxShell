@@ -15,6 +15,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AddEmail sends a code to another address of the user, or another code (at most one a minute).
+ */
+export function AddEmail(email: string): $CancellablePromise<void> {
+    return $Call.ByID(823638394, email);
+}
+
+/**
  * ChangePassword changes the account password from this computer. The other computers stop syncing until the new
  * password is typed there. The Emergency Kit stays valid: it doesn't hold the password.
  */
@@ -39,6 +46,13 @@ export function DeleteAccount(password: string): $CancellablePromise<void> {
 }
 
 /**
+ * Emails lists the added addresses.
+ */
+export function Emails(): $CancellablePromise<$models.Emails> {
+    return $Call.ByID(3179740702);
+}
+
+/**
  * ForgetEmergencyKit drops a Secret Key loaded with LoadEmergencyKit.
  */
 export function ForgetEmergencyKit(): $CancellablePromise<void> {
@@ -51,6 +65,13 @@ export function ForgetEmergencyKit(): $CancellablePromise<void> {
  */
 export function LoadEmergencyKit(): $CancellablePromise<$models.KitInfo> {
     return $Call.ByID(3170451624);
+}
+
+/**
+ * RemoveEmail takes an added address off the account, or stops adding it.
+ */
+export function RemoveEmail(email: string): $CancellablePromise<void> {
+    return $Call.ByID(3571306549, email);
 }
 
 /**
@@ -116,6 +137,13 @@ export function Status(): $CancellablePromise<$models.Status> {
  */
 export function SyncNow(): $CancellablePromise<void> {
     return $Call.ByID(31436436);
+}
+
+/**
+ * VerifyAddedEmail sends the code from that email; the address belongs to the account from then on.
+ */
+export function VerifyAddedEmail(code: string): $CancellablePromise<void> {
+    return $Call.ByID(117204020, code);
 }
 
 /**

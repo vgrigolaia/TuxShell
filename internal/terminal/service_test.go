@@ -50,7 +50,7 @@ func TestStartStreamsOutputAndExitCode(t *testing.T) {
 	rec := newRecorder()
 	svc := NewService(rec.emit, nil, nil)
 
-	id, err := svc.start(exec.Command("sh", "-c", "printf 'héllo'; exit 3"), 80, 24, visit{})
+	id, err := svc.start(exec.Command("sh", "-c", "printf 'héllo'; exit 3"), 80, 24, visit{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestWriteResizeAndClose(t *testing.T) {
 	svc := NewService(rec.emit, nil, nil)
 
 	// `read` blocks until we write a line; stty reports the PTY size.
-	id, err := svc.start(exec.Command("sh", "-c", "read line; stty size; echo \"got:$line\"; sleep 30"), 80, 24, visit{})
+	id, err := svc.start(exec.Command("sh", "-c", "read line; stty size; echo \"got:$line\"; sleep 30"), 80, 24, visit{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ type fakeAuth struct {
 	ended bool
 }
 
-func (a *fakeAuth) Begin(_ string, hostID int64) ([]string, func(int), func()) {
+func (a *fakeAuth) Begin(_ string, hostID int64, _ string) ([]string, func(int), func()) {
 	a.host = hostID
 	return []string{"TUXSHELL_TEST_AUTH=on"}, func(pid int) { a.pid = pid }, func() { a.ended = true }
 }
@@ -152,7 +152,7 @@ func TestAuthHooks(t *testing.T) {
 	auth := &fakeAuth{}
 	SetAuth(svc, auth)
 	cmd := exec.Command("sh", "-c", "printf \"$TUXSHELL_TEST_AUTH\"")
-	if _, err := svc.start(cmd, 80, 24, visit{hostID: 7}); err != nil {
+	if _, err := svc.start(cmd, 80, 24, visit{hostID: 7}, ""); err != nil {
 		t.Fatal(err)
 	}
 	rec.waitExit(t)
@@ -181,11 +181,11 @@ func TestHistoryRecordsSessions(t *testing.T) {
 	SetHistory(svc, h)
 
 	// Local shells aren't recorded; ssh sessions are, with their exit code.
-	if _, err := svc.start(exec.Command("sh", "-c", "exit 0"), 80, 24, visit{}); err != nil {
+	if _, err := svc.start(exec.Command("sh", "-c", "exit 0"), 80, 24, visit{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	rec.waitExit(t)
-	if _, err := svc.start(exec.Command("sh", "-c", "exit 255"), 80, 24, visit{hostID: 4, user: "root"}); err != nil {
+	if _, err := svc.start(exec.Command("sh", "-c", "exit 255"), 80, 24, visit{hostID: 4, user: "root"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	rec.waitExit(t)
@@ -207,7 +207,7 @@ func TestRecording(t *testing.T) {
 	svc := NewService(rec.emit, nil, nil)
 	dir := t.TempDir()
 	SetRecordings(svc, dir)
-	id, err := svc.start(exec.Command("sh", "-c", "read x; echo out:$x; sleep 0.2"), 80, 24, visit{})
+	id, err := svc.start(exec.Command("sh", "-c", "read x; echo out:$x; sleep 0.2"), 80, 24, visit{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestOutputIsBatched(t *testing.T) {
 	}, nil, nil)
 
 	// About 590 KB that the PTY hands out in thousands of small reads.
-	if _, err := svc.start(exec.Command("seq", "1", "100000"), 80, 24, visit{}); err != nil {
+	if _, err := svc.start(exec.Command("seq", "1", "100000"), 80, 24, visit{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -336,7 +336,7 @@ func TestKeepsEnvironmentFromResolver(t *testing.T) {
 	svc := NewService(rec.emit, nil, nil)
 	cmd := exec.Command("sh", "-c", `printf '%s %s' "$SSH_AUTH_SOCK" "$TERM"`)
 	cmd.Env = append(os.Environ(), "SSH_AUTH_SOCK=/tmp/agent.sock")
-	if _, err := svc.start(cmd, 80, 24, visit{}); err != nil {
+	if _, err := svc.start(cmd, 80, 24, visit{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	rec.waitExit(t)
@@ -345,22 +345,26 @@ func TestKeepsEnvironmentFromResolver(t *testing.T) {
 	}
 }
 
-func TestReleaseAfterLastSessionOfAHost(t *testing.T) {
+// fakePath says that every ssh command uses the same connection.
+func fakePath(*exec.Cmd) string { return "/run/cm-1" }
+
+func TestReleaseAfterLastSession(t *testing.T) {
 	rec := &recorder{exits: make(chan ExitEvent, 4)}
 	svc := NewService(rec.emit, nil, nil)
-	released := make(chan visit, 4)
-	SetRelease(svc, func(hostID int64, user, target string) { released <- visit{hostID, user, target} })
+	released := make(chan string, 4)
+	SetRelease(svc, fakePath, func(path string) { released <- path })
 
 	host := visit{hostID: 7}
-	first, err := svc.start(exec.Command("sleep", "30"), 80, 24, host)
+	first, err := svc.start(exec.Command("sleep", "30"), 80, 24, host, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.start(exec.Command("sleep", "30"), 80, 24, host); err != nil {
+	// Another saved host with the same address.
+	if _, err := svc.start(exec.Command("sleep", "30"), 80, 24, visit{hostID: 8}, ""); err != nil {
 		t.Fatal(err)
 	}
 	// A local shell never has a shared connection.
-	if _, err := svc.start(exec.Command("true"), 80, 24, visit{}); err != nil {
+	if _, err := svc.start(exec.Command("true"), 80, 24, visit{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	rec.waitExit(t)
@@ -382,8 +386,8 @@ func TestReleaseAfterLastSessionOfAHost(t *testing.T) {
 	}
 	select {
 	case v := <-released:
-		if v != host {
-			t.Fatalf("released %+v, want %+v", v, host)
+		if v != "/run/cm-1" {
+			t.Fatalf("released %q", v)
 		}
 	default:
 		t.Fatal("shutdown didn't release the connection")
@@ -399,18 +403,18 @@ func TestReleaseAfterLastSessionOfAHost(t *testing.T) {
 func TestReleaseWhenTheOnlyTabCloses(t *testing.T) {
 	rec := newRecorder()
 	svc := NewService(rec.emit, nil, nil)
-	released := make(chan visit, 1)
-	SetRelease(svc, func(hostID int64, user, target string) { released <- visit{hostID, user, target} })
+	released := make(chan string, 1)
+	SetRelease(svc, fakePath, func(path string) { released <- path })
 
 	target := visit{target: "admin@db.internal"}
-	if _, err := svc.start(exec.Command("true"), 80, 24, target); err != nil {
+	if _, err := svc.start(exec.Command("true"), 80, 24, target, ""); err != nil {
 		t.Fatal(err)
 	}
 	rec.waitExit(t)
 	select {
 	case v := <-released:
-		if v != target {
-			t.Fatalf("released %+v, want %+v", v, target)
+		if v != "/run/cm-1" {
+			t.Fatalf("released %q", v)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("closing the only tab didn't release its connection")
@@ -422,12 +426,12 @@ func TestNewSessionWaitsForItsConnectionToClose(t *testing.T) {
 	svc := NewService(rec.emit, nil, nil)
 	unblock := make(chan struct{})
 	var closed atomic.Bool
-	SetRelease(svc, func(int64, string, string) {
+	SetRelease(svc, fakePath, func(string) {
 		<-unblock
 		closed.Store(true)
 	})
 	host := visit{hostID: 3}
-	if _, err := svc.start(exec.Command("true"), 80, 24, host); err != nil {
+	if _, err := svc.start(exec.Command("true"), 80, 24, host, ""); err != nil {
 		t.Fatal(err)
 	}
 	rec.waitExit(t)
@@ -435,7 +439,7 @@ func TestNewSessionWaitsForItsConnectionToClose(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 		close(unblock)
 	}()
-	if _, err := svc.start(exec.Command("true"), 80, 24, host); err != nil {
+	if _, err := svc.start(exec.Command("true"), 80, 24, host, ""); err != nil {
 		t.Fatal(err)
 	}
 	if !closed.Load() {
@@ -462,5 +466,55 @@ func TestJumpErrors(t *testing.T) {
 	want := "\r\n\x1b[2mJump host:\x1b[0m\r\nHost key verification failed.\r\nv@jump: Permission denied (publickey).\r\n"
 	if got != want {
 		t.Errorf("jumpErrors = %q, want %q", got, want)
+	}
+}
+
+func (*fakeAuth) Target(int64) string { return "" }
+
+// orderAuth and orderResolver note the order they are called in.
+type orderAuth struct {
+	fakeAuth
+	calls  *[]string
+	target string
+}
+
+func (a *orderAuth) Target(int64) string {
+	*a.calls = append(*a.calls, "target")
+	return "ssh://a"
+}
+
+func (a *orderAuth) Begin(id string, hostID int64, target string) ([]string, func(int), func()) {
+	a.target = target
+	return a.fakeAuth.Begin(id, hostID, target)
+}
+
+type orderResolver struct{ calls *[]string }
+
+func (r orderResolver) HostCommand(int64) (*exec.Cmd, error) {
+	*r.calls = append(*r.calls, "command")
+	return exec.Command("true"), nil
+}
+func (r orderResolver) HostCommandAs(id int64, _ string) (*exec.Cmd, error) { return r.HostCommand(id) }
+func (r orderResolver) TargetCommand(string) (*exec.Cmd, error)             { return r.HostCommand(0) }
+
+// The target a password may go to is read before the command is built. The other way round, a change in between could
+// give the new target's password to a session for the old one.
+func TestTargetReadBeforeCommand(t *testing.T) {
+	for _, start := range []func(s *Service) (string, error){
+		func(s *Service) (string, error) { return s.StartHost(7, 80, 24) },
+		func(s *Service) (string, error) { return s.StartHostAs(7, "root", 80, 24) },
+	} {
+		var calls []string
+		rec := newRecorder()
+		s := NewService(rec.emit, orderResolver{&calls}, nil)
+		auth := &orderAuth{calls: &calls}
+		SetAuth(s, auth)
+		if _, err := start(s); err != nil {
+			t.Fatal(err)
+		}
+		rec.waitExit(t)
+		if len(calls) != 2 || calls[0] != "target" || auth.target != "ssh://a" {
+			t.Fatalf("calls %v, target %q", calls, auth.target)
+		}
 	}
 }

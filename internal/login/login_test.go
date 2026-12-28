@@ -48,7 +48,7 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{store: store, kr: memKeyring{}, host: h, on: true, asked: make(chan PasswordRequest, 4)}
-	f.svc = New(store, secrets.NewWith(f.kr), func() bool { return f.on }, func(name string, data any) {
+	f.svc = New(hosts.Book{Store: store}, secrets.NewWith(f.kr), func() bool { return f.on }, func(name string, data any) {
 		if r, ok := data.(PasswordRequest); ok && name == EventPassword {
 			f.asked <- r
 		}
@@ -63,7 +63,7 @@ func setup(t *testing.T) *fixture {
 // session starts a fake session whose ssh has PID 4242 and returns its token.
 func (f *fixture) session(t *testing.T) (string, func()) {
 	t.Helper()
-	env, started, end := f.svc.Begin("s1", f.host.ID)
+	env, started, end := f.svc.Begin("s1", f.host.ID, f.svc.Target(f.host.ID))
 	if env == nil {
 		t.Fatal("session not prepared")
 	}
@@ -103,7 +103,7 @@ func (f *fixture) next(t *testing.T, pw string, remember bool) PasswordRequest {
 
 func TestSavedPasswordUsedOnce(t *testing.T) {
 	f := setup(t)
-	if err := f.svc.setPassword(f.host.ID, "right"); err != nil {
+	if err := f.svc.setPassword(f.host.ID, "right", ""); err != nil {
 		t.Fatal(err)
 	}
 	tok, end := f.session(t)
@@ -150,7 +150,7 @@ func TestRememberAndForgetWrong(t *testing.T) {
 
 func TestOtherPromptsGoToTerminal(t *testing.T) {
 	f := setup(t)
-	_ = f.svc.setPassword(f.host.ID, "right")
+	_ = f.svc.setPassword(f.host.ID, "right", "")
 	tok, end := f.session(t)
 	defer end()
 	for _, c := range []struct {
@@ -174,10 +174,10 @@ func TestOtherPromptsGoToTerminal(t *testing.T) {
 func TestDisabled(t *testing.T) {
 	f := setup(t)
 	f.on = false
-	if env, _, _ := f.svc.Begin("s", f.host.ID); env != nil {
+	if env, _, _ := f.svc.Begin("s", f.host.ID, ""); env != nil {
 		t.Error("session prepared while saving passwords is off")
 	}
-	if err := f.svc.setPassword(f.host.ID, "x"); err != ErrDisabled {
+	if err := f.svc.setPassword(f.host.ID, "x", ""); err != ErrDisabled {
 		t.Errorf("SetPassword err = %v", err)
 	}
 }
@@ -202,7 +202,7 @@ func TestCancelAndSessionEnd(t *testing.T) {
 
 func TestForgetAll(t *testing.T) {
 	f := setup(t)
-	_ = f.svc.setPassword(f.host.ID, "x")
+	_ = f.svc.setPassword(f.host.ID, "x", "")
 	if st, _ := f.svc.status(); !st.Available || st.Saved != 1 {
 		t.Errorf("status = %+v", st)
 	}
@@ -246,7 +246,7 @@ func (f *fixture) withRef(t *testing.T, values map[string]string) *fakeVault {
 
 func TestVaultPasswordFirstEvenWithSavingOff(t *testing.T) {
 	f := setup(t)
-	if err := f.svc.setPassword(f.host.ID, "from-keyring"); err != nil {
+	if err := f.svc.setPassword(f.host.ID, "from-keyring", ""); err != nil {
 		t.Fatal(err)
 	}
 	v := f.withRef(t, map[string]string{"op://Infra/db/password": "from-vault"})
@@ -273,7 +273,7 @@ func TestVaultPasswordFirstEvenWithSavingOff(t *testing.T) {
 
 func TestVaultErrorFallsBackToSavedPassword(t *testing.T) {
 	f := setup(t)
-	if err := f.svc.setPassword(f.host.ID, "from-keyring"); err != nil {
+	if err := f.svc.setPassword(f.host.ID, "from-keyring", ""); err != nil {
 		t.Fatal(err)
 	}
 	f.withRef(t, nil)
@@ -303,7 +303,7 @@ func TestNoRefNoSavingStaysInTerminal(t *testing.T) {
 	f := setup(t)
 	UseVault(f.svc, &fakeVault{})
 	f.on = false
-	if env, _, _ := f.svc.Begin("s1", f.host.ID); env != nil {
+	if env, _, _ := f.svc.Begin("s1", f.host.ID, ""); env != nil {
 		t.Fatal("a host without a reference took part while saving is off")
 	}
 }

@@ -31,7 +31,7 @@ func pushRaw(t *testing.T, c *computer, itemID string, version uint64, kind stri
 
 func pendingCount(t *testing.T, c *computer) int {
 	t.Helper()
-	list, err := c.engine.State.pendingItems()
+	list, err := c.engine.links().pendingItems()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestMassDeleteGuard(t *testing.T) {
 		t.Fatalf("b lost hosts: %v", b.names(t))
 	}
 	// "Bring them back".
-	if err := RestoreMissing(a.engine.Local, a.engine.State, a.engine.refs(), a.engine.Session.Personal.ID); err != nil {
+	if err := RestoreMissing(a.engine.Local, a.engine.State, a.engine.Session.Personal.ID); err != nil {
 		t.Fatal(err)
 	}
 	a.sync(t)

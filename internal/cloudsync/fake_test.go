@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/vgrigolaia/tuxshell/internal/e2e"
 )
 
 // fakeServer follows the sync API rules of the real service (tuxshell-sync) closely enough for client tests:
@@ -31,6 +33,7 @@ type fakeServer struct {
 	// verified at once, as most tests don't care).
 	requireVerify bool
 	codesSent     int
+	shared        map[string]bool // vaults every account may use, besides its own
 	// lieVersion makes item writes answer a version other than the one written.
 	lieVersion bool
 	// stuckCursor makes the change list say "more" without moving the cursor.
@@ -41,6 +44,20 @@ type fakeServer struct {
 	noBatch bool
 	puts    int // single item writes
 	batches int // batch writes
+
+	// Added addresses (address → account), the one being added with its code; noEmails: a server without them.
+	emails          map[string]string
+	adding, addCode string
+	noEmails        bool
+
+	teams map[string]*fakeTeam // see fake_teams_test.go
+	// hideTeams leaves out the teams an account is in; oldLog cuts that many records off their logs.
+	hideTeams bool
+	oldLog    int
+	// onRotate, when set, runs (unlocked) before every request of a key change; an answer stops the request with
+	// that error code. "lost" carries it out and loses the answer.
+	onRotate  func(step string) string
+	rotations map[string]*fakeRotation // by vault and account
 }
 
 type fakeAccount struct {
@@ -96,6 +113,23 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		hook()
 		f.mu.Lock()
 	}
+	if hook := f.onRotate; hook != nil && strings.Contains(r.URL.Path, "/rotate") {
+		step := "upload"
+		if strings.HasSuffix(r.URL.Path, "/commit") {
+			step = "commit"
+		}
+		f.mu.Unlock()
+		code := hook(step)
+		f.mu.Lock()
+		if code == "lost" {
+			w = lostAnswer{httptest.NewRecorder(), w}
+			defer fail(w.(lostAnswer).real, 500, "lost")
+		} else if code != "" {
+			defer f.mu.Unlock()
+			fail(w, 409, code)
+			return
+		}
+	}
 	defer f.mu.Unlock()
 	var body map[string]json.RawMessage
 	_ = json.NewDecoder(r.Body).Decode(&body)
@@ -116,7 +150,7 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, "email_taken")
 			return
 		}
-		a := &fakeAccount{id: "acct" + strconv.Itoa(len(f.accounts)), authHash: hexHash(str("authKey")), kdf: body["kdf"],
+		a := &fakeAccount{id: "account" + strconv.Itoa(len(f.accounts)), authHash: hexHash(str("authKey")), kdf: body["kdf"],
 			pubEnc: str("pubEnc"), pubSig: str("pubSig"), priv: str("privateKeys"), vaultID: str("vaultId"), wrapped: str("personalVaultKey"), sig: str("personalVaultKeySig")}
 		f.accounts[str("email")] = a
 		f.vaults[a.vaultID] = &fakeVault{items: map[string]*fakeItem{}}
@@ -203,6 +237,20 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/logout":
 		delete(f.sessions, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		reply(w, 204, nil)
+	case strings.HasPrefix(r.URL.Path, "/v1/account/emails") && !f.noEmails:
+		email, ok := f.sessions[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+		if !ok {
+			fail(w, 401, "no_session")
+			return
+		}
+		f.serveEmails(w, r, email, str)
+	case strings.HasPrefix(r.URL.Path, "/v1/teams") || strings.HasPrefix(r.URL.Path, "/v1/invites"):
+		email, ok := f.sessions[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+		if !ok {
+			fail(w, 401, "no_session")
+			return
+		}
+		f.serveTeams(w, r, f.accounts[email].id, body)
 	case strings.HasPrefix(r.URL.Path, "/v1/vaults/"):
 		email, ok := f.sessions[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
 		if !ok {
@@ -215,8 +263,13 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/vaults/"), "/")
 		v, ok := f.vaults[parts[0]]
-		if !ok || f.accounts[email].vaultID != parts[0] {
+		access := f.teamAccess(f.accounts[email].id, parts[0])
+		if !ok || (f.accounts[email].vaultID != parts[0] && !f.shared[parts[0]] && access == e2e.AccessNone) {
 			fail(w, 404, "no_vault")
+			return
+		}
+		if access == e2e.AccessRead && r.Method != http.MethodGet {
+			fail(w, 403, "read_only")
 			return
 		}
 		if r.Method == http.MethodGet && len(parts) == 2 && parts[1] == "changes" {
@@ -245,6 +298,18 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			reply(w, 200, map[string]any{"items": out, "cursor": cursor, "more": more, "head": v.head})
 			return
+		}
+		if r.Method == http.MethodPost && parts[1] == "rotate" {
+			f.serveRotate(w, f.accounts[email].id, parts[0], len(parts) == 3, body)
+			return
+		}
+		if access != e2e.AccessNone && (r.Method == http.MethodPost || parts[1] == "items") {
+			var gen uint64
+			_ = json.Unmarshal(body["keyGen"], &gen)
+			if gen != f.keyGen(parts[0]) {
+				fail(w, 409, "stale_key_gen")
+				return
+			}
 		}
 		if r.Method == http.MethodPut && len(parts) == 3 && parts[1] == "items" {
 			expected, err := strconv.ParseUint(r.Header.Get("If-Match"), 10, 64)
