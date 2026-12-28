@@ -131,12 +131,17 @@ func (c *Client) deleteInvite(ctx context.Context, teamID, id string) error {
 	return c.do(ctx, http.MethodDelete, teamPath(teamID, "/invites/"+url.PathEscape(id)), nil, nil, nil)
 }
 
-// joinTeam asks to join. It returns the team's name as the service tells it.
-func (c *Client) joinTeam(ctx context.Context, code e2e.InviteCode, r e2e.JoinRequest) (string, error) {
+// joinTeam asks to join, with a request for each address of the account: the service passes on the one the invite is
+// for. It returns the team's name as the service tells it.
+func (c *Client) joinTeam(ctx context.Context, code e2e.InviteCode, reqs []e2e.JoinRequest) (string, error) {
+	macs := map[string]string{}
+	for _, r := range reqs {
+		macs[r.Email] = b64.EncodeToString(r.MAC)
+	}
 	var out struct {
 		Name string `json:"name"`
 	}
 	err := c.do(ctx, http.MethodPost, "/v1/invites/join", nil,
-		map[string]string{"id": b64.EncodeToString(code.ID()), "mac": b64.EncodeToString(r.MAC)}, &out)
+		map[string]any{"id": b64.EncodeToString(code.ID()), "macs": macs}, &out)
 	return out.Name, err
 }

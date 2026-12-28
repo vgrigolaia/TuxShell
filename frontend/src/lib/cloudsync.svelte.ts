@@ -1,6 +1,6 @@
 import { Events } from '@wailsio/runtime'
 import * as SyncService from '../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/service'
-import type { KitInfo, Status } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/models'
+import type { Emails, KitInfo, Status } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/models'
 import { errorMessage, hostStore } from './hosts.svelte'
 import { prefs } from './settings.svelte'
 import { snippets } from './snippets.svelte'
@@ -14,6 +14,8 @@ export const DEFAULT_SYNC_SERVER = 'https://sync.tuxshell.io'
 /** Sign-in state of end-to-end encrypted sync. Never holds a key, token or the Secret Key. */
 class CloudSync {
   status = $state<Status>({ signedIn: false, email: '', server: '', syncing: false, lastSync: 0, lastError: '', kitPending: false, needsPassword: false, needsVerify: false, codeNotSent: false, deleteKind: '', deleteCount: 0, signUpKey: false })
+  /** Added addresses, for invites to a work address. They can't sign in. */
+  emails = $state<Emails>({ available: false, emails: [], adding: '' })
   busy = $state(false)
   error = $state('')
 
@@ -103,6 +105,37 @@ class CloudSync {
 
   verifyEmail(code: string) {
     return this.act(() => SyncService.VerifyEmail(code))
+  }
+
+  async loadEmails() {
+    try {
+      this.emails = await SyncService.Emails()
+    } catch {
+      // keep the last list; nothing depends on it
+    }
+  }
+
+  forgetEmails() {
+    this.emails = { available: false, emails: [], adding: '' }
+  }
+
+  private async emailAct(f: () => Promise<unknown>) {
+    const ok = await this.act(f)
+    await this.loadEmails()
+    return ok
+  }
+
+  /** Sends a code to another address, or another code. */
+  addEmail(email: string) {
+    return this.emailAct(() => SyncService.AddEmail(email))
+  }
+
+  verifyAddedEmail(code: string) {
+    return this.emailAct(() => SyncService.VerifyAddedEmail(code))
+  }
+
+  removeEmail(email: string) {
+    return this.emailAct(() => SyncService.RemoveEmail(email))
   }
 
   resendCode() {

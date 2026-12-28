@@ -48,8 +48,8 @@ export function ConfirmDeletions(vaultID: string): $CancellablePromise<void> {
 /**
  * Create makes a team owned by this account, with a first vault.
  */
-export function Create(name: string, vault: string): $CancellablePromise<void> {
-    return $Call.ByID(1037049370, name, vault);
+export function Create(name: string, vault: string, email: string): $CancellablePromise<void> {
+    return $Call.ByID(1037049370, name, vault, email);
 }
 
 /**

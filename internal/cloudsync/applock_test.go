@@ -24,6 +24,10 @@ func TestLockedRefusesSync(t *testing.T) {
 		"SignIn":  a.svc.SignIn(ctx, "", "ana@example.com", testPass, "key"),
 		"SyncNow": a.svc.SyncNow(ctx),
 		"SignOut": a.svc.SignOut(ctx),
+
+		"AddEmail":         a.svc.AddEmail(ctx, "work@corp.example"),
+		"VerifyAddedEmail": a.svc.VerifyAddedEmail(ctx, "123456"),
+		"RemoveEmail":      a.svc.RemoveEmail(ctx, "work@corp.example"),
 	} {
 		if !errors.Is(err, applock.ErrLocked) {
 			t.Errorf("%s while locked: %v", name, err)

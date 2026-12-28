@@ -15,6 +15,8 @@ All notable changes to TuxShell are listed here. Versions follow
 - Removing someone from a team, or taking away access, gives the vaults they could open a new key, and their computers
   drop the team's hosts at the next sync. Members can leave, and the owner can hand the team over or delete it.
 - One account can be in the teams of several companies at once; each team sees only its own members and vaults.
+- Add your work emails to your account (*Sync & Teams → Account*), so each company can invite you at its own address.
+  Its team sees only that address, and you still sign in with your own.
 
 ### Fixed
 

@@ -272,7 +272,17 @@ func friendly(err error) string {
 	case IsCode(err, "no_invite"):
 		return "This invite doesn't exist anymore: it was used, cancelled or has expired. Ask for a new one."
 	case IsCode(err, "other_email"):
-		return "This invite is for another email address."
+		return "This invite is for another email address. If it's yours too, add it under Account, then use the code again."
+	case IsCode(err, "bad_email"):
+		return "That isn't an email address."
+	case IsCode(err, "already_added"):
+		return "This address is already on your account."
+	case IsCode(err, "too_many_emails"):
+		return "Your account has as many addresses as it can have. Remove one first."
+	case IsCode(err, "email_is_account"):
+		return "This address has its own TuxShell account, so it can't be added to this one."
+	case IsCode(err, "email_in_team"):
+		return "A team knows you by this address. Leave that team first."
 	case IsCode(err, "already_member"):
 		return "You are already in this team."
 	case IsCode(err, "not_allowed"), IsCode(err, "read_only"):
@@ -604,11 +614,11 @@ func (s *Service) VerifyEmail(ctx context.Context, code string) error {
 	if err := applock.Guard(); err != nil {
 		return err
 	}
-	code = strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(code))
-	if len(code) != 6 || strings.Trim(code, "0123456789") != "" {
-		return errors.New("the code has 6 digits")
+	code, err := cleanCode(code)
+	if err != nil {
+		return err
 	}
-	err := s.withSession(ctx, func(c *Client, sess *Session) error { return VerifyEmail(ctx, c, sess, code) })
+	err = s.withSession(ctx, func(c *Client, sess *Session) error { return VerifyEmail(ctx, c, sess, code) })
 	if err != nil {
 		return err
 	}

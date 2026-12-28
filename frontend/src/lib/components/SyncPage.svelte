@@ -5,6 +5,7 @@
   import { snippets } from '../snippets.svelte'
   import Icon from './Icon.svelte'
   import TeamsSection from './TeamsSection.svelte'
+  import WorkEmails from './WorkEmails.svelte'
 
   // Home → Sync & Teams. The password and Secret Key live only in these fields until Go has them; the Secret Key is
   // never sent back here (the Emergency Kit is a file Go writes and opens in the browser, and a loaded kit is read by
@@ -407,6 +408,7 @@
         <h2 id="{id}-acct" class="text-xs font-semibold tracking-wider text-subtle uppercase">Account</h2>
         <p class="mt-2 text-[15px] font-semibold">{st.email}</p>
         {#if st.server !== DEFAULT_SYNC_SERVER}<p class="mt-0.5 font-mono text-xs text-subtle">{st.server}</p>{/if}
+        {#if !st.needsPassword}{#key st.email}<WorkEmails />{/key}{/if}
         <div class="mt-4 flex flex-wrap gap-2">
           {#if !st.kitPending}<button class={plain} disabled={cloudSync.busy} onclick={() => void cloudSync.saveKit()}>Save Emergency Kit…</button>{/if}
           {#if !st.needsPassword}<button class={plain} disabled={cloudSync.busy} onclick={() => openPasswordForm(true)}>Change password…</button>{/if}

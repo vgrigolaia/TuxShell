@@ -270,7 +270,7 @@ func teamName(name, what string) (string, error) {
 }
 
 // Create makes a team owned by this account, with a first vault.
-func (x *TeamService) Create(ctx context.Context, name, vault string) error {
+func (x *TeamService) Create(ctx context.Context, name, vault, email string) error {
 	name, err := teamName(name, "team")
 	if err != nil {
 		return err
@@ -280,7 +280,10 @@ func (x *TeamService) Create(ctx context.Context, name, vault string) error {
 	}
 	s := x.s
 	return x.act(ctx, func(c *Client, sess *Session) error {
-		rec, t, err := e2e.NewTeam(sess.Identity, sess.AccountID, sess.Email, name, time.Now().Unix())
+		if email == "" {
+			email = sess.Email
+		}
+		rec, t, err := e2e.NewTeam(sess.Identity, sess.AccountID, email, name, time.Now().Unix())
 		if err != nil {
 			return err
 		}
@@ -672,6 +675,10 @@ func (x *TeamService) Join(ctx context.Context, code string) (WaitingTeam, error
 		if err != nil {
 			return err
 		}
+		more, err := c.emails(ctx)
+		if err != nil {
+			return err
+		}
 		had, err := s.teamStore.Joins()
 		if err != nil {
 			return err
@@ -680,8 +687,12 @@ func (x *TeamService) Join(ctx context.Context, code string) (WaitingTeam, error
 		if err != nil {
 			return err
 		}
-		req := ic.Join(sess.Identity, sess.AccountID, sess.Email)
-		name, err := c.joinTeam(ctx, ic, req)
+		// The code doesn't tell which address it is for. The safety code is the same for all of them.
+		var reqs []e2e.JoinRequest
+		for _, email := range append([]string{sess.Email}, more.Emails...) {
+			reqs = append(reqs, ic.Join(sess.Identity, sess.AccountID, email))
+		}
+		name, err := c.joinTeam(ctx, ic, reqs)
 		if err != nil {
 			var a *APIError
 			known := false
@@ -693,7 +704,7 @@ func (x *TeamService) Join(ctx context.Context, code string) (WaitingTeam, error
 			}
 			return err
 		}
-		out = WaitingTeam{ID: ic.TeamID(), Name: name, SafetyCode: ic.SafetyCode(req)}
+		out = WaitingTeam{ID: ic.TeamID(), Name: name, SafetyCode: ic.SafetyCode(reqs[0])}
 		s.mu.Lock()
 		if s.safetyCodes == nil {
 			s.safetyCodes = map[string]string{}
