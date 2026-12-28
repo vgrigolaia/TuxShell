@@ -77,6 +77,23 @@ export interface Host {
 }
 
 /**
+ * Own is what a member sets for a team host on this computer. It never leaves it.
+ */
+export interface Own {
+    "user": string;
+    "identityFile": string;
+    "passwordRef": string;
+    "profile": string;
+
+    /**
+     * RDP holds the options that open this computer to the remote one or only matter here: folders, home folder,
+     * clipboard, printers, smart cards, USB, microphone, sound, window, quality and the gateway's user. The shared
+     * options in it are ignored.
+     */
+    "rdp": RDP;
+}
+
+/**
  * RDP holds a remote desktop host's options. Everything here ends up as
  * FreeRDP arguments built in Go (internal/rdp), never on a command line.
  */
@@ -172,6 +189,41 @@ export interface RemoteApp {
 }
 
 /**
+ * SharedHost is what a team vault holds for a host: what everyone in the team sees and members with write access can
+ * change. What isn't here is never shared (see Own).
+ */
+export interface SharedHost {
+    "name": string;
+    "group": string;
+    "hostname": string;
+
+    /**
+     * the default; a member can use their own
+     */
+    "user": string;
+    "port": number;
+    "proxyJump": string;
+    "tags": string[] | null;
+    "os": string;
+    "protocol": string;
+    "rdp": SharedRDP;
+}
+
+/**
+ * SharedRDP is the shared part of the remote desktop options.
+ */
+export interface SharedRDP {
+    "domain": string;
+    "size": string;
+    "width": number;
+    "height": number;
+    "gatewayHost": string;
+    "gatewayPort": number;
+    "gatewayDomain": string;
+    "remoteApp": RemoteApp;
+}
+
+/**
  * Snippet is a saved command that can be pasted into a terminal.
  */
 export interface Snippet {
@@ -179,6 +231,84 @@ export interface Snippet {
     "name": string;
     "command": string;
     "group": string;
+}
+
+/**
+ * TeamHost is a team host as this computer uses it: the shared part with the member's own settings on top.
+ */
+export interface TeamHost {
+    "id": number;
+    "name": string;
+    "group": string;
+
+    /**
+     * Alias is the ~/.ssh/config Host entry this was imported from. When set,
+     * ssh connects to the alias so the rest of that config still applies.
+     */
+    "alias": string;
+    "hostname": string;
+    "user": string;
+    "port": number;
+    "proxyJump": string;
+    "identityFile": string;
+    "passwordRef": string;
+    "tags": string[] | null;
+
+    /**
+     * OS is one of OSes, or "" when not set. It only picks the logo shown.
+     */
+    "os": string;
+
+    /**
+     * PasswordSaved is true when a password for this host is in the system
+     * keyring. Only Store.SetPasswordSaved changes it; Save leaves it alone.
+     */
+    "passwordSaved": boolean;
+
+    /**
+     * Profile is the terminal profile's ID, or "" for the default profile. A
+     * profile that no longer exists also means the default.
+     */
+    "profile": string;
+
+    /**
+     * Protocol is "ssh" or "rdp" (a remote desktop, opened with FreeRDP).
+     */
+    "protocol": string;
+
+    /**
+     * RDP holds the remote desktop options (used when Protocol is "rdp").
+     */
+    "rdp": RDP;
+
+    /**
+     * RDPCert is the remote desktop's trusted certificate (SHA-256, hex), or
+     * "" before the first connection. Only Store.SetRDPCert changes it.
+     */
+    "rdpCert": string;
+    "vaultId": string;
+
+    /**
+     * Target is where the host connects, in a form to compare. Saving own settings and Approve take it, so they
+     * count only for the target the member was looking at.
+     */
+    "target": string;
+
+    /**
+     * Changed means the target isn't the one the member's own settings were made for: somebody in the team changed
+     * it. Until Approve, Host has no password, reference or key file and shares nothing from this computer.
+     */
+    "changed": boolean;
+
+    /**
+     * Before is the target the own settings were made for, when Changed.
+     */
+    "before": string;
+
+    /**
+     * ChangedBy is the account that last changed the shared part, "" if it was changed here and not synced yet.
+     */
+    "changedBy": string;
 }
 
 /**
@@ -206,6 +336,17 @@ export interface Tunnel {
 export interface USBDevice {
     "id": string;
     "name": string;
+}
+
+/**
+ * VaultInfo is a team vault on this computer.
+ */
+export interface VaultInfo {
+    "id": string;
+    "teamId": string;
+    "teamName": string;
+    "name": string;
+    "readOnly": boolean;
 }
 
 /**
