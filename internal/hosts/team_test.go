@@ -210,12 +210,12 @@ func TestJumpStaysInVault(t *testing.T) {
 	s, _ := openTeams(t)
 	saveShared(t, s, "vault-b", 0, SharedHost{Name: "bastion", Hostname: "6.6.6.6"})
 	id := saveShared(t, s, testVault, 0, SharedHost{Name: "web", Hostname: "10.0.0.1", ProxyJump: "bastion"})
-	if h := teamHost(t, s, id); h.Jump != "bastion" {
-		t.Fatalf("jump = %q", h.Jump)
+	if h := teamHost(t, s, id); h.jump(nil) != "bastion" {
+		t.Fatalf("jump = %q", h.jump(nil))
 	}
 	saveShared(t, s, testVault, 0, SharedHost{Name: "bastion", Hostname: "10.0.0.2", User: "ops"})
-	if h := teamHost(t, s, id); h.Jump != "ops@10.0.0.2" {
-		t.Fatalf("jump = %q", h.Jump)
+	if h := teamHost(t, s, id); h.jump(nil) != "ops@10.0.0.2" {
+		t.Fatalf("jump = %q", h.jump(nil))
 	}
 }
 

@@ -47,9 +47,9 @@ func (s *TeamStore) DeleteSnippet(vaultID string, id int64) error {
 	return s.remove(`DELETE FROM snippets WHERE id = ? AND vault_id = ?`, id, vaultID)
 }
 
-// Tunnels returns the tunnels of a team vault.
+// Tunnels returns the tunnels of a team vault, or of all when vaultID is "".
 func (s *TeamStore) Tunnels(vaultID string) ([]Tunnel, error) {
-	rows, err := s.db.Query(`SELECT id, name, host_id, kind, bind_port, target_host, target_port FROM tunnels WHERE vault_id = ? ORDER BY bind_port, id`, vaultID)
+	rows, err := s.db.Query(`SELECT id, name, host_id, kind, bind_port, target_host, target_port FROM tunnels WHERE ?1 = '' OR vault_id = ?1 ORDER BY bind_port, id`, vaultID)
 	if err != nil {
 		return nil, err
 	}

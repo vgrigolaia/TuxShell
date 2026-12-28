@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/vgrigolaia/tuxshell/internal/applock"
 )
 
 // Relay carries in-tab remote desktops from TuxShell's page to the server
@@ -273,6 +275,9 @@ func UseRelay(s *Service, r *Relay) { s.relay = r }
 // check and SSH tunnel as Connect, then a ticket for the relay. The password
 // is typed into the tab and goes from the page straight to the server.
 func (s *Service) OpenTab(ctx context.Context, hostID int64, trust string) (TabSession, error) {
+	if err := applock.Guard(); err != nil {
+		return TabSession{}, err
+	}
 	if s.relay == nil {
 		return TabSession{}, errors.New("remote desktops in tabs aren't available")
 	}

@@ -67,10 +67,14 @@ type TeamHost struct {
 	Before string `json:"before"`
 	// ChangedBy is the account that last changed the shared part, "" if it was changed here and not synced yet.
 	ChangedBy string `json:"changedBy"`
-	// Jump is ProxyJump with the vault's own hosts looked up, as it counts in Target. Connections must start from this
-	// one, because a personal host may have the same name as a jump host of the team. Names the vault doesn't have are
-	// left as they are, for the member's own hosts and ssh_config.
-	Jump string `json:"-"`
+	// vault has the hosts of the same vault by name, for jump hosts.
+	vault map[string]Host
+}
+
+// jump is ProxyJump with hosts looked up by name: in the vault first, as they count in Target, then in the member's own
+// hosts. Other names are left for ssh_config.
+func (h TeamHost) jump(own map[string]Host) string {
+	return resolveJump(h.Name, h.ProxyJump, []map[string]Host{h.vault, own}, 0)
 }
 
 // ErrTargetChanged means the host's target changed after the member looked at it.
@@ -82,7 +86,7 @@ var errNoVault = errors.New("hosts: no vault")
 // converted, and an older TuxShell can't take team hosts for personal ones and sync them into the personal vault.
 type TeamStore struct {
 	db *sql.DB
-	// OnDelete, when set, is called with the ids of hosts that went away (to remove their saved passwords).
+	// OnDelete, when set, is called with the ids of hosts whose saved passwords must go: deleted ones, and after ApproveWithout.
 	OnDelete func(ids []int64)
 	// OnChange, when set, is called after a shared part changed here.
 	OnChange func()
@@ -277,7 +281,7 @@ func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
 	}
 	out := make([]TeamHost, 0, len(all))
 	for _, r := range all {
-		t := TeamHost{VaultID: r.vault, ChangedBy: r.by, Jump: ResolveJump(r.shared.Name, r.shared.ProxyJump, byVault[r.vault])}
+		t := TeamHost{VaultID: r.vault, ChangedBy: r.by, vault: byVault[r.vault]}
 		if r.own == nil {
 			t.Host = r.shared.host()
 			t.Target = r.shared.target("", byVault[r.vault])
@@ -355,9 +359,7 @@ func (s *TeamStore) SaveShared(vaultID string, id int64, h SharedHost) (int64, S
 	id, err = s.write(id, `INSERT INTO hosts (name, grp, shared, vault_id) VALUES (?, ?, ?, ?)`,
 		`UPDATE hosts SET name = ?, grp = ?, shared = ?, changed_by = '' WHERE vault_id = ? AND id = ?`, h.Name, h.Group, string(data), vaultID)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed: hosts.vault_id, hosts.name") {
-			err = &ValidationError{Field: "name", Message: "A host with this name already exists"}
-		}
+		err = nameTaken(err)
 	}
 	return id, h, err
 }
@@ -389,32 +391,135 @@ func (s *TeamStore) SaveOwn(id int64, o Own, target string) error {
 		if h.Changed {
 			return ErrTargetChanged
 		}
-		x := h.Host
-		x.User, x.IdentityFile, x.PasswordRef, x.Profile = o.User, o.IdentityFile, o.PasswordRef, o.Profile
-		x.RDP = o.RDP
-		if h.Protocol != ProtocolRDP {
-			x.RDP = SharedHost{}.host().RDP
-		}
-		x.RDP.normalize()
-		if err := x.RDP.validate(); err != nil {
-			return err
-		}
-		rdp := x.RDP
-		x.Normalize()
-		if err := x.Validate(); err != nil {
-			return err
-		}
-		o = Own{User: x.User, IdentityFile: x.IdentityFile, PasswordRef: x.PasswordRef, Profile: x.Profile, RDP: rdp}
-		data, err := json.Marshal(o)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`INSERT INTO own (host_id, settings, target) VALUES (?, ?, '')
-			ON CONFLICT (host_id) DO UPDATE SET settings = excluded.settings`, id, string(data)); err != nil {
+		if err := s.putOwn(tx, h, o); err != nil {
 			return err
 		}
 		return s.approve(tx, id)
 	})
+}
+
+// putOwn checks and writes own settings; approve must follow.
+func (s *TeamStore) putOwn(tx *sql.Tx, h TeamHost, o Own) error {
+	x := h.Host
+	x.User, x.IdentityFile, x.PasswordRef, x.Profile = o.User, o.IdentityFile, o.PasswordRef, o.Profile
+	x.RDP = o.RDP
+	if h.Protocol != ProtocolRDP {
+		x.RDP = SharedHost{}.host().RDP
+	}
+	x.RDP.normalize()
+	if err := x.RDP.validate(); err != nil {
+		return err
+	}
+	rdp := x.RDP
+	x.Normalize()
+	if err := x.Validate(); err != nil {
+		return err
+	}
+	o = Own{User: x.User, IdentityFile: x.IdentityFile, PasswordRef: x.PasswordRef, Profile: x.Profile, RDP: rdp}
+	data, err := json.Marshal(o)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO own (host_id, settings, target) VALUES (?, ?, '')
+			ON CONFLICT (host_id) DO UPDATE SET settings = excluded.settings`, h.ID, string(data)); err != nil {
+		return err
+	}
+	return nil
+}
+
+// SaveHost stores both parts of a host from the form: a new one (id 0) or an existing one of that vault. target is what
+// the form was opened with. The member typed the new target, so their own settings count for it right away; if a teammate
+// changed the host meanwhile, nothing is saved.
+func (s *TeamStore) SaveHost(vaultID string, id int64, h SharedHost, o Own, target string) (TeamHost, error) {
+	if vaultID == "" {
+		return TeamHost{}, errNoVault
+	}
+	h, err := h.clean()
+	if err != nil {
+		return TeamHost{}, err
+	}
+	data, err := json.Marshal(h)
+	if err != nil {
+		return TeamHost{}, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return TeamHost{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	hasOwn, sharedChanged := false, true
+	if id == 0 {
+		res, err := tx.Exec(`INSERT INTO hosts (name, grp, shared, vault_id) VALUES (?, ?, ?, ?)`, h.Name, h.Group, string(data), vaultID)
+		if err != nil {
+			return TeamHost{}, nameTaken(err)
+		}
+		if id, err = res.LastInsertId(); err != nil {
+			return TeamHost{}, err
+		}
+	} else {
+		cur, err := s.get(tx, id)
+		if err != nil {
+			return TeamHost{}, err
+		}
+		if cur.VaultID != vaultID {
+			return TeamHost{}, ErrNotFound
+		}
+		if cur.Changed || cur.Target != target {
+			return TeamHost{}, ErrTargetChanged
+		}
+		var old string
+		if err := tx.QueryRow(`SELECT shared, EXISTS (SELECT 1 FROM own WHERE host_id = hosts.id) FROM hosts WHERE id = ?`, id).Scan(&old, &hasOwn); err != nil {
+			return TeamHost{}, err
+		}
+		if sharedChanged = old != string(data); sharedChanged {
+			if _, err := tx.Exec(`UPDATE hosts SET name = ?, grp = ?, shared = ?, changed_by = '' WHERE id = ?`, h.Name, h.Group, string(data), id); err != nil {
+				return TeamHost{}, nameTaken(err)
+			}
+		}
+	}
+	// Without settings of their own, there is nothing to ask the member about when the host changes.
+	if o.RDP.normalize(); hasOwn || !o.empty(h.Protocol) {
+		cur, err := s.get(tx, id)
+		if err != nil {
+			return TeamHost{}, err
+		}
+		if err := s.putOwn(tx, cur, o); err != nil {
+			return TeamHost{}, err
+		}
+		if err := s.approve(tx, id); err != nil {
+			return TeamHost{}, err
+		}
+	}
+	saved, err := s.get(tx, id)
+	if err != nil {
+		return TeamHost{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return TeamHost{}, err
+	}
+	if sharedChanged {
+		s.changed()
+	}
+	return saved, nil
+}
+
+// empty reports whether nothing differs from a host nobody set anything for.
+func (o Own) empty(protocol string) bool {
+	none := Own{RDP: SharedHost{}.host().RDP}
+	none.RDP.normalize()
+	if protocol != ProtocolRDP {
+		o.RDP = none.RDP
+	}
+	a, _ := json.Marshal(o)
+	b, _ := json.Marshal(none)
+	return string(a) == string(b)
+}
+
+func nameTaken(err error) error {
+	if strings.Contains(err.Error(), "UNIQUE constraint failed: hosts.vault_id, hosts.name") {
+		return &ValidationError{Field: "name", Message: "A host with this name already exists"}
+	}
+	return err
 }
 
 // approve makes the own settings count for the current target (which has the own user in it).
@@ -430,6 +535,54 @@ func (s *TeamStore) approve(tx *sql.Tx, id int64) error {
 // Approve lets the own settings be used for a changed target, after the member was shown it.
 func (s *TeamStore) Approve(id int64, target string) error {
 	return s.inTarget(id, target, func(tx *sql.Tx, _ TeamHost) error { return s.approve(tx, id) })
+}
+
+// ApproveWithout accepts a changed target but drops what the member had saved for the old one: password, reference, key
+// file and what the remote desktop could use of this computer. OnDelete then removes the password from the keyring.
+func (s *TeamStore) ApproveWithout(id int64, target string) error {
+	err := s.inTarget(id, target, func(tx *sql.Tx, h TeamHost) error {
+		var data string
+		err := tx.QueryRow(`SELECT settings FROM own WHERE host_id = ?`, id).Scan(&data)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var o Own
+		if err := json.Unmarshal([]byte(data), &o); err != nil {
+			return err
+		}
+		if err := s.putOwn(tx, h, Own{User: o.User, Profile: o.Profile, RDP: SharedHost{}.host().RDP}); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE own SET password_saved = 0 WHERE host_id = ?`, id); err != nil {
+			return err
+		}
+		return s.approve(tx, id)
+	})
+	if err == nil {
+		s.deleted([]int64{id})
+	}
+	return err
+}
+
+// savedPasswords returns the hosts the keyring has a password for, also while it is held back.
+func (s *TeamStore) savedPasswords() ([]int64, error) {
+	rows, err := s.db.Query(`SELECT host_id FROM own WHERE password_saved = 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // ownRow makes sure a host has own settings, made for its current target.
