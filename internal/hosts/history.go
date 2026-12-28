@@ -118,7 +118,9 @@ func (s *Store) PruneHistory(l HistoryLimits) error {
 
 // Recorder adds terminal sessions to the history (terminal.SetHistory).
 type Recorder struct {
-	Store   *Store
+	Store *Store
+	// Get returns a host by its id; nil looks in Store.
+	Get     func(id int64) (Host, error)
 	Enabled func() bool
 	Limits  func() HistoryLimits
 	// Changed is called after each change, to tell the frontend.
@@ -134,7 +136,11 @@ func (r Recorder) Begin(hostID int64, user, target string) func(code int) {
 	}
 	v := Visit{HostID: hostID, Name: target, Target: target}
 	if hostID != 0 {
-		h, err := r.Store.Get(hostID)
+		get := r.Get
+		if get == nil {
+			get = r.Store.Get
+		}
+		h, err := get(hostID)
 		if err != nil {
 			return nil
 		}

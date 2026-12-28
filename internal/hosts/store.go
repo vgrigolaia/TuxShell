@@ -96,6 +96,15 @@ func DefaultPath() (string, error) {
 
 // Open opens (creating if needed) the database at path and applies migrations.
 func Open(path string) (*Store, error) {
+	db, err := openDB(path, migrations)
+	if err != nil {
+		return nil, err
+	}
+	return &Store{db: db}, nil
+}
+
+// openDB opens a private SQLite database and brings it up to date.
+func openDB(path string, migrations []string) (*sql.DB, error) {
 	// The host list is private. The directory may already exist (WebKit
 	// creates it too), so tighten permissions rather than relying on MkdirAll.
 	dir := filepath.Dir(path)
@@ -122,14 +131,14 @@ func Open(path string) (*Store, error) {
 	}
 	// One connection keeps writes serialized and avoids SQLITE_BUSY between our own goroutines.
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(db, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db}, nil
+	return db, nil
 }
 
-func migrate(db *sql.DB) error {
+func migrate(db *sql.DB, migrations []string) error {
 	var version int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err

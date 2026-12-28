@@ -56,7 +56,7 @@ func TestRealSSHPrompts(t *testing.T) {
 
 	f := setup(t)
 	f.svc.exe, _ = os.Executable()
-	env, started, end := f.svc.Begin("s1", f.host.ID)
+	env, started, end := f.svc.Begin("s1", f.host.ID, "")
 	defer end()
 	cmd := exec.Command("ssh", "-F", "/dev/null", "-p", port, "-i", dir+"/client", "-o", "IdentitiesOnly=yes",
 		"-o", "UserKnownHostsFile="+filepath.Join(dir, "known_hosts"), "-o", "StrictHostKeyChecking=ask",

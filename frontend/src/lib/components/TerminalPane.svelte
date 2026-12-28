@@ -16,11 +16,13 @@
   import * as HostKeys from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/hostkeys/service'
   import type { PaneActions, Source } from '../tabs'
   import { errorMessage, hostStore } from '../hosts.svelte'
+  import { changedHosts } from '../teams.svelte'
   import LoginPrompt from './LoginPrompt.svelte'
   import PasswordPrompt from './PasswordPrompt.svelte'
   import { logins } from '../logins.svelte'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import { clipboardHistory } from '../clipboard.svelte'
+  import { cleanPaste } from '../paste'
   import { forgetServerCopy, rememberServerCopy, serverCopySource, textFromOsc52 } from '../serverCopy'
   import { theme } from '../theme.svelte'
   import { prefs } from '../settings.svelte'
@@ -150,6 +152,8 @@
   function pasteText(text: string) {
     if (!text || asking || exited !== null || readOnly) return
     const from = copiedByServer(text)
+    text = cleanPaste(text)
+    if (!text) return
     if (from !== undefined || (prefs.value.terminal.confirmPaste && lineBreak.test(text))) {
       const lines = text.replace(/(\r\n|\r|\n)$/, '').split(lineBreak)
       pasteAsk = { text, lines: lines.length, preview: lines.slice(0, 4).join('\n'), from }
@@ -407,7 +411,7 @@
       // menu on macOS) reach xterm's textarea; catch them first so they ask too.
       const onPaste = (e: ClipboardEvent) => {
         const text = e.clipboardData?.getData('text/plain') ?? ''
-        if (copiedByServer(text) === undefined && (!prefs.value.terminal.confirmPaste || !lineBreak.test(text))) return
+        if (copiedByServer(text) === undefined && cleanPaste(text) === text && (!prefs.value.terminal.confirmPaste || !lineBreak.test(text))) return
         e.preventDefault()
         e.stopPropagation()
         pasteText(text)
@@ -533,7 +537,7 @@
       failed = null
       try {
         const asked = performance.now()
-        sessionId = await launch(term.cols, term.rows)
+        sessionId = await changedHosts.around(() => launch(term!.cols, term!.rows))
         started = performance.now()
         if (!stepsReported) steps.start = started - asked
       } catch (err) {

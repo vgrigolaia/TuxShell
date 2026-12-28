@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { hostStore } from '../hosts.svelte'
+  import { asTeam, errorMessage, hostStore, isTeamId } from '../hosts.svelte'
   import { describeTunnel, emptyTunnel, tunnels, type Tunnel, type TunnelState } from '../tunnels.svelte'
   import Icon from './Icon.svelte'
 
@@ -18,9 +18,20 @@
     return m < 1 ? 'just now' : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`
   }
 
+  // A tunnel is shared when its host is, and it can't move between vaults: a new one can go anywhere, a saved one
+  // only through hosts of the same place.
+  const ssh = (h: { protocol: string }) => h.protocol !== 'rdp'
+  const vaultOf = (hostId: number) => asTeam(hostStore.get(hostId))?.vaultId ?? ''
+  const ownHosts = $derived(hostStore.list.filter(ssh))
+  const vaultHosts = $derived(hostStore.sections.filter((s) => !s.vault.readOnly).map((s) => ({ vault: s.vault, hosts: s.hosts.filter(ssh) })).filter((s) => s.hosts.length))
+  let place = $state('') // of the saved tunnel being edited
+  const sharedWith = $derived(editing ? hostStore.vault(vaultOf(editing.hostId)) : undefined)
+  const canEdit = (t: Tunnel) => !isTeamId(t.id) || hostStore.vault(vaultOf(t.hostId))?.readOnly === false
+
   function edit(t: Tunnel | null) {
     error = null
-    editing = t ? { ...t } : emptyTunnel(hostStore.list.find((h) => h.protocol !== 'rdp')?.id ?? 0)
+    editing = t ? { ...t } : emptyTunnel(ownHosts[0]?.id ?? vaultHosts[0]?.hosts[0]?.id ?? 0)
+    place = vaultOf(editing.hostId)
   }
 
   async function save() {
@@ -40,8 +51,12 @@
 
   async function remove() {
     if (!editing?.id) return
-    await tunnels.remove(editing.id)
-    editing = null
+    try {
+      await tunnels.remove(editing.id)
+      editing = null
+    } catch (e) {
+      error = { message: errorMessage(e) }
+    }
   }
 
   const fieldError = (f: string) => (error?.field === f ? error.message : null)
@@ -54,7 +69,7 @@
   <header class="flex flex-wrap items-center gap-3.5">
     <h1 class="font-display text-3xl font-bold tracking-[-0.03em]">Tunnels</h1>
     <span class="text-sm text-subtle">{tunnels.running} running</span>
-    <button class="ml-auto h-[42px] rounded-[13px] bg-accent px-[18px] text-sm font-bold text-on-accent hover:bg-accent/90 disabled:opacity-50" disabled={!hostStore.list.length} onclick={() => edit(null)}>
+    <button class="ml-auto h-[42px] rounded-[13px] bg-accent px-[18px] text-sm font-bold text-on-accent hover:bg-accent/90 disabled:opacity-50" disabled={!ownHosts.length && !vaultHosts.length} onclick={() => edit(null)}>
       + New forward
     </button>
   </header>
@@ -85,7 +100,7 @@
           </span>
         </div>
         <p class="font-mono text-base text-fg">{describeTunnel(t)}</p>
-        <p class="text-xs text-subtle">via {host?.name ?? 'deleted host'}{t.status === 'running' ? ` · ${since(t.since)}` : ''}</p>
+        <p class="text-xs text-subtle">via {host?.name ?? 'deleted host'}{isTeamId(t.id) ? ` · ${hostStore.vault(vaultOf(t.hostId))?.name ?? 'team'}` : ''}{t.status === 'running' ? ` · ${since(t.since)}` : ''}</p>
         {#if t.status === 'failed' && t.message}<p class="text-xs text-warning">{t.message}</p>{/if}
         <div class="flex gap-2">
           <button
@@ -95,7 +110,7 @@
           >
             {t.status === 'running' ? 'Stop' : 'Start'}
           </button>
-          <button class="h-8 rounded-[9px] px-3 text-[12.5px] text-muted hover:bg-raised hover:text-fg" onclick={() => edit(t)}>Edit</button>
+          {#if canEdit(t)}<button class="h-8 rounded-[9px] px-3 text-[12.5px] text-muted hover:bg-raised hover:text-fg" onclick={() => edit(t)}>Edit</button>{/if}
         </div>
       </li>
     {/each}
@@ -131,8 +146,14 @@
       <div>
         <label class={label} for="tunnel-host">Through host</label>
         <select id="tunnel-host" class={input} bind:value={t.hostId} aria-invalid={!!fieldError('hostId')}>
-          {#each hostStore.list.filter((h) => h.protocol !== 'rdp') as h (h.id)}<option value={h.id}>{h.name}</option>{/each}
+          {#if (!t.id || !place) && ownHosts.length}
+            <optgroup label="My hosts">{#each ownHosts as h (h.id)}<option value={h.id}>{h.name}</option>{/each}</optgroup>
+          {/if}
+          {#each vaultHosts.filter((s) => !t.id || s.vault.id === place) as s (s.vault.id)}
+            <optgroup label="{s.vault.name} · {s.vault.teamName}">{#each s.hosts as h (h.id)}<option value={h.id}>{h.name}</option>{/each}</optgroup>
+          {/each}
         </select>
+        {#if sharedWith}<p class="mt-1.5 flex items-center gap-1.5 text-xs text-muted"><span class="text-accent-text"><Icon name="users" size={13} /></span>Everyone who can open {sharedWith.name} gets this tunnel. Each person starts it for themselves.</p>{/if}
         {#if fieldError('hostId')}<p class="mt-1 text-xs text-warning">{fieldError('hostId')}</p>{/if}
       </div>
       <div>

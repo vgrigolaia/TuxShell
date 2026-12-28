@@ -3,6 +3,7 @@ import * as TunnelService from '../../bindings/github.com/vgrigolaia/tuxshell/in
 import type { State } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/tunnels/models'
 import type { Tunnel } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/hosts/models'
 import { errorMessage, hostStore } from './hosts.svelte'
+import { changedHosts } from './teams.svelte'
 
 export type { State as TunnelState, Tunnel }
 
@@ -46,7 +47,7 @@ class Tunnels {
     if (t.status === 'running') return TunnelService.Stop(t.id)
     this.starting = [...this.starting, t.id]
     try {
-      await TunnelService.Start(t.id)
+      await changedHosts.around(() => TunnelService.Start(t.id))
     } catch {
       // The message arrives with the next List as status "failed".
     } finally {
