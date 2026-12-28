@@ -127,12 +127,13 @@ export function changeOf(e: unknown): TargetChange | undefined {
   return c && typeof c === 'object' && c.hostId && typeof c.target === 'string' && typeof c.before === 'string' ? (c as TargetChange) : undefined
 }
 
-/** The "Copy to vault" and "Move to vault" window. */
+/** The "Share with team" and "Move to team" window. */
 class Sharing {
-  open = $state<{ hosts: Host[]; move: boolean } | null>(null)
+  open = $state<{ hosts: Host[]; move: boolean; group?: string; done?: () => void } | null>(null)
 
-  start(hosts: Host[], move: boolean) {
-    if (hosts.length) this.open = { hosts, move }
+  /** group names the hosts when they are a whole group; done runs after they were shared. */
+  start(hosts: Host[], move: boolean, { group, done }: { group?: string; done?: () => void } = {}) {
+    if (hosts.length) this.open = { hosts, move, group, done }
   }
 
   /** Copies or moves the hosts. After a move, open tabs and saved layouts use the team hosts. */
