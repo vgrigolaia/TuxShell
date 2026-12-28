@@ -37,6 +37,12 @@ Website: [tuxshell.io](https://tuxshell.io)
 ![Preferences, Appearance, with the theme cards](docs/screenshots/themes.png)
 *15 themes: pick a dark and a light one, set your own accent colour, or import a VS Code theme.*
 
+![Sync & Teams with two teams, Acme and Globex, on one account](docs/screenshots/teams-several-companies.png)
+*Teams (beta): one account can be in the teams of several companies.*
+
+![Sharing a group of hosts with a team: what everyone will see, and what stays on this computer](docs/screenshots/teams-share-group.png)
+*Share a host or a whole group with a team; your password and key file stay on your computer.*
+
 ![TuxShell on macOS](docs/screenshots/macos.png)
 *On macOS (beta): the system's window buttons and ⌘ shortcuts.*
 
@@ -304,8 +310,9 @@ With a Sync account you can create a team on the *Sync & Teams* page and share v
   also remove their access on the servers.
 - **Share a host or a whole group** from its right-click menu (*Share with team…*). The team gets its own copy, and
   teammates see a message about the new hosts. A vault on the team's card lists what is in it and who shared it.
-- **Several companies.** One account can be in several teams, and you can add your work emails so each company invites
-  you at its own address.
+- **Several companies.** One account can be in several teams at once. Each company gives you its own code: use *Join
+  with a code* once for each. Add your work emails under *Account* so a company can invite you at its own address; it
+  sees only that address, not your other teams. Every vault shows its team's name, so you can tell them apart.
 
 What the service stores is in the [privacy policy](https://tuxshell.io/privacy).
 
