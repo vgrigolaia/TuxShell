@@ -58,6 +58,7 @@ func stopsAll(err error) bool {
 // syncResult is what one round over every vault did.
 type syncResult struct {
 	applied  int
+	sent     int
 	personal bool             // the personal vault synced
 	err      error            // of the personal vault, or one that stopped the round
 	teamsErr error            // the list of teams couldn't be read
@@ -99,9 +100,10 @@ func (r *round) vault(ctx context.Context, v vaultSync) error {
 		if v.Vault.Kind == vaultPersonal {
 			v.Vault = r.sess.Personal
 		}
-		e := &Engine{Client: r.c, Session: r.sess, Vault: v.Vault, State: s.state, Local: v.Local, AllowDeletes: allow}
+		e := &Engine{Client: r.c, Session: r.sess, Vault: v.Vault, State: s.state, Local: v.Local, AllowDeletes: allow, Progress: s.progress}
 		err := e.Sync(ctx)
 		r.res.applied += e.Applied
+		r.res.sent += e.Sent
 		if wentThrough(err) && allow {
 			s.mu.Lock()
 			delete(s.allowDeletes, key) // a confirmation is for the deletions it was asked about

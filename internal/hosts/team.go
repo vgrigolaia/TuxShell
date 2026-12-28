@@ -68,9 +68,14 @@ type TeamHost struct {
 	Before string `json:"before"`
 	// ChangedBy is the account that last changed the shared part, "" if it was changed here and not synced yet.
 	ChangedBy string `json:"changedBy"`
+	// AddedBy is the account that shared it, "" if it was shared here and not synced yet. A computer that joined later
+	// only knows who had changed it last by then.
+	AddedBy string `json:"addedBy"`
 	// SharedUser is the team's default login name and OwnUser the member's own; Host has the one that counts.
 	SharedUser string `json:"sharedUser"`
 	OwnUser    string `json:"ownUser"`
+	// New means a teammate shared it since the member last looked at the vault (MarkSeen).
+	New bool `json:"new"`
 	// vault has the hosts of the same vault by name, for jump hosts.
 	vault map[string]Host
 }
@@ -147,6 +152,11 @@ var teamMigrations = []string{
 		team_id TEXT NOT NULL,
 		proof   TEXT NOT NULL
 	);`,
+	// is_new: a teammate shared it and the member hasn't been shown it yet.
+	`ALTER TABLE hosts ADD COLUMN is_new INTEGER NOT NULL DEFAULT 0;`,
+	// added_by: account of who shared it, as far as this computer saw: the author of the first version that came here.
+	`ALTER TABLE hosts ADD COLUMN added_by TEXT NOT NULL DEFAULT '';
+	UPDATE hosts SET added_by = changed_by;`,
 }
 
 // OpenTeams opens (creating if needed) the team hosts file.
@@ -246,7 +256,7 @@ type querier interface {
 
 // list reads the hosts of one vault, or of all when vaultID is "".
 func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
-	rows, err := q.Query(`SELECT h.id, h.vault_id, h.shared, h.changed_by, o.settings, COALESCE(o.password_saved, 0), COALESCE(o.rdp_cert, ''), COALESCE(o.target, '')
+	rows, err := q.Query(`SELECT h.id, h.vault_id, h.shared, h.changed_by, h.added_by, h.is_new, o.settings, COALESCE(o.password_saved, 0), COALESCE(o.rdp_cert, ''), COALESCE(o.target, '')
 		FROM hosts h LEFT JOIN own o ON o.host_id = h.id WHERE ?1 = '' OR h.vault_id = ?1
 		ORDER BY h.vault_id, h.grp = '', h.grp COLLATE NOCASE, h.name`, vaultID)
 	if err != nil {
@@ -260,7 +270,8 @@ func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
 		own          *Own
 		saved        bool
 		cert, target string
-		by           string
+		by, added    string
+		isNew        bool
 	}
 	var all []row
 	byVault := map[string]map[string]Host{}
@@ -268,7 +279,7 @@ func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
 		var r row
 		var shared string
 		var own sql.NullString
-		if err := rows.Scan(&r.id, &r.vault, &shared, &r.by, &own, &r.saved, &r.cert, &r.target); err != nil {
+		if err := rows.Scan(&r.id, &r.vault, &shared, &r.by, &r.added, &r.isNew, &own, &r.saved, &r.cert, &r.target); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(shared), &r.shared); err != nil {
@@ -291,7 +302,7 @@ func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
 	}
 	out := make([]TeamHost, 0, len(all))
 	for _, r := range all {
-		t := TeamHost{VaultID: r.vault, ChangedBy: r.by, SharedUser: r.shared.User, vault: byVault[r.vault]}
+		t := TeamHost{VaultID: r.vault, ChangedBy: r.by, AddedBy: r.added, SharedUser: r.shared.User, New: r.isNew, vault: byVault[r.vault]}
 		if r.own == nil {
 			t.Host = r.shared.host()
 			t.Target = r.shared.target("", byVault[r.vault])
@@ -693,6 +704,18 @@ func (s *TeamStore) changed() {
 	if s.OnChange != nil {
 		s.OnChange()
 	}
+}
+
+// MarkNew notes that a teammate's host just came here.
+func (s *TeamStore) MarkNew(vaultID string, id int64) error {
+	_, err := s.db.Exec(`UPDATE hosts SET is_new = 1 WHERE id = ? AND vault_id = ?`, id, vaultID)
+	return err
+}
+
+// MarkSeen notes that the member was shown the new hosts of a vault. It is only about this computer: nothing syncs.
+func (s *TeamStore) MarkSeen(vaultID string) error {
+	_, err := s.db.Exec(`UPDATE hosts SET is_new = 0 WHERE vault_id = ? AND is_new = 1`, vaultID)
+	return err
 }
 
 // Shared returns the shared parts of a vault's hosts by id, as they sync.

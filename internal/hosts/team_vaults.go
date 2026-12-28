@@ -61,9 +61,9 @@ func (s *TeamStore) SaveVault(v VaultInfo) (bool, error) {
 	return false, nil
 }
 
-// SetAuthor records who made the shared part of a host as it is now.
+// SetAuthor records who made the shared part of a host as it is now. The first one is who shared it.
 func (s *TeamStore) SetAuthor(vaultID string, id int64, account string) error {
-	_, err := s.db.Exec(`UPDATE hosts SET changed_by = ? WHERE id = ? AND vault_id = ?`, account, id, vaultID)
+	_, err := s.db.Exec(`UPDATE hosts SET changed_by = ?1, added_by = CASE added_by WHEN '' THEN ?1 ELSE added_by END WHERE id = ?2 AND vault_id = ?3`, account, id, vaultID)
 	return err
 }
 
