@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 )
 
 // EventChanged is emitted with a []Result after each round of checks.
@@ -212,13 +213,11 @@ func validTarget(t string) bool {
 	return t != "" && !strings.HasPrefix(t, "-") && targetRe.MatchString(t)
 }
 
-var timeRe = regexp.MustCompile(`time[=<]([0-9.]+) ?ms`)
-
 // systemPing sends one echo request and returns the round-trip time.
 func systemPing(ctx context.Context, host string) (float64, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "ping", "-c", "1", "-W", pingWait, "-n", "--", host).Output()
+	out, err := platform.NoWindow(exec.CommandContext(ctx, "ping", pingArgs(host)...)).Output()
 	if err != nil {
 		return 0, false
 	}

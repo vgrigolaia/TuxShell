@@ -38,7 +38,7 @@ func TestForegroundArgs(t *testing.T) {
 	sess, _ := svc.get(id)
 	var argv []string
 	for range 50 {
-		if argv = foregroundArgs(sess.ptmx); len(argv) > 0 {
+		if argv = sess.con.foreground(); len(argv) > 0 {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)

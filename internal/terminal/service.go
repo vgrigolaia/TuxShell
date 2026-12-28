@@ -14,10 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
-
-	"github.com/creack/pty"
 
 	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/platform"
@@ -104,8 +101,7 @@ type visit struct {
 func (v visit) remote() bool { return v.hostID != 0 || v.target != "" }
 
 type session struct {
-	cmd  *exec.Cmd
-	ptmx *os.File
+	con console
 	// hungUp is set once the session was asked to close.
 	hungUp bool
 	end    func()
@@ -232,13 +228,8 @@ func (s *Service) StartShell(cols, rows int) (string, error) {
 		cmd := platform.HostCommand(context.Background(), env, home, "/bin/sh", "-c", `exec "${SHELL:-/bin/sh}" -l`)
 		return s.start(cmd, cols, rows, visit{}, "")
 	}
-	if shell == "" {
-		shell = os.Getenv("SHELL")
-	}
-	if shell == "" {
-		shell = "/bin/sh"
-	}
-	cmd := platform.HostCommand(context.Background(), env, home, shell, "-l")
+	name, args := platform.Shell(shell)
+	cmd := platform.HostCommand(context.Background(), env, home, name, args...)
 	return s.start(cmd, cols, rows, visit{}, "")
 }
 
@@ -310,7 +301,7 @@ func (s *Service) start(cmd *exec.Cmd, cols, rows int, v visit, loginTarget stri
 		env, started, end = s.auth.Begin(id, hostID, loginTarget)
 		cmd.Env = append(cmd.Env, env...)
 	}
-	ptmx, err := pty.StartWithSize(cmd, winsize(cols, rows))
+	con, err := startConsole(cmd, cols, rows)
 	if err != nil {
 		end()
 		s.leaveConn(conn)
@@ -319,23 +310,23 @@ func (s *Service) start(cmd *exec.Cmd, cols, rows int, v visit, loginTarget stri
 		}
 		return "", fmt.Errorf("start %s: %w", cmd.Path, err)
 	}
-	started(cmd.Process.Pid)
+	started(con.pid())
 	var visited func(code int)
 	if s.history != nil && (v.hostID != 0 || v.target != "") {
 		visited = s.history.Begin(v.hostID, v.user, v.target)
 	}
 
-	sess := &session{cmd: cmd, ptmx: ptmx, end: end, visited: visited, conn: conn, v: v, cols: cols, rows: rows, out: newBatcher()}
+	sess := &session{con: con, end: end, visited: visited, conn: conn, v: v, cols: cols, rows: rows, out: newBatcher()}
 	s.mu.Lock()
 	s.sessions[id] = sess
 	s.mu.Unlock()
 
-	go s.pump(id, cmd, ptmx, &sess.echo, sess.out)
+	go s.pump(id, cmd, con, &sess.echo, sess.out)
 	return id, nil
 }
 
 // pump forwards PTY output until the process exits, then reports the exit code.
-func (s *Service) pump(id string, cmd *exec.Cmd, ptmx *os.File, echo *echoTimer, out *batcher) {
+func (s *Service) pump(id string, cmd *exec.Cmd, con console, echo *echoTimer, out *batcher) {
 	sent := make(chan struct{})
 	go func() {
 		out.run(func(data []byte) {
@@ -346,7 +337,7 @@ func (s *Service) pump(id string, cmd *exec.Cmd, ptmx *os.File, echo *echoTimer,
 
 	buf := make([]byte, 32*1024)
 	for {
-		n, err := ptmx.Read(buf)
+		n, err := con.Read(buf)
 		if n > 0 {
 			echo.output(time.Now())
 			out.write(buf[:n])
@@ -357,15 +348,7 @@ func (s *Service) pump(id string, cmd *exec.Cmd, ptmx *os.File, echo *echoTimer,
 			break
 		}
 	}
-	code := 0
-	if err := cmd.Wait(); err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			code = exitErr.ExitCode()
-		} else {
-			code = -1
-		}
-	}
+	code := con.wait()
 	if log := sshcmd.JumpLog(cmd); log != "" {
 		// 255 is ssh's own failure; other codes are the remote shell's.
 		if code == 255 {
@@ -396,7 +379,7 @@ func (s *Service) pump(id string, cmd *exec.Cmd, ptmx *os.File, echo *echoTimer,
 	if sess != nil {
 		_ = s.stopRecording(id, sess, nil)
 	}
-	_ = ptmx.Close()
+	_ = con.Close()
 	s.emit(EventExit, ExitEvent{ID: id, Code: code})
 }
 
@@ -427,7 +410,7 @@ func (s *Service) Write(id, data string) error {
 		return err
 	}
 	sess.echo.key(time.Now())
-	_, err = io.WriteString(sess.ptmx, data)
+	_, err = io.WriteString(sess.con, data)
 	return err
 }
 
@@ -464,7 +447,7 @@ func (s *Service) Resize(id string, cols, rows int) error {
 	if w != nil {
 		_ = w.Resize(cols, rows)
 	}
-	return pty.Setsize(sess.ptmx, winsize(cols, rows))
+	return sess.con.resize(cols, rows)
 }
 
 // Close hangs up a session. The exit event follows once the process is gone.
@@ -506,7 +489,7 @@ func (s *Service) CloseAll() {
 // hangUp signals a session; callers hold s.mu.
 func (s *Service) hangUp(sess *session) error {
 	sess.hungUp = true
-	return sess.cmd.Process.Signal(syscall.SIGHUP)
+	return sess.con.hangUp()
 }
 
 // ServiceShutdown hangs up every session when the app quits and closes their
@@ -599,10 +582,6 @@ func (s *Service) get(id string) (*session, error) {
 		return nil, fmt.Errorf("no terminal session %q", id)
 	}
 	return sess, nil
-}
-
-func winsize(cols, rows int) *pty.Winsize {
-	return &pty.Winsize{Cols: uint16(max(cols, 1)), Rows: uint16(max(rows, 1))}
 }
 
 // jumpErrors returns what a session's jump host ssh wrote to its error file,

@@ -20,10 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 // Environment variables the helper reads.
@@ -80,6 +77,9 @@ type Server struct {
 // Listen starts a server in dir, which must be private to this user (the ssh
 // control socket directory is).
 func Listen(dir string, h Handler) (*Server, error) {
+	if !supported {
+		return nil, errors.ErrUnsupported
+	}
 	removeStale(dir)
 	path := filepath.Join(dir, "askpass-"+strconv.Itoa(os.Getpid())+".sock")
 	_ = os.Remove(path)
@@ -106,7 +106,7 @@ func removeStale(dir string) {
 		if err != nil || pid <= 0 || pid == os.Getpid() {
 			continue
 		}
-		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		if gone(pid) {
 			_ = os.Remove(name)
 		}
 	}
@@ -253,19 +253,4 @@ func readTTY(prompt string, echo bool) (string, error) {
 		return "", err
 	}
 	return strings.TrimRight(line, "\r\n"), nil
-}
-
-// noEcho turns off terminal echo and returns a function that restores it.
-func noEcho(fd int) (func(), error) {
-	old, err := unix.IoctlGetTermios(fd, ioctlGetTermios)
-	if err != nil {
-		return nil, err
-	}
-	t := *old
-	t.Lflag &^= unix.ECHO
-	t.Lflag |= unix.ICANON
-	if err := unix.IoctlSetTermios(fd, ioctlSetTermios, &t); err != nil {
-		return nil, err
-	}
-	return func() { _ = unix.IoctlSetTermios(fd, ioctlSetTermios, old) }, nil
 }

@@ -24,6 +24,7 @@ import (
 
 	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/files"
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 )
 
 // KeyType is a kind of key the local ssh-keygen can make.
@@ -127,7 +128,7 @@ func NewService(servers Servers) *Service {
 }
 
 func sshAlgorithms(ctx context.Context) ([]string, error) {
-	out, err := exec.CommandContext(ctx, "ssh", "-Q", "key").Output()
+	out, err := platform.NoWindow(exec.CommandContext(ctx, "ssh", "-Q", "key")).Output()
 	if err != nil {
 		return nil, fmt.Errorf("ssh -Q key: %w", err)
 	}

@@ -8,13 +8,13 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 	"github.com/vgrigolaia/tuxshell/internal/sshcmd"
 )
 
@@ -262,7 +262,7 @@ func (s *Service) Stop(id int64) {
 		return
 	}
 	if l.cmd != nil {
-		_ = l.cmd.Process.Signal(syscall.SIGTERM)
+		_ = platform.Terminate(l.cmd.Process)
 	} else {
 		_ = l.cancel.Run()
 	}

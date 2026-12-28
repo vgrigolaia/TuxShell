@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/vgrigolaia/tuxshell/internal/applock"
@@ -275,7 +274,7 @@ func (s *Service) Connect(ctx context.Context, hostID int64, opts ConnectOptions
 	_ = stdin.Close()
 	if werr != nil {
 		// SIGTERM, which flatpak-spawn passes on to FreeRDP.
-		_ = cmd.Process.Signal(syscall.SIGTERM)
+		_ = platform.Terminate(cmd.Process)
 		stop()
 		return Session{}, werr
 	}
@@ -366,7 +365,7 @@ func (s *Service) Disconnect(id string) error {
 	if !ok || r.info.State == "ended" {
 		return nil
 	}
-	return r.cmd.Process.Signal(syscall.SIGTERM)
+	return platform.Terminate(r.cmd.Process)
 }
 
 // Forget removes an ended session from the list.
@@ -388,7 +387,7 @@ func (s *Service) ServiceShutdown() error {
 	defer s.mu.Unlock()
 	for _, r := range s.sessions {
 		if r.info.State != "ended" {
-			_ = r.cmd.Process.Signal(syscall.SIGTERM)
+			_ = platform.Terminate(r.cmd.Process)
 		}
 	}
 	return nil

@@ -1,4 +1,4 @@
-// Package platform holds what differs between Linux and macOS: where files
+// Package platform holds what differs between Linux, macOS and Windows: where files
 // live, how to show a file or folder in the desktop, and the session type.
 package platform
 

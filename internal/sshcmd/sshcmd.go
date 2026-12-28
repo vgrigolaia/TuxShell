@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 )
 
 // Args returns ssh's arguments (without the program name) for h.
@@ -124,7 +125,7 @@ func (r Resolver) env(ssh string, args []string) []string {
 // whether the user's config sets IdentityAgent for this connection. If ssh
 // can't say, the config is left in charge.
 func configPicksAgent(ssh string, args []string) bool {
-	out, err := exec.Command(ssh, append([]string{"-G"}, args...)...).Output()
+	out, err := platform.NoWindow(exec.Command(ssh, append([]string{"-G"}, args...)...)).Output()
 	if err != nil {
 		return true
 	}
@@ -447,7 +448,7 @@ func (r Resolver) Endpoint(ctx context.Context, id int64) (Endpoint, error) {
 	if err != nil {
 		return Endpoint{}, err
 	}
-	out, err := exec.CommandContext(ctx, ssh, append([]string{"-G"}, Args(h)...)...).Output()
+	out, err := platform.NoWindow(exec.CommandContext(ctx, ssh, append([]string{"-G"}, Args(h)...)...)).Output()
 	if err != nil {
 		return Endpoint{}, fmt.Errorf("ssh -G: %w", err)
 	}

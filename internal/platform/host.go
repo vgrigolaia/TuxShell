@@ -27,7 +27,7 @@ func inFlatpak() bool {
 // added to this process's environment.
 func HostCommand(ctx context.Context, env []string, dir, name string, args ...string) *exec.Cmd {
 	if !Flatpak {
-		cmd := exec.CommandContext(ctx, name, args...)
+		cmd := NoWindow(exec.CommandContext(ctx, name, args...))
 		if env != nil {
 			cmd.Env = append(os.Environ(), env...)
 		}

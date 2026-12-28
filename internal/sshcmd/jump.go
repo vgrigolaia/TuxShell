@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 )
 
 // EnvJumpLog names the file a terminal session's jump host ssh writes its
@@ -50,7 +51,7 @@ func sessionArgs(h hosts.Host, log string) (args []string, logged bool) {
 // ControlPath args give, with tokens such as %C filled in; "" if it can't say.
 // The result has % escaped, ready to pass back to ssh.
 func controlPath(ssh string, args []string) string {
-	out, err := exec.Command(ssh, append([]string{"-G"}, args...)...).Output()
+	out, err := platform.NoWindow(exec.Command(ssh, append([]string{"-G"}, args...)...)).Output()
 	if err != nil {
 		return ""
 	}

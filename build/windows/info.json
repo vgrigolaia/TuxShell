@@ -6,10 +6,10 @@
 		"0000": {
 			"ProductVersion": "0.1.0",
 			"CompanyName": "vgrigolaia",
-			"FileDescription": "SSH connection manager for Linux",
+			"FileDescription": "SSH connection manager",
 			"LegalCopyright": "© 2026 vgrigolaia",
 			"ProductName": "TuxShell",
-			"Comments": "This is a comment"
+			"Comments": "https://tuxshell.io"
 		}
 	}
 }
