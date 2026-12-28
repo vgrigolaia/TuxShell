@@ -1,13 +1,14 @@
 <script lang="ts">
   import { Clipboard } from '@wailsio/runtime'
   import * as TeamService from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/cloudsync/teamservice'
-  import { errorMessage } from '../hosts.svelte'
+  import { errorMessage, hostStore } from '../hosts.svelte'
   import { cloudSync, progressText, syncedAgo } from '../cloudsync.svelte'
   import { teams, type TeamInvite, type TeamView } from '../teams.svelte'
   import ConfirmDialog from './ConfirmDialog.svelte'
   import Icon from './Icon.svelte'
   import PromptDialog from './PromptDialog.svelte'
   import SafetyCode from './SafetyCode.svelte'
+  import VaultShared from './VaultShared.svelte'
 
   // One team: its vaults, its members and the open invites. What a person may do is decided by the signed team log in
   // Go; the buttons here only follow it.
@@ -30,6 +31,11 @@
   const alone = $derived(owner && members.length > 1 && members.filter((m) => m.role !== 'member').length < 2)
   const roles: Record<string, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' }
   const kinds: Record<string, string> = { host: 'hosts', snippet: 'snippets', tunnel: 'tunnels' }
+
+  const me = $derived(members.find((m) => m.me)?.account ?? '')
+  /** The vault whose hosts are listed. */
+  let listed = $state('')
+  const hostsIn = (vaultId: string) => hostStore.team.filter((h) => h.vaultId === vaultId).length
 
   let error = $state('')
   let prompt = $state<{ title: string; label: string; initial: string; hint?: string; submit: string; run: (v: string) => Promise<unknown> } | null>(null)
@@ -327,7 +333,17 @@
       {#each vaults as v (v.id)}
         <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5">
           <span class="text-subtle"><Icon name={v.access > 1 ? 'folder' : 'lock'} size={15} /></span>
-          <span class="min-w-0 truncate text-sm font-semibold">{v.name}</span>
+          <button
+            class="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5 hover:bg-raised"
+            aria-expanded={listed === v.id}
+            aria-controls="{id}-hosts-{v.id}"
+            title="See the hosts in {v.name} and who shared them"
+            onclick={() => (listed = listed === v.id ? '' : v.id)}
+          >
+            <span class="truncate text-sm font-semibold">{v.name}</span>
+            <span class="shrink-0 text-xs text-muted">{hostsIn(v.id)} {hostsIn(v.id) === 1 ? 'host' : 'hosts'}</span>
+            <span class="shrink-0 text-subtle transition-transform {listed === v.id ? 'rotate-90' : ''}"><Icon name="chevron" size={11} /></span>
+          </button>
           <span class="text-xs {v.lastError ? 'text-warning' : 'text-subtle'}">{cloudSync.progress?.vaultId === v.id ? progressText(cloudSync.progress) : v.lastError || (v.lastSync ? `synced ${syncedAgo(v.lastSync, Date.now())}` : 'not synced yet')}</span>
           {#if v.needsNewKey}<span class="rounded-full border border-warning/50 px-2 py-0.5 text-[11px] font-semibold text-warning" title="Someone lost access to this vault since its key was made">Key change needed</span>
             {#if usable}<button class="{small} h-7 px-2.5 text-xs" disabled={teams.busy} onclick={() => changeKey(v, '')}>{teams.busy ? 'Working…' : 'Change key'}</button>{/if}{/if}
@@ -347,6 +363,7 @@
                 })}><Icon name="trash" size={14} /></button
             >
           {/if}
+          {#if listed === v.id}<VaultShared id="{id}-hosts-{v.id}" vaultId={v.id} name={v.name} {me} />{/if}
         </li>
       {:else}
         <li class="px-3.5 py-2.5 text-sm text-subtle">{admin ? 'No vaults. Make one to share hosts.' : 'You have no access to a vault yet. Ask an admin.'}</li>

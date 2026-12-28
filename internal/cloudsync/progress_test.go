@@ -22,6 +22,12 @@ func (p *person) newNames(t *testing.T, vault string) string {
 	return out
 }
 
+func (p *person) account() string {
+	p.svc.mu.Lock()
+	defer p.svc.mu.Unlock()
+	return p.svc.session.AccountID
+}
+
 func TestNewHostsFromTeammates(t *testing.T) {
 	w, ana, beka, vault := twoInTeam(t)
 	beka.sync(t)
@@ -52,11 +58,31 @@ func TestNewHostsFromTeammates(t *testing.T) {
 		}
 	}
 
-	// On her other computer her own hosts aren't news.
+	// Who shared a host stays the same when somebody else changes it.
+	list, err = beka.store.List(vault)
+	must(t, err)
+	for _, h := range list {
+		if h.Name == "db" {
+			beka.save(t, vault, h.ID, "db", "10.0.0.4")
+		}
+	}
+	beka.sync(t)
+	ana.sync(t)
+	for _, p := range []*person{ana, beka} {
+		list, err := p.store.List(vault)
+		must(t, err)
+		for _, h := range list {
+			if h.AddedBy != ana.account() || h.Name == "db" && h.ChangedBy != beka.account() {
+				t.Fatalf("%s sees %s shared by %q, changed by %q", p.email, h.Name, h.AddedBy, h.ChangedBy)
+			}
+		}
+	}
+
+	// On her other computer her own hosts aren't news. The one Beka changed is: that computer only sees their version.
 	laptop := w.second(t, ana)
 	laptop.sync(t)
-	if got := laptop.newNames(t, vault); got != "" {
-		t.Fatalf("own hosts are new on the other computer: %q", got)
+	if got := laptop.newNames(t, vault); got != "db " {
+		t.Fatalf("new on the other computer: %q", got)
 	}
 }
 
