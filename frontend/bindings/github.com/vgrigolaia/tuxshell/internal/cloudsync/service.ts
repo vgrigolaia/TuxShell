@@ -75,10 +75,25 @@ export function RemoveEmail(email: string): $CancellablePromise<void> {
 }
 
 /**
+ * RequestPasswordCode emails the user a code for ResetPassword, or another one.
+ */
+export function RequestPasswordCode(): $CancellablePromise<void> {
+    return $Call.ByID(97869076);
+}
+
+/**
  * ResendCode asks the service for a new verification email.
  */
 export function ResendCode(): $CancellablePromise<void> {
     return $Call.ByID(3319876269);
+}
+
+/**
+ * ResetPassword sets a new password when the current one is forgotten, with the emailed code. Everything else is as
+ * after ChangePassword.
+ */
+export function ResetPassword(code: string, newPassword: string): $CancellablePromise<void> {
+    return $Call.ByID(4030928935, code, newPassword);
 }
 
 /**

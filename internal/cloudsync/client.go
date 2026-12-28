@@ -138,6 +138,7 @@ type changePasswordRequest struct {
 	NewAuthKey  string `json:"newAuthKey"`
 	KDF         any    `json:"kdf"`
 	PrivateKeys string `json:"privateKeys"`
+	Code        string `json:"code,omitempty"` // ResetPassword only
 }
 
 type vaultReply struct {
