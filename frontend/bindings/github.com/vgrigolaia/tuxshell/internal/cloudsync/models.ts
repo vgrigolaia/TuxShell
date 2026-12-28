@@ -56,3 +56,140 @@ export interface Status {
      */
     "signUpKey": boolean;
 }
+
+/**
+ * TeamInvite is an open invite as admins see it.
+ */
+export interface TeamInvite {
+    "id": string;
+    "email": string;
+
+    /**
+     * email
+     */
+    "invitedBy": string;
+
+    /**
+     * only its inviter can approve
+     */
+    "mine": boolean;
+
+    /**
+     * only for mine
+     */
+    "role": string;
+    "access": { [_ in string]?: number } | null;
+
+    /**
+     * unix seconds
+     */
+    "expires": number;
+
+    /**
+     * Asked: the person used the code and waits for the approval. SafetyCode is what both can compare.
+     */
+    "asked": boolean;
+    "safetyCode": string;
+
+    /**
+     * why it can't be approved
+     */
+    "problem": string;
+}
+
+/**
+ * TeamMemberView is a member as shown.
+ */
+export interface TeamMemberView {
+    "account": string;
+
+    /**
+     * "" if the service's address doesn't fit the signed one
+     */
+    "email": string;
+    "role": string;
+    "me": boolean;
+
+    /**
+     * Access by vault id: 1 read, 2 write. Owner and admins may write everywhere.
+     */
+    "access": { [_ in string]?: number } | null;
+}
+
+/**
+ * TeamVaultView is a vault of a team as shown. Admins see all, members those they can read.
+ */
+export interface TeamVaultView {
+    "id": string;
+    "name": string;
+    "access": number;
+
+    /**
+     * someone lost access since the key was made
+     */
+    "needsNewKey": boolean;
+    "lastSync": number;
+    "lastError": string;
+
+    /**
+     * see Status.DeleteKind
+     */
+    "deleteKind": string;
+    "deleteCount": number;
+}
+
+/**
+ * TeamView is a team as shown.
+ */
+export interface TeamView {
+    "id": string;
+    "name": string;
+
+    /**
+     * of this account
+     */
+    "role": string;
+
+    /**
+     * the team can't be used now; the rest is empty then
+     */
+    "error": string;
+    "members": TeamMemberView[] | null;
+    "vaults": TeamVaultView[] | null;
+}
+
+/**
+ * TeamsView is everything on the page.
+ */
+export interface TeamsView {
+    /**
+     * the service was asked since the start
+     */
+    "ready": boolean;
+    "error": string;
+    "teams": TeamView[] | null;
+    "waiting": WaitingTeam[] | null;
+
+    /**
+     * Unconfirmed are names of teams the service lists, but that this account didn't join as far as its computers know.
+     */
+    "unconfirmed": string[] | null;
+}
+
+/**
+ * WaitingTeam is a team this account asked to join.
+ */
+export interface WaitingTeam {
+    "id": string;
+    "name": string;
+
+    /**
+     * only until TuxShell closes; the invite code isn't kept
+     */
+    "safetyCode": string;
+
+    /**
+     * unix seconds
+     */
+    "expires": number;
+}
