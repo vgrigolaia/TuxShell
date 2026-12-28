@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/vgrigolaia/tuxshell/internal/e2e"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
 	"github.com/vgrigolaia/tuxshell/internal/settings"
 )
@@ -18,9 +19,11 @@ const (
 	KindTunnel     = "tunnel"
 	KindLayout     = "layout"
 	KindGroupOrder = "groupOrder"
+	// KindTeam tells the member's other computers how to recognize a team (e2e.JoinProof). Only in the personal vault.
+	KindTeam = "team"
 )
 
-var kinds = []string{KindHost, KindSnippet, KindTunnel, KindLayout, KindGroupOrder}
+var kinds = []string{KindHost, KindSnippet, KindTunnel, KindLayout, KindGroupOrder, KindTeam}
 
 // singleton kinds have one record (local id 1): the newest change wins, without a conflict copy.
 func singleton(kind string) bool { return kind == KindGroupOrder }
@@ -52,10 +55,11 @@ type Local interface {
 }
 
 // AppLocal syncs the hosts store (hosts, snippets, tunnels) and, when Settings is set, the saved layouts and the
-// host group order.
+// host group order; with Teams, also which teams the member is in.
 type AppLocal struct {
 	Store    *hosts.Store
 	Settings *settings.Service
+	Teams    *hosts.TeamStore
 }
 
 // hostPayload drops what belongs to this computer only: the local id, whether a password is in this keyring, and
@@ -133,6 +137,17 @@ func (l AppLocal) Records(kind string, refs Refs) ([]Record, error) {
 			}
 			out = append(out, Record{LocalID: 1, Data: d})
 		}
+	case KindTeam:
+		if l.Teams == nil {
+			return nil, nil
+		}
+		list, err := l.Teams.Joins()
+		if err != nil {
+			return nil, err
+		}
+		for _, j := range list {
+			out = append(out, Record{LocalID: j.ID, Data: []byte(j.Proof)})
+		}
 	default:
 		return nil, fmt.Errorf("unknown kind %q", kind)
 	}
@@ -144,7 +159,7 @@ func (l AppLocal) Ready(kind string) bool {
 	if kind == KindLayout || kind == KindGroupOrder {
 		return l.Settings != nil && settings.SyncReady(l.Settings)
 	}
-	return true
+	return kind != KindTeam || l.Teams != nil
 }
 
 // invalid turns a record this TuxShell refuses (made by a newer or broken client) into ErrSkip, so it waits in the
@@ -226,6 +241,19 @@ func (l AppLocal) Put(kind string, id int64, data []byte, refs Refs) (Record, er
 		}
 		d, err := json.Marshal(groupOrderPayload{Groups: order})
 		return Record{LocalID: 1, Data: d}, err
+	case KindTeam:
+		if l.Teams == nil {
+			return Record{}, ErrSkip
+		}
+		var p e2e.JoinProof
+		if err := json.Unmarshal(data, &p); err != nil {
+			return Record{}, invalid(err)
+		}
+		if p.Team == "" {
+			return Record{}, ErrSkip
+		}
+		id, err := l.Teams.SaveJoin(id, p.Team, string(data))
+		return Record{LocalID: id, Data: data}, err
 	}
 	return Record{}, fmt.Errorf("unknown kind %q", kind)
 }
@@ -256,6 +284,11 @@ func (l AppLocal) Remove(kind string, id int64) error {
 			}
 			return out, order
 		})
+	case KindTeam:
+		if l.Teams == nil {
+			return nil
+		}
+		err = l.Teams.DeleteJoin(id)
 	default:
 		return fmt.Errorf("unknown kind %q", kind)
 	}

@@ -140,6 +140,14 @@ func (l TeamLocal) Put(kind string, id int64, data []byte, refs Refs) (Record, e
 	return Record{}, ErrSkip
 }
 
+// Author records who signed the change just put.
+func (l TeamLocal) Author(kind string, id int64, account string) error {
+	if kind != KindHost {
+		return nil
+	}
+	return l.Store.SetAuthor(l.VaultID, id, account)
+}
+
 // Remove deletes a record. Already gone is fine.
 func (l TeamLocal) Remove(kind string, id int64) error {
 	var err error

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/vgrigolaia/tuxshell/internal/e2e"
 )
 
 // fakeServer follows the sync API rules of the real service (tuxshell-sync) closely enough for client tests:
@@ -42,6 +44,11 @@ type fakeServer struct {
 	noBatch bool
 	puts    int // single item writes
 	batches int // batch writes
+
+	teams map[string]*fakeTeam // see fake_teams_test.go
+	// hideTeams leaves out the teams an account is in; oldLog cuts that many records off their logs.
+	hideTeams bool
+	oldLog    int
 }
 
 type fakeAccount struct {
@@ -117,7 +124,7 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, "email_taken")
 			return
 		}
-		a := &fakeAccount{id: "acct" + strconv.Itoa(len(f.accounts)), authHash: hexHash(str("authKey")), kdf: body["kdf"],
+		a := &fakeAccount{id: "account" + strconv.Itoa(len(f.accounts)), authHash: hexHash(str("authKey")), kdf: body["kdf"],
 			pubEnc: str("pubEnc"), pubSig: str("pubSig"), priv: str("privateKeys"), vaultID: str("vaultId"), wrapped: str("personalVaultKey"), sig: str("personalVaultKeySig")}
 		f.accounts[str("email")] = a
 		f.vaults[a.vaultID] = &fakeVault{items: map[string]*fakeItem{}}
@@ -204,6 +211,13 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/logout":
 		delete(f.sessions, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		reply(w, 204, nil)
+	case strings.HasPrefix(r.URL.Path, "/v1/teams") || strings.HasPrefix(r.URL.Path, "/v1/invites"):
+		email, ok := f.sessions[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+		if !ok {
+			fail(w, 401, "no_session")
+			return
+		}
+		f.serveTeams(w, r, f.accounts[email].id, body)
 	case strings.HasPrefix(r.URL.Path, "/v1/vaults/"):
 		email, ok := f.sessions[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
 		if !ok {
@@ -216,8 +230,13 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/v1/vaults/"), "/")
 		v, ok := f.vaults[parts[0]]
-		if !ok || (f.accounts[email].vaultID != parts[0] && !f.shared[parts[0]]) {
+		access := f.teamAccess(f.accounts[email].id, parts[0])
+		if !ok || (f.accounts[email].vaultID != parts[0] && !f.shared[parts[0]] && access == e2e.AccessNone) {
 			fail(w, 404, "no_vault")
+			return
+		}
+		if access == e2e.AccessRead && r.Method != http.MethodGet {
+			fail(w, 403, "read_only")
 			return
 		}
 		if r.Method == http.MethodGet && len(parts) == 2 && parts[1] == "changes" {

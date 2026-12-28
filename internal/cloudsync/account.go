@@ -15,12 +15,16 @@ import (
 // vaultPersonal is the Kind of the one vault every account has, for its own computers.
 const vaultPersonal = "personal"
 
+const vaultTeam = "team"
+
 // Vault is a vault this session can read, with its key.
 type Vault struct {
 	ID     string
 	Kind   string
 	KeyGen uint64
 	Key    e2e.VaultKey
+	// Team is the checked team of a team vault, nil for the personal one. It says whose items and heads count.
+	Team *e2e.Team
 	// ReadOnly: this account may read the vault but not change it. Nothing is sent, and what others change always
 	// replaces what is here.
 	ReadOnly bool
@@ -146,7 +150,7 @@ func loginWithKeys(ctx context.Context, c *Client, email string, keys e2e.Accoun
 	s := &Session{Email: email, AccountID: r.AccountID, ExpiresAt: r.ExpiresAt, Identity: id, EmailVerified: r.EmailVerified, keys: keys}
 	for _, v := range r.Vaults {
 		if v.Kind != vaultPersonal {
-			continue // team vaults come with the team features
+			continue // team vaults come with loadTeams
 		}
 		w, err := b64.DecodeString(v.Wrapped)
 		if err != nil {

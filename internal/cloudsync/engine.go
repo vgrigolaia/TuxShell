@@ -35,6 +35,9 @@ type Engine struct {
 	cursor  int64  // where the last pull ended
 	headSeq uint64 // seq of the head the last pull got (0: none)
 	wrote   bool   // the last push wrote something
+	// held has the items whose author may not write to the team vault (anymore). They wait until a writer signs them
+	// again, and aren't changed from here meanwhile.
+	held map[string]bool
 }
 
 // envelope is what gets encrypted: the kind is inside, so the server can't tell hosts from snippets.
@@ -99,6 +102,9 @@ func (e *Engine) Sync(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := e.nowReadOnly(); err != nil {
+		return err
+	}
 	for range maxAttempts {
 		e.cache = map[string]map[int64][]byte{}
 		if err := e.pull(ctx); err != nil {
@@ -127,6 +133,41 @@ func (e *Engine) Sync(ctx context.Context) error {
 		return nil
 	}
 	return errors.New("sync: other computers keep changing the same records; try again")
+}
+
+// nowReadOnly notes a change of the right to write. Losing it undoes what was changed here and not sent, so this
+// computer shows what the team has: records nobody else knows go away, the others are taken from the service again.
+func (e *Engine) nowReadOnly() error {
+	key := "readonly:" + e.Vault.ID
+	was, err := e.State.metaUint(key)
+	if err != nil || (was == 1) == e.Vault.ReadOnly {
+		return err
+	}
+	if !e.Vault.ReadOnly {
+		return e.State.setMetaUint(key, 0)
+	}
+	e.cache = map[string]map[int64][]byte{}
+	for i := len(kinds) - 1; i >= 0; i-- { // tunnels before their hosts
+		kind := kinds[i]
+		if !e.ready(kind) {
+			continue
+		}
+		recs, err := e.records(kind)
+		if err != nil {
+			return err
+		}
+		for id := range recs {
+			if _, linked := e.links().itemOf(kind, id); !linked {
+				if err := e.remove(kind, id); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if err := e.State.refetch(e.Vault.ID); err != nil {
+		return err
+	}
+	return e.State.setMetaUint(key, 1)
 }
 
 func hashOf(data []byte) string {
@@ -235,19 +276,33 @@ func (e *Engine) pull(ctx context.Context) error {
 		}
 	}
 	type change struct {
-		it    RemoteItem
-		env   envelope
-		order int
+		it     RemoteItem
+		env    envelope
+		author string
+		order  int
 	}
 	all := make([]change, 0, len(byID))
+	e.held = map[string]bool{}
 	for _, it := range byID {
 		c := change{it: it}
-		if c.env, err = e.open(it); err != nil {
+		c.env, c.author, err = e.open(it)
+		notWriter := errors.Is(err, e2e.ErrNotWriter)
+		if err != nil && !notWriter {
 			return fmt.Errorf("item %s: %w: %w", it.ID, ErrServerData, err)
 		}
 		raw, _ := b64.DecodeString(it.Data) // decoded fine in open
 		if err := e.State.putRemote(v.ID, entryOf(it.ID, it.Version, it.KeyGen, raw)); err != nil {
 			return err
+		}
+		if notWriter {
+			// Left by someone who was removed, or by someone this computer's log doesn't know yet, or a forgery.
+			if v, ok := e.links().versionOf(it.ID); !ok || v < it.Version {
+				e.held[it.ID] = true
+				if err := e.links().setPending(it); err != nil {
+					return err
+				}
+			}
+			continue
 		}
 		c.order = kindOrder(c.env.Kind)
 		if c.env.Deleted {
@@ -263,6 +318,9 @@ func (e *Engine) pull(ctx context.Context) error {
 	})
 	for _, c := range all {
 		err := e.apply(c.it, c.env)
+		if err == nil && !c.env.Deleted && c.author != "" {
+			err = e.noteAuthor(c.it, c.author)
+		}
 		switch {
 		case errors.Is(err, ErrSkip):
 			err = e.links().setPending(c.it)
@@ -285,6 +343,21 @@ func (e *Engine) pull(ctx context.Context) error {
 	}
 	e.cursor = next
 	return e.checkHead(head, next)
+}
+
+// noteAuthor tells the local store who signed the version of an item it has now.
+func (e *Engine) noteAuthor(it RemoteItem, author string) error {
+	l, ok := e.Local.(interface {
+		Author(kind string, id int64, account string) error
+	})
+	if !ok {
+		return nil
+	}
+	m, known, err := e.links().byItem(it.ID)
+	if err != nil || !known || m.Version != it.Version {
+		return err
+	}
+	return l.Author(m.Kind, m.LocalID, author)
 }
 
 // kindOrder is the position of kind in kinds; unknown kinds (from a newer TuxShell) go after the known ones.
@@ -452,22 +525,29 @@ func (e *Engine) ref(itemID string, version uint64) e2e.ItemRef {
 	return e2e.ItemRef{VaultID: v.ID, ItemID: itemID, Version: version, KeyGen: v.KeyGen}
 }
 
-func (e *Engine) open(it RemoteItem) (envelope, error) {
+// open decrypts an item. In a team vault it also returns the account that signed it.
+func (e *Engine) open(it RemoteItem) (envelope, string, error) {
 	var env envelope
 	raw, err := b64.DecodeString(it.Data)
 	if err != nil {
-		return env, err
+		return env, "", err
 	}
 	v := e.Vault
 	if it.KeyGen != v.KeyGen {
-		return env, errors.New("item uses another key generation")
+		return env, "", errors.New("item uses another key generation")
 	}
-	plain, err := e2e.OpenItem(v.Key, e2e.ItemRef{VaultID: v.ID, ItemID: it.ID, Version: it.Version, KeyGen: it.KeyGen}, raw)
+	var plain []byte
+	author := ""
+	if v.Team != nil {
+		plain, author, err = v.Team.OpenItem(v.Key, e.ref(it.ID, it.Version), raw)
+	} else {
+		plain, err = e2e.OpenItem(v.Key, e.ref(it.ID, it.Version), raw)
+	}
 	if err != nil {
-		return env, err
+		return env, author, err
 	}
 	err = json.Unmarshal(plain, &env)
-	return env, err
+	return env, author, err
 }
 
 // pendingWrite is a sealed record (or tombstone) waiting to be sent, with the link to save once it's in.
@@ -560,6 +640,9 @@ func (e *Engine) sealEnvelope(itemID string, version uint64, env envelope) ([]by
 	if err != nil {
 		return nil, err
 	}
+	if v := e.Vault; v.Team != nil {
+		return e2e.SealTeamItem(v.Team.ID, e.Session.Identity, e.Session.AccountID, v.Key, e.ref(itemID, version), plain)
+	}
 	return e2e.SealItem(e.Vault.Key, e.ref(itemID, version), plain)
 }
 
@@ -621,6 +704,9 @@ func (e *Engine) push(ctx context.Context) error {
 			if data == nil {
 				continue // not ready to send (its host has no item yet)
 			}
+			if ok && e.held[m.ItemID] {
+				continue
+			}
 			h := hashOf(data)
 			if ok && m.Hash == h {
 				continue
@@ -636,6 +722,9 @@ func (e *Engine) push(ctx context.Context) error {
 		}
 		// Linked records that are gone here were deleted here.
 		for _, m := range byLocal {
+			if e.held[m.ItemID] {
+				continue
+			}
 			tomb, err := e.sealEnvelope(m.ItemID, m.Version+1, envelope{Kind: m.Kind, Deleted: true})
 			if err != nil {
 				return err

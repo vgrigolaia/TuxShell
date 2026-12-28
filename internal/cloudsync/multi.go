@@ -6,6 +6,8 @@ import (
 	"net"
 	"strings"
 	"time"
+
+	"github.com/vgrigolaia/tuxshell/internal/e2e"
 )
 
 // vaultSync is a vault with the place its records live on this computer.
@@ -22,22 +24,26 @@ type vaultStatus struct {
 	DeleteCount int
 }
 
-// vaults lists what to sync: the personal vault first, then the team vaults. An id that is already in the list is
-// left out: two vaults with one id would share their links, and a team's items would reach the personal hosts.
-func (s *Service) vaults(sess *Session) []vaultSync {
-	list := []vaultSync{{Vault: sess.Personal, Local: s.local}}
+// teamVaults lists the team vaults to sync. An id that is already in the list is left out: two vaults with one id would
+// share their links, and a team's items would reach the personal hosts.
+func (s *Service) teamVaults(ctx context.Context, c *Client, sess *Session) ([]vaultSync, error) {
 	if s.teams == nil {
-		return list
+		return nil, nil
+	}
+	list, err := s.teams(ctx, c, sess)
+	if err != nil {
+		return nil, err
 	}
 	seen := map[string]bool{sess.Personal.ID: true}
-	for _, v := range s.teams(sess) {
+	out := list[:0:0]
+	for _, v := range list {
 		if v.Vault.ID == "" || v.Vault.Kind == vaultPersonal || seen[v.Vault.ID] {
 			continue
 		}
 		seen[v.Vault.ID] = true
-		list = append(list, v)
+		out = append(out, v)
 	}
-	return list
+	return out, nil
 }
 
 // stopsAll reports whether err is about the account or the connection, so trying the other vaults is no use.
@@ -54,59 +60,118 @@ type syncResult struct {
 	applied  int
 	personal bool             // the personal vault synced
 	err      error            // of the personal vault, or one that stopped the round
+	teamsErr error            // the list of teams couldn't be read
 	teams    map[string]error // by vault id: the team vaults that were tried
 }
 
-// syncAll syncs every vault, one after the other. When the token expires it signs in again with the saved keys, once.
+// round is one syncAll: the client and session may be renewed once on the way.
+type round struct {
+	s       *Service
+	c       *Client
+	sess    *Session
+	renewed bool
+	fatal   bool // signing in again failed
+	res     syncResult
+}
+
+// do runs f. When the token expired it signs in again with the saved keys, once per round, and runs f again.
+func (r *round) do(ctx context.Context, f func() error) error {
+	err := f()
+	if !IsCode(err, "no_session") || r.renewed {
+		return err
+	}
+	r.renewed = true
+	c, sess, err := r.s.ensure(ctx, true)
+	if err != nil {
+		r.fatal = true
+		return err
+	}
+	r.c, r.sess = c, sess
+	return f()
+}
+
+func (r *round) vault(ctx context.Context, v vaultSync) error {
+	s, key := r.s, deletesKey(v.Vault)
+	s.mu.Lock()
+	allow := s.allowDeletes[key]
+	s.mu.Unlock()
+	return r.do(ctx, func() error {
+		if v.Vault.Kind == vaultPersonal {
+			v.Vault = r.sess.Personal
+		}
+		e := &Engine{Client: r.c, Session: r.sess, Vault: v.Vault, State: s.state, Local: v.Local, AllowDeletes: allow}
+		err := e.Sync(ctx)
+		r.res.applied += e.Applied
+		if err == nil && allow {
+			s.mu.Lock()
+			delete(s.allowDeletes, key) // a confirmation is for the deletions it was asked about
+			s.mu.Unlock()
+		}
+		return err
+	})
+}
+
+// syncAll syncs every vault, one after the other. The personal vault comes first: it says which teams are the member's.
 func (s *Service) syncAll(ctx context.Context) syncResult {
-	res := syncResult{teams: map[string]error{}}
 	c, sess, err := s.ensure(ctx, false)
 	if err != nil {
-		res.err = err
-		return res
+		return syncResult{err: err}
 	}
-	renewed := false
-	done := map[string]bool{}
-	for {
-		again := false
-		for i, v := range s.vaults(sess) {
-			if done[v.Vault.ID] {
-				continue
-			}
-			s.mu.Lock()
-			allow := s.allowDeletes[deletesKey(v.Vault)]
-			s.mu.Unlock()
-			e := &Engine{Client: c, Session: sess, Vault: v.Vault, State: s.state, Local: v.Local, AllowDeletes: allow}
-			err := e.Sync(ctx)
-			res.applied += e.Applied
-			if IsCode(err, "no_session") && !renewed {
-				renewed = true
-				if c, sess, err = s.ensure(ctx, true); err != nil {
-					res.err = err
-					return res
+	r := &round{s: s, c: c, sess: sess, res: syncResult{teams: map[string]error{}}}
+	err = r.vault(ctx, vaultSync{Vault: sess.Personal, Local: s.local})
+	r.res.err, r.res.personal = err, err == nil
+	if r.fatal || stopsAll(err) {
+		return r.res
+	}
+	r.teams(ctx)
+	return r.res
+}
+
+func (r *round) teams(ctx context.Context) {
+	var list []vaultSync
+	load := func() error {
+		return r.do(ctx, func() (err error) {
+			list, err = r.s.teamVaults(ctx, r.c, r.sess)
+			return err
+		})
+	}
+	// stop notes an error that makes trying on useless.
+	stop := func(err error) bool {
+		if r.fatal || stopsAll(err) {
+			r.res.err = err
+			return true
+		}
+		return false
+	}
+	if err := load(); err != nil {
+		if !stop(err) {
+			r.res.teamsErr = err
+		}
+		return
+	}
+	reloaded := false
+	for i := 0; i < len(list); i++ {
+		v := list[i]
+		if _, done := r.res.teams[v.Vault.ID]; done {
+			continue
+		}
+		err := r.vault(ctx, v)
+		if !reloaded && (errors.Is(err, e2e.ErrLogBehind) || IsCode(err, "no_vault") || IsCode(err, "read_only") || IsCode(err, "stale_key_gen")) {
+			// The team changed since the list was read: read it again, once, and go on with what it says now.
+			reloaded = true
+			if err := load(); err != nil {
+				if !stop(err) {
+					r.res.teamsErr = err
 				}
-				again = true
-				break // the new session has its own list of vaults
+				return
 			}
-			if err == nil && allow {
-				s.mu.Lock()
-				delete(s.allowDeletes, deletesKey(v.Vault)) // a confirmation is for the deletions it was asked about
-				s.mu.Unlock()
-			}
-			if stopsAll(err) {
-				res.err = err
-				return res
-			}
-			done[v.Vault.ID] = true
-			if i == 0 {
-				res.err, res.personal = err, err == nil
-			} else {
-				res.teams[v.Vault.ID] = err
-			}
+			i = -1
+			continue
 		}
-		if !again {
-			return res
+		if stop(err) {
+			return
 		}
+		r.res.teams[v.Vault.ID] = err
 	}
 }
 
@@ -153,12 +218,19 @@ func (s *Service) allowDeletions(vaultID string) {
 func (s *Service) restoreDeleted(ctx context.Context, vaultID string) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
-	_, sess, err := s.ensure(ctx, false)
+	c, sess, err := s.ensure(ctx, false)
 	if err != nil {
 		return err
 	}
-	for _, v := range s.vaults(sess) {
-		if deletesKey(v.Vault) == vaultID {
+	if vaultID == "" {
+		return RestoreMissing(s.local, s.state, sess.Personal.ID)
+	}
+	list, err := s.teamVaults(ctx, c, sess)
+	if err != nil {
+		return err
+	}
+	for _, v := range list {
+		if v.Vault.ID == vaultID {
 			return RestoreMissing(v.Local, s.state, v.Vault.ID)
 		}
 	}

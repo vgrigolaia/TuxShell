@@ -16,6 +16,7 @@ import (
 
 	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/e2e"
+	"github.com/vgrigolaia/tuxshell/internal/hosts"
 	"github.com/vgrigolaia/tuxshell/internal/secrets"
 )
 
@@ -90,14 +91,26 @@ type Service struct {
 	// allowDeletes has the vaults whose next sync may delete what the user confirmed (allowDeletions).
 	allowDeletes map[string]bool
 	teamStatus   map[string]vaultStatus // by vault id
-	// teams lists the team vaults of a session. nil until TuxShell can check a team's keys: only the personal vault
-	// syncs then.
-	teams func(*Session) []vaultSync
+	// teams lists the team vaults of a session (loadTeams, or a test's). nil: only the personal vault syncs.
+	teams     func(context.Context, *Client, *Session) ([]vaultSync, error)
+	teamStore *hosts.TeamStore
+	now       *teamsNow // what loadTeams found last, nil before
+	// safetyCodes of joins made since the start, by team id.
+	safetyCodes map[string]string
+	teamsErr    string // why the list of teams couldn't be read, as text for the UI
+	// Only with syncMu held:
+	logs         map[string]*e2e.Team // checked logs by team id
+	teamsChanged bool                 // vaults came, went or changed their name since the last round
 
 	syncMu sync.Mutex // one sync at a time
 	kick   chan struct{}
 	// bg counts the syncs started in the background after signing in or verifying (tests wait for them).
 	bg sync.WaitGroup
+}
+
+// UseTeams turns teams on, with the file for their hosts. A function, not a method, so it isn't bound to the frontend.
+func UseTeams(s *Service, store *hosts.TeamStore) {
+	s.teamStore, s.teams = store, s.loadTeams
 }
 
 // background runs a sync without blocking the caller.
@@ -250,6 +263,30 @@ func friendly(err error) string {
 		return "Too many codes were sent or typed for this sign-up. Sign out and create the account again."
 	case IsCode(err, "email_limit"):
 		return "No more emails can be sent to this address today. Try again tomorrow."
+	case errors.Is(err, e2e.ErrTeamNewer):
+		return "Someone uses a newer TuxShell in this team. Update TuxShell to go on."
+	case errors.Is(err, e2e.ErrInvite):
+		return "This invite code or request doesn't check out. Ask for a new invite."
+	case IsCode(err, "no_invite"):
+		return "This invite doesn't exist anymore: it was used, cancelled or has expired. Ask for a new one."
+	case IsCode(err, "other_email"):
+		return "This invite is for another email address."
+	case IsCode(err, "already_member"):
+		return "You are already in this team."
+	case IsCode(err, "not_allowed"), IsCode(err, "read_only"):
+		return "You don't have the right to do this in the team."
+	case IsCode(err, "too_many_teams"):
+		return "You own as many teams as an account can have."
+	case IsCode(err, "too_many_members"):
+		return "The team has as many members as it can have."
+	case IsCode(err, "too_many_vaults"):
+		return "The team has as many vaults as it can have."
+	case IsCode(err, "too_many_invites"):
+		return "The team has too many open invites. Cancel some first."
+	case IsCode(err, "owns_team"):
+		return "You own a team. Hand it over or delete it first."
+	case IsCode(err, "in_team"):
+		return "You are in a team. Leave it first."
 	case IsCode(err, "vault_full"):
 		return "Your synced data reached the sync service's size limit. Delete hosts or snippets you don't need."
 	case errors.As(err, &a):
@@ -271,6 +308,8 @@ func kindLabel(kind string) string {
 		return "tunnels"
 	case KindLayout:
 		return "saved layouts"
+	case KindTeam:
+		return "teams"
 	}
 	return kind + " records"
 }
@@ -391,16 +430,17 @@ func (s *Service) signIn(ctx context.Context, c *Client, server, email, password
 	s.mu.Unlock()
 	// A different account than last time starts from a clean slate here; signing in again keeps the sync state.
 	if !same {
-		if err := s.state.Reset(); err != nil {
+		err := s.state.Reset()
+		if err == nil {
+			err = s.forgetTeams()
+		}
+		if err != nil {
 			s.syncMu.Unlock()
 			return err
 		}
 	}
 	s.mu.Lock()
 	s.saved, s.client, s.session, s.allowDeletes = a, c, sess, nil
-	if !same {
-		s.teamStatus = nil
-	}
 	s.mu.Unlock()
 	s.syncMu.Unlock()
 	s.update(func(st *Status) {
@@ -468,6 +508,9 @@ func (s *Service) run(ctx context.Context) error {
 	s.update(func(st *Status) { st.Syncing = true })
 	res := s.syncAll(ctx)
 	s.noteTeams(res.teams)
+	s.mu.Lock()
+	s.teamsErr = friendly(res.teamsErr)
+	s.mu.Unlock()
 	err := res.err
 	var md *MassDeleteError
 	mass := errors.As(err, &md)
@@ -488,7 +531,8 @@ func (s *Service) run(ctx context.Context) error {
 			st.LastSync = time.Now().UnixMilli()
 		}
 	})
-	if res.applied > 0 {
+	if res.applied > 0 || s.teamsChanged {
+		s.teamsChanged = false
 		s.emit(EventChanged, nil)
 	}
 	return err
@@ -683,7 +727,7 @@ func (s *Service) SignOut(ctx context.Context) error {
 func (s *Service) forget() error {
 	s.mu.Lock()
 	s.saved, s.client, s.session, s.kitKey = nil, nil, nil, nil
-	s.signUpKey, s.allowDeletes, s.teamStatus = false, nil, nil
+	s.signUpKey, s.allowDeletes = false, nil
 	s.mu.Unlock()
 	if err := s.kr.Delete(keyringService, s.entry); err != nil && !strings.Contains(err.Error(), "not found") {
 		return err
@@ -691,6 +735,10 @@ func (s *Service) forget() error {
 	if err := s.state.Reset(); err != nil {
 		return err
 	}
+	if err := s.forgetTeams(); err != nil {
+		return err
+	}
+	s.emit(EventChanged, nil)
 	s.update(func(st *Status) { *st = Status{} })
 	return nil
 }

@@ -69,6 +69,14 @@ func OpenState(path string) (*State, error) {
 			data_hash BLOB NOT NULL,
 			PRIMARY KEY (vault_id, item_id)
 		);
+		-- The checked logs of the member's teams. A computer never goes back to an older or another log than it has here.
+		CREATE TABLE IF NOT EXISTS team_log (
+			team_id TEXT NOT NULL,
+			seq     INTEGER NOT NULL,
+			body    BLOB NOT NULL,
+			sig     BLOB NOT NULL,
+			PRIMARY KEY (team_id, seq)
+		);
 		-- TuxShell 1.11's tables, for one vault only; see upgrade.
 		CREATE TABLE IF NOT EXISTS items (
 			item_id  TEXT PRIMARY KEY,
@@ -100,7 +108,7 @@ const (
 )
 
 const clearAll = `DELETE FROM links; DELETE FROM waiting; DELETE FROM remote; DELETE FROM meta;
-	DELETE FROM items; DELETE FROM pending;`
+	DELETE FROM items; DELETE FROM pending; DELETE FROM team_log;`
 
 // upgrade moves what TuxShell 1.11 stored (links of the one personal vault) into the tables that know the vault.
 // It also runs after someone went back to 1.11 and signed in there: what 1.11 wrote last is what counts then.
@@ -195,6 +203,12 @@ func (s vaultState) byItem(itemID string) (mapping, bool, error) {
 		return m, false, nil
 	}
 	return m, err == nil, err
+}
+
+// versionOf is the version of an item this computer has.
+func (s vaultState) versionOf(itemID string) (uint64, bool) {
+	m, ok, err := s.byItem(itemID)
+	return m.Version, ok && err == nil
 }
 
 // pinVault remembers the personal vault and the highest key generation seen for an account, and refuses another

@@ -159,7 +159,7 @@ type Team struct {
 	added   map[string]added // how each member came in, by account
 }
 
-// added is who signed a member in, and with which invite.
+// added is who signed a member in, and with which invite (none for the one who made the team).
 type added struct {
 	signer [32]byte // key fingerprint
 	invite string
@@ -348,7 +348,8 @@ func startTeam(s SignedRecord) (*Team, error) {
 		ID: base64.RawURLEncoding.EncodeToString(h[:]), Name: r.Name,
 		Members: map[string]TeamMember{r.By: {Account: r.By, Role: RoleOwner, EmailTag: r.EmailTag, EncKey: r.EncKey, SigKey: r.SigKey}},
 		Vaults:  map[string]TeamVault{},
-		hashes:  [][32]byte{h}, invites: map[string]bool{}, vaulted: map[string]bool{}, added: map[string]added{},
+		hashes:  [][32]byte{h}, invites: map[string]bool{}, vaulted: map[string]bool{},
+		added: map[string]added{r.By: {signer: keyFingerprint(r.SigKey)}},
 	}, nil
 }
 
