@@ -92,6 +92,11 @@
   </branding>
 
   <releases>
+    <release version="1.12.0" date="2026-12-28">
+      <description>
+        <p>Teams (beta): share vaults of hosts, snippets and tunnels with the people you work with, end-to-end encrypted. Everyone keeps their own login names and passwords, and you choose who can connect and who can edit. One account can be in the teams of several companies. Pasted text no longer passes hidden control characters to the terminal, and closing a host's last tab no longer ends the sessions of another host with the same address.</p>
+      </description>
+    </release>
     <release version="1.11.0" date="2026-12-26">
       <description>
         <p>Sync (beta) keeps your hosts, snippets, tunnels and saved layouts the same on every computer you sign in on. It is end-to-end encrypted, free for your own computers and off until you sign in; saved passwords and SSH keys never leave the computer. The app lock can also open with your computer's own login or fingerprint, and on macOS with Touch ID, and there it now locks when the screen locks.</p>

@@ -52,6 +52,15 @@ export function SetPassword(hostID: number, password: string): $CancellablePromi
 }
 
 /**
+ * SetTeamPassword is SetPassword for a team host. target is where the host
+ * connected when the user was shown it; if a teammate changed that, nothing is
+ * saved.
+ */
+export function SetTeamPassword(hostID: number, password: string, target: string): $CancellablePromise<void> {
+    return $Call.ByID(2461388054, hostID, password, target);
+}
+
+/**
  * Status reports whether the keyring works and how many passwords are saved.
  */
 export function Status(): $CancellablePromise<$models.Status> {

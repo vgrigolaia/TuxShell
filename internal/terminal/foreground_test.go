@@ -30,7 +30,7 @@ func TestParseSSH(t *testing.T) {
 
 func TestForegroundArgs(t *testing.T) {
 	svc := NewService(func(string, any) {}, nil, nil)
-	id, err := svc.start(exec.Command("sleep", "3"), 80, 24, visit{})
+	id, err := svc.start(exec.Command("sleep", "3"), 80, 24, visit{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

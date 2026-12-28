@@ -67,9 +67,11 @@ type ConnectOptions struct {
 
 // Passwords reads and saves host passwords: from 1Password or the keyring.
 type Passwords interface {
-	// Saved returns the host's password, or "" when it has none.
-	Saved(hostID int64) (string, error)
-	Save(hostID int64, password string) error
+	// Saved returns the host's password, or "" when it has none. target is the
+	// one being connected to (hosts.Book.Connect); it fails if the host has
+	// another one by now.
+	Saved(hostID int64, target string) (string, error)
+	Save(hostID int64, password, target string) error
 }
 
 type running struct {
@@ -81,7 +83,7 @@ type running struct {
 
 // Service opens remote desktops. Its exported methods are bound to the frontend.
 type Service struct {
-	store     *hosts.Store
+	hosts     hosts.Book
 	tunnels   tunneler
 	passwords Passwords
 	prefer    func() string
@@ -102,8 +104,8 @@ type tunneler interface {
 
 // NewService returns the RDP service. prefer says which FreeRDP client to use
 // ("auto", "x11" or "sdl").
-func NewService(store *hosts.Store, tunnels tunneler, passwords Passwords, prefer func() string, emit func(string, any)) *Service {
-	return &Service{store: store, tunnels: tunnels, passwords: passwords, prefer: prefer, emit: emit, sessions: map[string]*running{}}
+func NewService(book hosts.Book, tunnels tunneler, passwords Passwords, prefer func() string, emit func(string, any)) *Service {
+	return &Service{hosts: book, tunnels: tunnels, passwords: passwords, prefer: prefer, emit: emit, sessions: map[string]*running{}}
 }
 
 // ClientInfo says which FreeRDP is used, or how to install it.
@@ -137,6 +139,7 @@ func (s *Service) Client() ClientInfo {
 // prepared is a host ready to connect: tunnel open and certificate checked.
 type prepared struct {
 	host        hosts.Host
+	target      string // see hosts.Book.Connect
 	server      string
 	port        int
 	tunnel      *exec.Cmd
@@ -153,7 +156,7 @@ func (p *prepared) stop() {
 // prepare loads an RDP host, opens its SSH tunnel and checks its
 // certificate (a CertError asks the user; trust is a fingerprint they accepted).
 func (s *Service) prepare(ctx context.Context, hostID int64, trust string) (*prepared, error) {
-	h, err := s.store.Get(hostID)
+	h, target, err := s.hosts.Connect(hostID)
 	if err != nil {
 		return nil, err
 	}
@@ -164,19 +167,10 @@ func (s *Service) prepare(ctx context.Context, hostID int64, trust string) (*pre
 	if h.Protocol != hosts.ProtocolRDP {
 		return nil, errors.New("not a remote desktop host")
 	}
-	p := &prepared{host: h, server: h.Hostname, port: h.Port}
+	p := &prepared{host: h, target: target, server: h.Hostname, port: h.Port}
 
 	// Through a jump host: a local SSH tunnel to the desktop's port.
 	if h.ProxyJump != "" {
-		// A hop may name a saved SSH host rather than an ssh_config alias.
-		if list, err := s.store.List(); err == nil {
-			byName := map[string]hosts.Host{}
-			for _, x := range list {
-				byName[strings.ToLower(x.Name)] = x
-			}
-			h.ProxyJump = hosts.ResolveJump(h.Name, h.ProxyJump, byName)
-			p.host.ProxyJump = h.ProxyJump
-		}
 		local, err := freePort()
 		if err != nil {
 			return nil, err
@@ -207,7 +201,7 @@ func (s *Service) prepare(ctx context.Context, hostID int64, trust string) (*pre
 		case cert.Fingerprint == h.RDPCert:
 			p.fingerprint = cert.Fingerprint
 		case trust == cert.Fingerprint:
-			if err := s.store.SetRDPCert(h.ID, cert.Fingerprint); err != nil {
+			if err := s.hosts.SetRDPCert(h.ID, cert.Fingerprint, target); err != nil {
 				p.stop()
 				return nil, err
 			}
@@ -241,14 +235,14 @@ func (s *Service) Connect(ctx context.Context, hostID int64, opts ConnectOptions
 
 	password := opts.Password
 	if password == "" {
-		saved, err := s.passwords.Saved(h.ID)
+		saved, err := s.passwords.Saved(h.ID, p.target)
 		if err != nil {
 			stop()
 			return Session{}, err
 		}
 		password = saved
 	} else if opts.Remember {
-		if err := s.passwords.Save(h.ID, password); err != nil {
+		if err := s.passwords.Save(h.ID, password, p.target); err != nil {
 			stop()
 			return Session{}, err
 		}

@@ -82,6 +82,14 @@ class Layouts {
     prefs.setLayouts(this.list.filter((l) => l.name !== name))
   }
 
+  /** Hosts that moved to a team vault have new ids. */
+  replaceHosts(ids: Map<number, number>) {
+    if (!this.list.some((l) => l.tabs?.some((t) => t.panes?.some((p) => ids.has(p.hostId))))) return
+    prefs.setLayouts(
+      this.list.map((l) => ({ ...l, tabs: (l.tabs ?? []).map((t) => ({ ...t, panes: (t.panes ?? []).map((p) => ({ ...p, hostId: ids.get(p.hostId) ?? p.hostId })) })) })),
+    )
+  }
+
   /** Marks one layout to open at startup (on), or none. */
   setStartup(name: string, on: boolean) {
     prefs.setLayouts(this.list.map((l) => ({ ...l, startup: on && l.name === name })))
