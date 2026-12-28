@@ -59,6 +59,8 @@ Website: [tuxshell.io](https://tuxshell.io)
   type `user@host:port`. Open a result in a split.
 - **Sync (beta)**: your hosts, snippets, tunnels and layouts on every computer, end-to-end encrypted
   (see [Sync](#sync-beta)). Off until you sign in.
+- **Teams (beta)**: share vaults of hosts, snippets and tunnels with the people you work with, end-to-end
+  encrypted (see [Teams](#teams-beta)). Everyone keeps their own login names and passwords.
 - **Open several hosts at once**: in Ctrl+K or on Home, click hosts to select them (Tab in Ctrl+K,
   Shift+click for a range on Home), then *Open in split* (Enter) puts them side by side in one tab, ready
   for broadcast typing, or *Open as tabs* (Shift+Enter) gives each its own tab. Double-click or Enter on
@@ -191,24 +193,24 @@ Or download a package from the releases page and install it:
 
 ```sh
 # Fedora, RHEL, AlmaLinux, Rocky Linux
-sudo dnf install ./tuxshell-1.11.0-1.x86_64.rpm
+sudo dnf install ./tuxshell-1.12.0-1.x86_64.rpm
 
 # Debian, Ubuntu
-sudo apt install ./tuxshell_1.11.0-1_amd64.deb
+sudo apt install ./tuxshell_1.12.0-1_amd64.deb
 ```
 
 Or run the AppImage on any distribution:
 
 ```sh
-chmod +x TuxShell-1.11.0-x86_64.AppImage
-./TuxShell-1.11.0-x86_64.AppImage
+chmod +x TuxShell-1.12.0-x86_64.AppImage
+./TuxShell-1.12.0-x86_64.AppImage
 ```
 
 Or install the Flatpak on any distribution with [Flatpak and Flathub set up](https://flathub.org/setup).
 The GNOME runtime it needs is installed from Flathub along with it:
 
 ```sh
-flatpak install --user TuxShell-1.11.0-x86_64.flatpak
+flatpak install --user TuxShell-1.12.0-x86_64.flatpak
 flatpak run io.github.vgrigolaia.TuxShell
 ```
 
@@ -284,11 +286,31 @@ groups the same on every computer you sign in on. It's free for your own compute
   Besides the encrypted data, the service keeps your email address, when the account was made and how many
   items it holds. It doesn't store your password, your Secret Key or your IP address.
 
+## Teams (beta)
+
+With a Sync account you can create a team on the *Sync & Teams* page and share vaults of hosts, snippets and tunnels.
+
+- **End-to-end encrypted**, like Sync: the service can't read what's in a vault. It does see the team's name, who its
+  members are, their roles, which vaults they can open and the email address each of them uses in the team.
+- **Invite with a one-time code**, then compare a safety code with the person before you let them in. For each vault
+  you choose who can connect and who can also edit.
+- **Your logins stay yours.** Each person uses their own login name, password, key and password manager reference for
+  a team host; those never leave the computer. If a teammate changes where a host connects, TuxShell asks before it
+  uses them again.
+- **Leaving.** When someone is removed or loses access, the vaults they could open get a new key, and TuxShell drops
+  the team's hosts from their computer at the next sync. They may have kept a copy of what they could already see, so
+  also remove their access on the servers.
+- **Several companies.** One account can be in several teams, and you can add your work emails so each company invites
+  you at its own address.
+
+What the service stores is in the [privacy policy](https://tuxshell.io/privacy).
+
 ## Where your data lives
 
 | What | Where |
 |---|---|
 | Hosts | `~/.local/share/tuxshell/hosts.db` |
+| Team hosts (if you are in a team) | `~/.local/share/tuxshell/teams.db` |
 | Clipboard history (encrypted) | `~/.local/share/tuxshell/clipboard.db` |
 | Clipboard key | your system keyring, as "TuxShell" |
 | Preferences | `~/.config/tuxshell/settings.json` |
