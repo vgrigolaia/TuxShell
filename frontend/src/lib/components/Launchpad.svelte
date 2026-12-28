@@ -163,6 +163,7 @@
     const id = arrivals.open
     arrivals.open = ''
     query = ''
+    page = 'hosts'
     if (hostStore.vault(id)) pick(VAULT + id)
   })
   // Looking at a vault is seeing its new hosts; they stay marked meanwhile.
@@ -315,7 +316,7 @@
 
 <div class="flex min-h-0 min-w-0 flex-1 gap-2.5">
   <nav aria-label="Home" class="flex w-[232px] shrink-0 flex-col gap-1 rounded-panel border border-line bg-raised px-3.5 py-5">
-    {#each [['hosts', 'Hosts', 'server', hostStore.all.length], ['layouts', 'Layouts', 'tab', layouts.list.length], ['snippets', 'Snippets', 'code', snippets.all.length], ['tunnels', 'Tunnels', 'tunnel', tunnels.list.length], ['history', 'History', 'clock', 0], ['sync', 'Sync & Teams', 'cloud', 0]] as const as [id, name, icon, count] (id)}
+    {#each [['hosts', 'Hosts', 'server', hostStore.all.length && hostStore.counted], ['layouts', 'Layouts', 'tab', layouts.list.length], ['snippets', 'Snippets', 'code', snippets.all.length], ['tunnels', 'Tunnels', 'tunnel', tunnels.list.length], ['history', 'History', 'clock', 0], ['sync', 'Sync & Teams', 'cloud', 0]] as const as [id, name, icon, count] (id)}
       <button
         class="flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium {page === id ? 'bg-panel text-fg shadow-sm' : 'text-text hover:bg-panel/60'}"
         aria-current={page === id ? 'page' : undefined}
@@ -419,7 +420,7 @@
     {#if hostStore.all.length || hostStore.sections.length}
       <div role="radiogroup" aria-label="Group" class="flex flex-wrap gap-2">
         <button role="radio" aria-checked={group === null} data-chip="" class="{chip} {group === null ? 'bg-fg text-panel' : 'chip-off'}" onclick={() => pick(null)}>
-          All {hostStore.all.length}
+          All {hostStore.counted}
         </button>
         {#if hostStore.favorites.size}
           {@const favCount = groups.filter((g) => hostStore.favorites.has(g.name)).reduce((n, g) => n + g.hosts.length, 0)}

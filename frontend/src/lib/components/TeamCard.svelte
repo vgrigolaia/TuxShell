@@ -341,7 +341,7 @@
             onclick={() => (listed = listed === v.id ? '' : v.id)}
           >
             <span class="truncate text-sm font-semibold">{v.name}</span>
-            <span class="shrink-0 text-xs text-muted">{hostsIn(v.id)} {hostsIn(v.id) === 1 ? 'host' : 'hosts'}</span>
+            <span class="shrink-0 rounded-full bg-hop px-2 py-0.5 text-[11px] font-semibold text-muted">{hostsIn(v.id)} {hostsIn(v.id) === 1 ? 'host' : 'hosts'}</span>
             <span class="shrink-0 text-subtle transition-transform {listed === v.id ? 'rotate-90' : ''}"><Icon name="chevron" size={11} /></span>
           </button>
           <span class="text-xs {v.lastError ? 'text-warning' : 'text-subtle'}">{cloudSync.progress?.vaultId === v.id ? progressText(cloudSync.progress) : v.lastError || (v.lastSync ? `synced ${syncedAgo(v.lastSync, Date.now())}` : 'not synced yet')}</span>
@@ -374,6 +374,7 @@
     <ul class="mt-1.5 divide-y divide-line rounded-xl border border-line bg-panel">
       {#each members as m (m.account)}
         <li class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2.5">
+          <span class="grid size-8 shrink-0 place-items-center rounded-full bg-accent-chip text-xs font-bold text-accent-ink uppercase" aria-hidden="true">{m.email.charAt(0) || '?'}</span>
           <span class="min-w-0 flex-1 truncate text-sm">
             {#if m.email}{m.email}{:else}<span class="text-warning">Email not confirmed by the team's log</span>{/if}{#if m.me}<span class="ml-1.5 text-subtle">(you)</span>{/if}
           </span>
@@ -403,6 +404,7 @@
       {/each}
       {#each invites.filter((i) => !i.asked) as i (i.id)}
         <li class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2.5">
+          <span class="grid size-8 shrink-0 place-items-center rounded-full border border-dashed border-strong text-xs font-bold text-subtle uppercase" aria-hidden="true">{i.email.charAt(0) || '?'}</span>
           <span class="min-w-0 flex-1 truncate text-sm text-muted">{i.email}</span>
           <span class="text-xs {i.problem ? 'text-warning' : 'text-subtle'}">{i.problem || `invited · until ${day(i.expires)}`}</span>
           <button class={iconButton} aria-label="Cancel the invite for {i.email}" title="Cancel invite" disabled={teams.busy} onclick={() => answer(() => TeamService.CancelInvite(team.id, i.id))}><Icon name="x" size={14} /></button>

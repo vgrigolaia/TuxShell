@@ -329,7 +329,10 @@
   const markAbove = (i: number) => gdrag?.moved && gdrag.slot === i && i !== gdrag.from && i !== gdrag.from + 1
   const markBelow = (i: number) => gdrag?.moved && i === visible.length - 1 && gdrag.slot === visible.length && gdrag.from !== visible.length - 1
   const up = $derived(hostStatus.upCount(hostStore.all.map((h) => h.id)))
-  const count = $derived(`${hostStore.all.length}${up ? ` · ${up} up` : ''}`)
+  const upText = $derived(up ? ` · ${up} up` : '')
+  const count = $derived(`${hostStore.counted}${upText}`)
+  // The panel is narrow: "165+12", with the words in the tooltip.
+  const shortCount = $derived(`${hostStore.list.length}${hostStore.team.length ? `+${hostStore.team.length}` : ''}${upText}`)
   // Hosts with a running session in some pane.
   const open = $derived(new Set(workspace.panes.filter((p) => p.source.kind === 'host' && !p.exited).map((p) => (p.source as { hostId: number }).hostId)))
   const selectLabel = $derived(hostStore.writable.length ? 'Select hosts to share or delete' : 'Select hosts to delete')
@@ -463,7 +466,7 @@
   <!-- The buttons keep their size; on a narrow panel the count gives way. -->
   <div class="flex items-center gap-1 px-1">
     <h2 class="shrink-0 font-display text-[15px] font-semibold">Hosts</h2>
-    <span class="mr-auto min-w-0 truncate pl-0.5 font-mono text-[11px] whitespace-nowrap text-subtle" title={count}>{count}</span>
+    <span class="mr-auto min-w-0 truncate pl-0.5 font-mono text-[11px] whitespace-nowrap text-subtle" title={count}>{shortCount}</span>
     {#if hostStore.list.length > 0}
       <button
         class="grid size-6 shrink-0 place-items-center rounded-md {selecting ? 'bg-accent-chip text-accent-ink' : 'text-subtle hover:bg-raised hover:text-fg'}"

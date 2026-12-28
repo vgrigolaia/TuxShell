@@ -22,6 +22,8 @@ All notable changes to TuxShell are listed here. Versions follow
 - Teams: *Copy to vault* and *Move to vault* are now *Share with team* and *Move to team*, and the window says that the
   team gets its own copy.
 - Home shows the hosts of a team vault under their groups.
+- Host counts say how many are yours and how many your teams', such as *165 + 12 team*.
+- Dropdowns look the same everywhere, instead of the grey system ones.
 - Coming back to the TuxShell window syncs right away, at most once a minute.
 
 ## [1.12.0] - 2026-12-28

@@ -92,6 +92,8 @@ class HostStore {
   vaults = $state<VaultInfo[]>([])
   /** Everything that can be connected to. */
   all = $derived<Host[]>([...this.list, ...this.team])
+  /** How many: the user's own, and those of teams apart, since a shared host is there as the team's copy too. */
+  counted = $derived(this.team.length ? `${this.list.length} + ${this.team.length} team` : `${this.list.length}`)
   /** Vaults the user may change. */
   writable = $derived(this.vaults.filter((v) => !v.readOnly))
   sections = $derived.by<VaultSection[]>(() =>
