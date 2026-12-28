@@ -4,20 +4,27 @@
 import * as HistoryService from "./historyservice.js";
 import * as Service from "./service.js";
 import * as SnippetService from "./snippetservice.js";
+import * as TeamHostService from "./teamhostservice.js";
 export {
     HistoryService,
     Service,
-    SnippetService
+    SnippetService,
+    TeamHostService
 };
 
 export type {
     Folder,
     Gateway,
     Host,
+    Own,
     RDP,
     RemoteApp,
+    SharedHost,
+    SharedRDP,
     Snippet,
+    TeamHost,
     Tunnel,
     USBDevice,
+    VaultInfo,
     Visit
 } from "./models.js";
