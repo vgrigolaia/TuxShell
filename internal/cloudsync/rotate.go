@@ -15,7 +15,8 @@ import (
 // ones. The commit swaps items, keys, head and log record in at once. Until then the old copy is the one that counts,
 // so stopping anywhere is harmless and any admin's computer can start over.
 
-// What to do with items last changed by someone who may not write anymore, in a version this computer never took in.
+// What to do with items last changed by someone who may not write anymore, in a version this computer never took in,
+// and with damaged ones (these can't be kept).
 // Their signature shows who wrote them, but not that it was before they lost access: with the service's help they
 // could still be adding things.
 const (
@@ -208,8 +209,8 @@ func (r *rotation) pull(ctx context.Context) ([]RemoteItem, error) {
 	return out, nil
 }
 
-// open returns the content of an item. ask is true for one the admin has to decide about; plain is nil then if nobody
-// who ever could write to the vault signed it.
+// open returns the content of an item. ask is true for one the admin has to decide about; plain is nil then if it's
+// damaged, or nobody who ever could write to the vault signed it.
 func (r *rotation) open(e *Engine, it RemoteItem) (plain []byte, ask bool, err error) {
 	v := e.Vault
 	if it.KeyGen > v.KeyGen {
@@ -220,27 +221,25 @@ func (r *rotation) open(e *Engine, it RemoteItem) (plain []byte, ask bool, err e
 		return nil, false, fmt.Errorf("%w: %w", ErrServerData, err)
 	}
 	ref := e2e.ItemRef{VaultID: v.ID, ItemID: it.ID, Version: it.Version, KeyGen: it.KeyGen}
+	left := false
 	plain, _, err = v.Team.OpenItem(v.Key, ref, raw)
-	if err == nil {
-		return plain, false, nil
-	}
-	if !errors.Is(err, e2e.ErrNotWriter) {
-		return nil, false, fmt.Errorf("%w: %w", ErrServerData, err)
-	}
-	plain, _, err = v.Team.OpenLeftItem(v.Key, ref, raw)
 	if errors.Is(err, e2e.ErrNotWriter) {
-		return nil, true, nil
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("%w: %w", ErrServerData, err)
+		left = true
+		plain, _, err = v.Team.OpenLeftItem(v.Key, ref, raw)
 	}
 	var env envelope
-	if err := json.Unmarshal(plain, &env); err != nil {
+	if err != nil || json.Unmarshal(plain, &env) != nil {
 		return nil, true, nil
 	}
 	m, known, err := e.links().byItem(it.ID)
 	if err != nil {
 		return nil, false, err
+	}
+	if known && !env.Deleted && m.Kind != env.Kind {
+		return nil, true, nil
+	}
+	if !left {
+		return plain, false, nil
 	}
 	if env.Deleted {
 		return plain, known, nil // of something this computer doesn't have: nothing to lose
@@ -390,7 +389,7 @@ func (s *Service) changeStaleKeys(ctx context.Context, c *Client, sess *Session,
 	did := false
 	for _, team := range ids {
 		for _, id := range s.staleVaults(sess, team) {
-			if err, ok := synced[id]; !ok || err != nil || time.Since(s.keyTried[id]) < keyRetry {
+			if err, ok := synced[id]; !ok || !wentThrough(err) || time.Since(s.keyTried[id]) < keyRetry {
 				continue
 			}
 			s.noteKeyTry(id)

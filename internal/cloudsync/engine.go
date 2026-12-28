@@ -38,6 +38,8 @@ type Engine struct {
 	// held has the items whose author may not write to the team vault (anymore). They wait until a writer signs them
 	// again, and aren't changed from here meanwhile.
 	held map[string]bool
+	// damaged counts the held items that nobody can read, see DamagedError.
+	damaged int
 	// same: the item apply just took has the content this computer already had (sealed again with a new vault key).
 	same bool
 }
@@ -76,6 +78,21 @@ func (e *MassDeleteError) Error() string {
 	return fmt.Sprintf("%d of %d synced %s records were deleted on this computer", e.Count, e.Total, e.Kind)
 }
 
+// errDamaged is an item of a team vault that isn't a readable record signed by who it says. Any writer can leave one,
+// so it must not stop the vault for the others. (In the personal vault only the service could, and there sync stops.)
+var errDamaged = errors.New("sync: damaged item")
+
+// DamagedError means a team vault synced, except for this many damaged items. This computer keeps what it had of them.
+type DamagedError struct{ Count int }
+
+func (e *DamagedError) Error() string { return fmt.Sprintf("%d damaged records", e.Count) }
+
+// wentThrough reports whether a vault's sync went through, with or without damaged items.
+func wentThrough(err error) bool {
+	var d *DamagedError
+	return err == nil || errors.As(err, &d)
+}
+
 // readier is implemented by a Local that can't always sync every kind (settings that couldn't be read).
 type readier interface{ Ready(kind string) bool }
 
@@ -86,6 +103,16 @@ func (e *Engine) ready(kind string) bool {
 
 // Sync pulls remote changes, then pushes local ones. A push that races with another computer pulls again.
 func (e *Engine) Sync(ctx context.Context) error {
+	if err := e.sync(ctx); err != nil {
+		return err
+	}
+	if e.damaged > 0 {
+		return &DamagedError{e.damaged}
+	}
+	return nil
+}
+
+func (e *Engine) sync(ctx context.Context) error {
 	e.Applied = 0
 	v := e.Vault
 	if v.ID == "" {
@@ -284,22 +311,26 @@ func (e *Engine) pull(ctx context.Context) error {
 		order  int
 	}
 	all := make([]change, 0, len(byID))
-	e.held = map[string]bool{}
+	e.held, e.damaged = map[string]bool{}, 0
 	for _, it := range byID {
 		c := change{it: it}
 		c.env, c.author, err = e.open(it)
 		notWriter := errors.Is(err, e2e.ErrNotWriter)
-		if err != nil && !notWriter {
+		damaged := errors.Is(err, errDamaged)
+		if err != nil && !notWriter && !damaged {
 			return fmt.Errorf("item %s: %w: %w", it.ID, ErrServerData, err)
 		}
 		raw, _ := b64.DecodeString(it.Data) // decoded fine in open
 		if err := e.State.putRemote(v.ID, entryOf(it.ID, it.Version, it.KeyGen, raw)); err != nil {
 			return err
 		}
-		if notWriter {
+		if notWriter || damaged {
 			// Left by someone who was removed, or by someone this computer's log doesn't know yet, or a forgery.
 			if v, ok := e.links().versionOf(it.ID); !ok || v < it.Version {
 				e.held[it.ID] = true
+				if damaged {
+					e.damaged++
+				}
 				if err := e.links().setPending(it); err != nil {
 					return err
 				}
@@ -325,6 +356,12 @@ func (e *Engine) pull(ctx context.Context) error {
 		}
 		switch {
 		case errors.Is(err, ErrSkip):
+			// In a team, what is here of it can't be sent either: the newer version would refuse it on every sync.
+			e.held[c.it.ID] = e.Vault.Team != nil
+			err = e.links().setPending(c.it)
+		case errors.Is(err, errDamaged):
+			e.held[c.it.ID] = true
+			e.damaged++
 			err = e.links().setPending(c.it)
 		case err == nil:
 			err = e.links().dropPending(c.it.ID)
@@ -396,7 +433,7 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 	editedHere := !e.Vault.ReadOnly && exists && cur != nil && hashOf(cur) != m.Hash
 
 	if env.Deleted {
-		if known && m.Kind != env.Kind {
+		if known && m.Kind != env.Kind && e.Vault.Team == nil { // in a team: a damaged item was cleaned up by someone who never had it
 			return fmt.Errorf("%w: a deletion changed kind", ErrServerData)
 		}
 		if known && !e.ready(m.Kind) {
@@ -412,6 +449,9 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 	}
 
 	if known && m.Kind != env.Kind {
+		if e.Vault.Team != nil {
+			return fmt.Errorf("%w: it changed kind", errDamaged)
+		}
 		return errors.New("item changed kind")
 	}
 	if known && m.Version > 0 && hashOf(env.Data) == m.Hash && (!e.Vault.ReadOnly || (exists && cur != nil && hashOf(cur) == m.Hash)) {
@@ -534,7 +574,7 @@ func (e *Engine) ref(itemID string, version uint64) e2e.ItemRef {
 	return e2e.ItemRef{VaultID: v.ID, ItemID: itemID, Version: version, KeyGen: v.KeyGen}
 }
 
-// open decrypts an item. In a team vault it also returns the account that signed it.
+// open decrypts an item. In a team vault it also returns the account that signed it; errDamaged means it can't be read.
 func (e *Engine) open(it RemoteItem) (envelope, string, error) {
 	var env envelope
 	raw, err := b64.DecodeString(it.Data)
@@ -548,17 +588,20 @@ func (e *Engine) open(it RemoteItem) (envelope, string, error) {
 	if it.KeyGen != v.KeyGen {
 		return env, "", errors.New("item uses another key generation")
 	}
-	var plain []byte
-	author := ""
-	if v.Team != nil {
-		plain, author, err = v.Team.OpenItem(v.Key, e.ref(it.ID, it.Version), raw)
-	} else {
-		plain, err = e2e.OpenItem(v.Key, e.ref(it.ID, it.Version), raw)
+	if v.Team == nil {
+		plain, err := e2e.OpenItem(v.Key, e.ref(it.ID, it.Version), raw)
+		if err != nil {
+			return env, "", err
+		}
+		return env, "", json.Unmarshal(plain, &env)
 	}
-	if err != nil {
-		return env, author, err
+	plain, author, err := v.Team.OpenItem(v.Key, e.ref(it.ID, it.Version), raw)
+	if err == nil {
+		err = json.Unmarshal(plain, &env)
 	}
-	err = json.Unmarshal(plain, &env)
+	if err != nil && !errors.Is(err, e2e.ErrNotWriter) {
+		err = fmt.Errorf("%w: %w", errDamaged, err)
+	}
 	return env, author, err
 }
 

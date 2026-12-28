@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 )
 
@@ -224,6 +225,12 @@ func (h SharedHost) target(ownUser string, byName map[string]Host) string {
 	if h.Protocol == ProtocolRDP {
 		if h.RDP.Domain != "" {
 			b.WriteString(" domain " + h.RDP.Domain)
+		}
+		if a := h.RDP.RemoteApp; a.Program != "" { // the login starts it
+			b.WriteString(" app " + strconv.Quote(a.Program))
+			if a.Args != "" {
+				b.WriteString(" with " + strconv.Quote(a.Args))
+			}
 		}
 		if h.RDP.GatewayHost != "" {
 			b.WriteString(" gateway " + h.RDP.GatewayDomain + `\` + Address(Host{Hostname: strings.ToLower(h.RDP.GatewayHost), Port: h.RDP.GatewayPort}))

@@ -273,11 +273,11 @@
       {@const l = left}
       <div role="alert" class="mt-4 rounded-xl border border-warning/50 bg-warning/10 p-4">
         <p class="text-sm font-semibold">
-          {l.count === 1 ? 'One record' : `${l.count} records`} in {l.name} {l.count === 1 ? 'was' : 'were'} last changed by someone who lost access
+          {l.count === 1 ? 'One record' : `${l.count} records`} in {l.name} {l.count === 1 ? 'was' : 'were'} last changed by someone who lost access, or {l.count === 1 ? 'is' : 'are'} damaged
         </p>
         <p class="mt-0.5 text-xs text-muted">
           This computer didn't see the {l.count === 1 ? 'change' : 'changes'} while they still had access, so TuxShell can't tell whether {l.count === 1 ? 'it was' : 'they were'} made before or after. Keep
-          {l.count === 1 ? 'it' : 'them'} if you expected changes from them; otherwise go back to what this computer has. New hosts from them are then deleted.
+          {l.count === 1 ? 'it' : 'them'} if you expected changes from them; otherwise go back to what this computer has. New hosts from them are then deleted. Damaged records can't be kept.
         </p>
         <div class="mt-2.5 flex flex-wrap gap-2">
           <button class={small} disabled={teams.busy} onclick={() => changeKey(l, 'drop')}>Go back to this computer's version</button>
