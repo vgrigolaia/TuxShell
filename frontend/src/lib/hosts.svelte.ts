@@ -33,7 +33,7 @@ export interface SaveError {
 }
 
 /** An empty host for a team vault. */
-export const emptyTeamHost = (vaultId: string): TeamHost => ({ ...emptyHost(), vaultId, target: '', changed: false, before: '', changedBy: '', sharedUser: '', ownUser: '', new: false })
+export const emptyTeamHost = (vaultId: string): TeamHost => ({ ...emptyHost(), vaultId, target: '', changed: false, before: '', changedBy: '', addedBy: '', sharedUser: '', ownUser: '', new: false })
 
 export const emptyHost = (): Host => ({
   id: 0,

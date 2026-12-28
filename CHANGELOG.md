@@ -13,6 +13,7 @@ All notable changes to TuxShell are listed here. Versions follow
   hosts* in the hosts panel. Hosts that can't be shared, such as ones the team already has, are left out and listed.
 - Teams: a message says when teammates shared new hosts, with *Show*; the vault shows how many are new until you looked.
 - Teams: *New group* can make the group in a team vault, and each group of a vault has its own + for a new host.
+- Teams: click a vault on the team's card to see its hosts, who shared them, and only the ones you shared.
 - Sync shows how many records went up or down and how many are left, also per team vault.
 
 ### Changed

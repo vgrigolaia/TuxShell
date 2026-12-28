@@ -33,6 +33,7 @@
     new: false,
     before: '',
     changedBy: '',
+    addedBy: '',
     ownUser: '',
     ...host,
     sharedUser: '',

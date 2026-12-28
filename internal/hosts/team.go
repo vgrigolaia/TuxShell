@@ -68,6 +68,9 @@ type TeamHost struct {
 	Before string `json:"before"`
 	// ChangedBy is the account that last changed the shared part, "" if it was changed here and not synced yet.
 	ChangedBy string `json:"changedBy"`
+	// AddedBy is the account that shared it, "" if it was shared here and not synced yet. A computer that joined later
+	// only knows who had changed it last by then.
+	AddedBy string `json:"addedBy"`
 	// SharedUser is the team's default login name and OwnUser the member's own; Host has the one that counts.
 	SharedUser string `json:"sharedUser"`
 	OwnUser    string `json:"ownUser"`
@@ -151,6 +154,9 @@ var teamMigrations = []string{
 	);`,
 	// is_new: a teammate shared it and the member hasn't been shown it yet.
 	`ALTER TABLE hosts ADD COLUMN is_new INTEGER NOT NULL DEFAULT 0;`,
+	// added_by: account of who shared it, as far as this computer saw: the author of the first version that came here.
+	`ALTER TABLE hosts ADD COLUMN added_by TEXT NOT NULL DEFAULT '';
+	UPDATE hosts SET added_by = changed_by;`,
 }
 
 // OpenTeams opens (creating if needed) the team hosts file.
@@ -250,7 +256,7 @@ type querier interface {
 
 // list reads the hosts of one vault, or of all when vaultID is "".
 func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
-	rows, err := q.Query(`SELECT h.id, h.vault_id, h.shared, h.changed_by, h.is_new, o.settings, COALESCE(o.password_saved, 0), COALESCE(o.rdp_cert, ''), COALESCE(o.target, '')
+	rows, err := q.Query(`SELECT h.id, h.vault_id, h.shared, h.changed_by, h.added_by, h.is_new, o.settings, COALESCE(o.password_saved, 0), COALESCE(o.rdp_cert, ''), COALESCE(o.target, '')
 		FROM hosts h LEFT JOIN own o ON o.host_id = h.id WHERE ?1 = '' OR h.vault_id = ?1
 		ORDER BY h.vault_id, h.grp = '', h.grp COLLATE NOCASE, h.name`, vaultID)
 	if err != nil {
@@ -264,7 +270,7 @@ func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
 		own          *Own
 		saved        bool
 		cert, target string
-		by           string
+		by, added    string
 		isNew        bool
 	}
 	var all []row
@@ -273,7 +279,7 @@ func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
 		var r row
 		var shared string
 		var own sql.NullString
-		if err := rows.Scan(&r.id, &r.vault, &shared, &r.by, &r.isNew, &own, &r.saved, &r.cert, &r.target); err != nil {
+		if err := rows.Scan(&r.id, &r.vault, &shared, &r.by, &r.added, &r.isNew, &own, &r.saved, &r.cert, &r.target); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(shared), &r.shared); err != nil {
@@ -296,7 +302,7 @@ func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
 	}
 	out := make([]TeamHost, 0, len(all))
 	for _, r := range all {
-		t := TeamHost{VaultID: r.vault, ChangedBy: r.by, SharedUser: r.shared.User, New: r.isNew, vault: byVault[r.vault]}
+		t := TeamHost{VaultID: r.vault, ChangedBy: r.by, AddedBy: r.added, SharedUser: r.shared.User, New: r.isNew, vault: byVault[r.vault]}
 		if r.own == nil {
 			t.Host = r.shared.host()
 			t.Target = r.shared.target("", byVault[r.vault])
