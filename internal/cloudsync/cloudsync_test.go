@@ -44,7 +44,7 @@ func newComputer(t *testing.T, url, email string, sk e2e.SecretKey) *computer {
 		t.Fatal(err)
 	}
 	prefs := settings.NewService(filepath.Join(dir, "settings.json"))
-	return &computer{store: store, prefs: prefs, engine: &Engine{Client: c, Session: s, State: st, Local: AppLocal{Store: store, Settings: prefs}}}
+	return &computer{store: store, prefs: prefs, engine: &Engine{Client: c, Session: s, Vault: s.Personal, State: st, Local: AppLocal{Store: store, Settings: prefs}}}
 }
 
 func (c *computer) sync(t *testing.T) {

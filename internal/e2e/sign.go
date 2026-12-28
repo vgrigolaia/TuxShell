@@ -73,6 +73,15 @@ func (s signer) sign(purpose string, msg []byte) ([]byte, error) {
 	return append(out, mlSig...), nil
 }
 
+// validSigningKey reports whether b is a signing public key this version can use.
+func validSigningKey(b []byte) bool {
+	if len(b) != SigningPublicKeySize || b[0] != sigV1 {
+		return false
+	}
+	_, err := mldsa.NewPublicKey(mldsa.MLDSA65(), b[1+ed25519.PublicKeySize:])
+	return err == nil
+}
+
 // Verify checks a hybrid signature made by Identity.Sign with the same purpose.
 func Verify(signingPublicKey []byte, purpose string, msg, sig []byte) error {
 	if len(signingPublicKey) != SigningPublicKeySize || signingPublicKey[0] != sigV1 ||

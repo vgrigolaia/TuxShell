@@ -5,6 +5,27 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- Teams (beta, *Sync & Teams*): shared vaults of hosts, snippets and tunnels, end-to-end encrypted. Invite people
+  with a one-time code, compare a safety code before letting them in, and choose per vault who can connect and who
+  can edit. Copy or move your own hosts to a vault from their right-click menu.
+- Each person keeps their own login name, password, key and password manager reference for a team host; they never
+  leave the computer. If a teammate changes where a host connects, TuxShell asks before it uses them again.
+- Removing someone from a team, or taking away access, gives the vaults they could open a new key, and their computers
+  drop the team's hosts at the next sync. Members can leave, and the owner can hand the team over or delete it.
+- One account can be in the teams of several companies at once; each team sees only its own members and vaults.
+- Add your work emails to your account (*Sync & Teams → Account*), so each company can invite you at its own address.
+  Its team sees only that address, and you still sign in with your own.
+
+### Fixed
+
+- Pasted text and snippets no longer pass control characters to the terminal. Hidden ones could run a command before
+  you pressed Enter.
+- Closing the last tab of a host no longer ends the sessions of another saved host with the same address.
+- Opening a split view no longer makes its terminals compete for the graphics card, which could stall the window
+  for a moment.
+
 ## [1.11.0] - 2026-12-26
 
 ### Added

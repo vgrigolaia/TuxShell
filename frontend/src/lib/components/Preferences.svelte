@@ -135,7 +135,7 @@
   const g = $derived(prefs.value.terminal)
   const setP = (patch: Partial<Profile>) => prefs.updateProfile(editing, patch)
   const editingName = $derived(editing === DEFAULT_PROFILE ? 'Default' : (prefs.value.profiles?.find((p) => p.id === editing)?.name ?? 'Default'))
-  const hostsUsing = (pid: string) => hostStore.list.filter((h) => (h.profile || DEFAULT_PROFILE) === pid).length
+  const hostsUsing = (pid: string) => hostStore.all.filter((h) => (h.profile || DEFAULT_PROFILE) === pid).length
 
   let bgError = $state('')
   async function chooseBackground() {

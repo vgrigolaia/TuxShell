@@ -81,6 +81,7 @@ type answer struct {
 type session struct {
 	id     string
 	hostID int64
+	target string // see Manager.Target
 	pid    atomic.Int64
 	done   chan struct{}
 
@@ -94,7 +95,7 @@ type session struct {
 // frontend: only Go code may start it or prepare sessions (Start chooses the
 // program ssh runs). The frontend gets Service.
 type Manager struct {
-	hosts   *hosts.Store
+	hosts   hosts.Book
 	secrets *secrets.Store
 	enabled func() bool
 	emit    func(name string, data any)
@@ -117,9 +118,9 @@ type Vault interface {
 func UseVault(m *Manager, v Vault) { m.vault = v }
 
 // New returns a manager. Start must be called before sessions use it.
-func New(store *hosts.Store, sec *secrets.Store, enabled func() bool, emit func(string, any)) *Manager {
+func New(book hosts.Book, sec *secrets.Store, enabled func() bool, emit func(string, any)) *Manager {
 	return &Manager{
-		hosts: store, secrets: sec, enabled: enabled, emit: emit,
+		hosts: book, secrets: sec, enabled: enabled, emit: emit,
 		sessions: map[string]*session{}, pending: map[string]chan answer{},
 	}
 }
@@ -155,16 +156,29 @@ func (s *Manager) Service() *Service { return &Service{m: s} }
 // ServiceShutdown stops the askpass server when the app quits.
 func (s *Service) ServiceShutdown() error { return s.m.Close() }
 
+// Target returns where a team host connects ("" for the user's own hosts). Ask
+// before building ssh's command: a password is then only ever given to a
+// session for the target it was saved for, also if a teammate changes the host
+// while the session is starting or open.
+func (s *Manager) Target(hostID int64) string {
+	_, target, err := s.hosts.Lookup(hostID)
+	if err != nil {
+		return ""
+	}
+	return target
+}
+
 // Begin prepares a terminal session for a saved host. It returns the extra
 // environment for its ssh (nil when it doesn't take part), a function to call
-// with ssh's PID once it runs, and one to call when the session ends.
-func (s *Manager) Begin(sessionID string, hostID int64) (env []string, started func(pid int), end func()) {
+// with ssh's PID once it runs, and one to call when the session ends. target is
+// Target's answer from before ssh's command was built.
+func (s *Manager) Begin(sessionID string, hostID int64, target string) (env []string, started func(pid int), end func()) {
 	noop := func() {}
 	if s.server == nil || !s.takesPart(hostID) {
 		return nil, func(int) {}, noop
 	}
 	token := randomID()
-	sess := &session{id: sessionID, hostID: hostID, done: make(chan struct{})}
+	sess := &session{id: sessionID, hostID: hostID, target: target, done: make(chan struct{})}
 	s.mu.Lock()
 	s.sessions[token] = sess
 	s.mu.Unlock()
@@ -211,9 +225,13 @@ func (s *Manager) handle(req askpass.Request) askpass.Reply {
 	if pid := sess.pid.Load(); pid == 0 || int64(req.ParentPID) != pid {
 		return tty
 	}
-	h, err := s.hosts.Get(sess.hostID)
+	h, target, err := s.hosts.Lookup(sess.hostID)
 	if err != nil {
 		return tty
+	}
+	if target != sess.target {
+		// This ssh was started for another target than the host has now.
+		h.PasswordRef, h.PasswordSaved = "", false
 	}
 	fromVault := h.PasswordRef != "" && s.vault != nil
 	if !s.enabled() && !fromVault {
@@ -248,13 +266,13 @@ func (s *Manager) handle(req askpass.Request) askpass.Reply {
 	a, ok := s.ask(sess, PasswordRequest{
 		SessionID: sess.id, HostName: h.Name, Prompt: strings.TrimSpace(req.Prompt),
 		SavedFailed: last == "saved", VaultFailed: last == "vault", VaultError: vaultErr, Vault: vaultName(h.PasswordRef),
-		CanSave: s.enabled() && s.secrets.Available(),
+		CanSave: s.enabled() && s.secrets.Available() && target == sess.target,
 	})
 	if !ok || a.cancel {
 		return askpass.Reply{Action: askpass.ActionCancel}
 	}
 	if a.remember && s.enabled() {
-		if err := s.save(h.ID, a.password); err != nil {
+		if err := s.save(h.ID, a.password, sess.target); err != nil {
 			log.Printf("saving the password for host %d: %v", h.ID, err)
 			sess.setLast("typed")
 		} else {
@@ -328,72 +346,84 @@ func (s *Manager) cancelRequest(requestID string) error {
 	return s.reply(requestID, answer{cancel: true})
 }
 
-func (s *Manager) save(hostID int64, password string) error {
+// save keeps a password for a host; target as in hosts.Book.SetPasswordSaved.
+func (s *Manager) save(hostID int64, password, target string) error {
 	if err := s.secrets.Set(hostID, password); err != nil {
 		return err
 	}
-	return s.hosts.SetPasswordSaved(hostID, true)
+	if err := s.hosts.SetPasswordSaved(hostID, true, target); err != nil {
+		// Don't leave it in the keyring for a target it wasn't typed for.
+		s.forget(hostID)
+		return err
+	}
+	return nil
 }
 
 func (s *Manager) forget(hostID int64) {
 	if err := s.secrets.Delete(hostID); err != nil {
 		log.Printf("removing the password for host %d: %v", hostID, err)
 	}
-	_ = s.hosts.SetPasswordSaved(hostID, false)
+	_ = s.hosts.SetPasswordSaved(hostID, false, "")
 }
 
-func (s *Manager) setPassword(hostID int64, password string) error {
+func (s *Manager) setPassword(hostID int64, password, target string) error {
 	if !s.enabled() {
 		return ErrDisabled
 	}
 	if _, err := s.hosts.Get(hostID); err != nil {
 		return err
 	}
-	return s.save(hostID, password)
+	return s.save(hostID, password, target)
 }
 
 func (s *Manager) clearPassword(hostID int64) error {
 	if err := s.secrets.Delete(hostID); err != nil {
 		return err
 	}
-	return s.hosts.SetPasswordSaved(hostID, false)
+	return s.hosts.SetPasswordSaved(hostID, false, "")
 }
 
 func (s *Manager) status() (Status, error) {
-	list, err := s.hosts.List()
+	ids, err := s.hosts.SavedPasswords()
 	if err != nil {
 		return Status{}, err
 	}
-	st := Status{Available: s.secrets.Available()}
-	for _, h := range list {
-		if h.PasswordSaved {
-			st.Saved++
-		}
-	}
-	return st, nil
+	return Status{Available: s.secrets.Available(), Saved: len(ids)}, nil
 }
 
 func (s *Manager) forgetAll() (int, error) {
-	list, err := s.hosts.List()
+	ids, err := s.hosts.SavedPasswords()
 	if err != nil {
 		return 0, err
 	}
-	n := 0
-	for _, h := range list {
-		if !h.PasswordSaved {
-			continue
-		}
-		if err := s.clearPassword(h.ID); err != nil {
+	for n, id := range ids {
+		if err := s.clearPassword(id); err != nil {
 			return n, err
 		}
-		n++
 	}
-	return n, nil
+	return len(ids), nil
 }
 
 // SavePassword saves a password for a host, e.g. from an imported file. The
-// caller checks that saving passwords is on.
-func (s *Manager) SavePassword(hostID int64, password string) error { return s.save(hostID, password) }
+// caller checks that saving passwords is on. target is "" for the user's own
+// hosts, else the team host's target the password was typed for.
+func (s *Manager) SavePassword(hostID int64, password, target string) error {
+	return s.save(hostID, password, target)
+}
+
+// CopyPassword saves the password of one host for another one as well: a team
+// host made from the user's own. A password that is gone from the keyring is no
+// error, there is just nothing to keep.
+func (s *Manager) CopyPassword(from, to int64, target string) error {
+	password, err := s.secrets.Get(from)
+	if err != nil {
+		return err
+	}
+	if password == "" {
+		return nil
+	}
+	return s.save(to, password, target)
+}
 
 // HostsDeleted removes the saved passwords of deleted hosts (hosts.Store.OnDelete).
 func (s *Manager) HostsDeleted(ids []int64) {
@@ -427,7 +457,17 @@ func (s *Service) SetPassword(hostID int64, password string) error {
 	if err := applock.Guard(); err != nil {
 		return err
 	}
-	return s.m.setPassword(hostID, password)
+	return s.m.setPassword(hostID, password, "")
+}
+
+// SetTeamPassword is SetPassword for a team host. target is where the host
+// connected when the user was shown it; if a teammate changed that, nothing is
+// saved.
+func (s *Service) SetTeamPassword(hostID int64, password, target string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
+	return s.m.setPassword(hostID, password, target)
 }
 
 // ClearPassword removes a host's saved password.

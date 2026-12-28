@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/vgrigolaia/tuxshell/internal/e2e"
@@ -25,11 +26,28 @@ type headWire struct {
 	Seq    uint64 `json:"seq"`
 	Digest string `json:"digest"`
 	Sig    string `json:"sig"`
+	// The newest log record the signer knew; only in heads of team vaults (v 2).
+	LogSeq  uint64 `json:"logSeq,omitempty"`
+	LogHash string `json:"logHash,omitempty"`
 }
 
+const (
+	headPersonal = 1
+	headTeam     = 2
+)
+
 func encodeHead(h e2e.VaultHead, sig []byte) (string, error) {
-	raw, err := json.Marshal(headWire{V: 1, Vault: h.VaultID, Signer: h.SignerID, Seq: h.Seq,
-		Digest: b64.EncodeToString(h.Digest[:]), Sig: b64.EncodeToString(sig)})
+	return encodeWire(headWire{V: headPersonal}, h, sig)
+}
+
+func encodeTeamHead(h e2e.TeamHead, sig []byte) (string, error) {
+	return encodeWire(headWire{V: headTeam, LogSeq: h.LogSeq, LogHash: b64.EncodeToString(h.LogHash[:])}, h.VaultHead, sig)
+}
+
+func encodeWire(w headWire, h e2e.VaultHead, sig []byte) (string, error) {
+	w.Vault, w.Signer, w.Seq = h.VaultID, h.SignerID, h.Seq
+	w.Digest, w.Sig = b64.EncodeToString(h.Digest[:]), b64.EncodeToString(sig)
+	raw, err := json.Marshal(w)
 	if err != nil {
 		return "", err
 	}
@@ -37,7 +55,12 @@ func encodeHead(h e2e.VaultHead, sig []byte) (string, error) {
 }
 
 func decodeHead(s string) (e2e.VaultHead, []byte, error) {
-	var h e2e.VaultHead
+	h, sig, err := decodeWire(s, headPersonal)
+	return h.VaultHead, sig, err
+}
+
+func decodeWire(s string, version int) (e2e.TeamHead, []byte, error) {
+	var h e2e.TeamHead
 	raw, err := b64.DecodeString(s)
 	if err != nil {
 		return h, nil, err
@@ -47,7 +70,7 @@ func decodeHead(s string) (e2e.VaultHead, []byte, error) {
 		return h, nil, err
 	}
 	d, err := b64.DecodeString(w.Digest)
-	if err != nil || w.V != 1 || len(d) != len(h.Digest) {
+	if err != nil || w.V != version || len(d) != len(h.Digest) {
 		return h, nil, fmt.Errorf("unknown head format")
 	}
 	sig, err := b64.DecodeString(w.Sig)
@@ -56,6 +79,14 @@ func decodeHead(s string) (e2e.VaultHead, []byte, error) {
 	}
 	h.VaultID, h.SignerID, h.Seq = w.Vault, w.Signer, w.Seq
 	copy(h.Digest[:], d)
+	if version == headTeam {
+		lh, err := b64.DecodeString(w.LogHash)
+		if err != nil || len(lh) != len(h.LogHash) {
+			return h, nil, fmt.Errorf("unknown head format")
+		}
+		h.LogSeq = w.LogSeq
+		copy(h.LogHash[:], lh)
+	}
 	return h, sig, nil
 }
 
@@ -63,9 +94,40 @@ func entryOf(itemID string, version, keyGen uint64, sealed []byte) e2e.HeadEntry
 	return e2e.HeadEntry{ID: itemID, Version: version, KeyGen: keyGen, DataHash: sha256.Sum256(sealed)}
 }
 
+// openHead checks who signed a head. ok is false for one that says nothing anymore: its signer was removed from the
+// team since. The next writer signs a new one.
+func (e *Engine) openHead(raw string) (h e2e.VaultHead, ok bool, err error) {
+	v := e.Vault
+	if v.Team == nil {
+		h, sig, err := decodeHead(raw)
+		if err != nil {
+			return h, false, fmt.Errorf("%w: head: %w", ErrServerData, err)
+		}
+		if h.VaultID != v.ID || h.SignerID != e.Session.AccountID ||
+			e2e.VerifyVaultHead(e.Session.Identity.SigningPublicKey(), h, sig) != nil {
+			return h, false, fmt.Errorf("%w: the vault head isn't signed by this account", ErrServerData)
+		}
+		return h, true, nil
+	}
+	th, sig, err := decodeWire(raw, headTeam)
+	if err != nil {
+		return th.VaultHead, false, fmt.Errorf("%w: head: %w", ErrServerData, err)
+	}
+	if th.VaultID != v.ID {
+		return th.VaultHead, false, fmt.Errorf("%w: the head is of another vault", ErrServerData)
+	}
+	switch err := v.Team.CheckHead(th, sig); {
+	case errors.Is(err, e2e.ErrNotWriter):
+		return th.VaultHead, false, nil
+	case err != nil:
+		return th.VaultHead, false, fmt.Errorf("%w: head: %w", ErrServerData, err)
+	}
+	return th.VaultHead, true, nil
+}
+
 // checkHead checks the head served with a pull that reached cursor. It records the newest head seq seen.
 func (e *Engine) checkHead(raw string, cursor int64) error {
-	v := e.Session.Personal
+	v := e.Vault
 	seen, err := e.State.headSeq(v.ID)
 	if err != nil {
 		return err
@@ -80,13 +142,9 @@ func (e *Engine) checkHead(raw string, cursor int64) error {
 		}
 		return nil
 	}
-	h, sig, err := decodeHead(raw)
-	if err != nil {
-		return fmt.Errorf("%w: head: %w", ErrServerData, err)
-	}
-	if h.VaultID != v.ID || h.SignerID != e.Session.AccountID ||
-		e2e.VerifyVaultHead(e.Session.Identity.SigningPublicKey(), h, sig) != nil {
-		return fmt.Errorf("%w: the vault head isn't signed by this account", ErrServerData)
+	h, ok, err := e.openHead(raw)
+	if err != nil || !ok {
+		return err
 	}
 	if h.Seq < seen {
 		return fmt.Errorf("%w: head %d, already seen %d", ErrRollback, h.Seq, seen)
@@ -114,10 +172,25 @@ func (e *Engine) checkHead(raw string, cursor int64) error {
 	return nil
 }
 
+func (e *Engine) sealHead(h e2e.VaultHead) (string, error) {
+	if t := e.Vault.Team; t != nil {
+		th, sig, err := t.SignHead(e.Session.Identity, h)
+		if err != nil {
+			return "", err
+		}
+		return encodeTeamHead(th, sig)
+	}
+	sig, err := e.Session.Identity.SignVaultHead(h)
+	if err != nil {
+		return "", err
+	}
+	return encodeHead(h, sig)
+}
+
 // signHead signs the vault at cursor, when the served head is older. It needs the whole vault in the remote table.
 // A head_stale answer means another computer wrote meanwhile; its own head will cover this.
 func (e *Engine) signHead(ctx context.Context, cursor int64) error {
-	v := e.Session.Personal
+	v := e.Vault
 	if cursor <= 0 || e.headSeq >= uint64(cursor) {
 		return nil
 	}
@@ -129,11 +202,7 @@ func (e *Engine) signHead(ctx context.Context, cursor int64) error {
 		return err
 	}
 	h := e2e.VaultHead{VaultID: v.ID, SignerID: e.Session.AccountID, Seq: uint64(cursor), Digest: d}
-	sig, err := e.Session.Identity.SignVaultHead(h)
-	if err != nil {
-		return err
-	}
-	raw, err := encodeHead(h, sig)
+	raw, err := e.sealHead(h)
 	if err != nil {
 		return err
 	}

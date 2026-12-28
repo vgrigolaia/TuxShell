@@ -1,3 +1,4 @@
+import { untrack } from 'svelte'
 import * as Terminals from '../../bindings/github.com/vgrigolaia/tuxshell/internal/terminal/service'
 import type { Echo } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/terminal/models'
 
@@ -128,9 +129,13 @@ class Perf {
     return this.nextToken++
   }
 
-  /** The pane was shown: it moves to the front of the GPU queue. */
+  /**
+   * The pane was shown: it moves to the front of the GPU queue. Called from an effect, which must not follow the
+   * queue: two visible panes would keep overtaking each other.
+   */
   shown(token: number) {
-    if (this.order[0] !== token) this.order = [token, ...this.order.filter((t) => t !== token)]
+    const order = untrack(() => this.order)
+    if (order[0] !== token) this.order = [token, ...order.filter((t) => t !== token)]
   }
 
   /** Whether the pane may hold a WebGL context now. */

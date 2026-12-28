@@ -286,7 +286,7 @@ func TestDraftRemoteResolvesSavedJump(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r, err := Resolver{Store: store, ControlDir: t.TempDir()}.DraftRemote(hosts.Host{Name: "draft", Hostname: "172.16.0.5", ProxyJump: "fj-jh"})
+	r, err := Resolver{Store: store, ControlDir: t.TempDir()}.DraftRemote(hosts.Host{Name: "draft", Hostname: "172.16.0.5", ProxyJump: "fj-jh"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

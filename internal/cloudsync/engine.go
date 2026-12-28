@@ -13,7 +13,7 @@ import (
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
 )
 
-// Engine syncs the local records with the personal vault.
+// Engine syncs the local records with one vault.
 //
 // Rules: a remote change replaces a record that wasn't edited here since the last sync. When both sides changed it,
 // the remote version is kept under the name and the local one is saved as a "(conflict)" copy, so nothing is lost.
@@ -21,6 +21,7 @@ import (
 type Engine struct {
 	Client  *Client
 	Session *Session
+	Vault   Vault // the vault to sync, with its key
 	State   *State
 	Local   Local
 
@@ -34,6 +35,13 @@ type Engine struct {
 	cursor  int64  // where the last pull ended
 	headSeq uint64 // seq of the head the last pull got (0: none)
 	wrote   bool   // the last push wrote something
+	// held has the items whose author may not write to the team vault (anymore). They wait until a writer signs them
+	// again, and aren't changed from here meanwhile.
+	held map[string]bool
+	// damaged counts the held items that nobody can read, see DamagedError.
+	damaged int
+	// same: the item apply just took has the content this computer already had (sealed again with a new vault key).
+	same bool
 }
 
 // envelope is what gets encrypted: the kind is inside, so the server can't tell hosts from snippets.
@@ -70,6 +78,21 @@ func (e *MassDeleteError) Error() string {
 	return fmt.Sprintf("%d of %d synced %s records were deleted on this computer", e.Count, e.Total, e.Kind)
 }
 
+// errDamaged is an item of a team vault that isn't a readable record signed by who it says. Any writer can leave one,
+// so it must not stop the vault for the others. (In the personal vault only the service could, and there sync stops.)
+var errDamaged = errors.New("sync: damaged item")
+
+// DamagedError means a team vault synced, except for this many damaged items. This computer keeps what it had of them.
+type DamagedError struct{ Count int }
+
+func (e *DamagedError) Error() string { return fmt.Sprintf("%d damaged records", e.Count) }
+
+// wentThrough reports whether a vault's sync went through, with or without damaged items.
+func wentThrough(err error) bool {
+	var d *DamagedError
+	return err == nil || errors.As(err, &d)
+}
+
 // readier is implemented by a Local that can't always sync every kind (settings that couldn't be read).
 type readier interface{ Ready(kind string) bool }
 
@@ -80,10 +103,25 @@ func (e *Engine) ready(kind string) bool {
 
 // Sync pulls remote changes, then pushes local ones. A push that races with another computer pulls again.
 func (e *Engine) Sync(ctx context.Context) error {
-	e.Applied = 0
-	v := e.Session.Personal
-	if err := e.State.pinVault(e.Session.AccountID, v.ID, v.KeyGen); err != nil {
+	if err := e.sync(ctx); err != nil {
 		return err
+	}
+	if e.damaged > 0 {
+		return &DamagedError{e.damaged}
+	}
+	return nil
+}
+
+func (e *Engine) sync(ctx context.Context) error {
+	e.Applied = 0
+	v := e.Vault
+	if v.ID == "" {
+		return errors.New("sync: no vault")
+	}
+	if v.Kind == vaultPersonal {
+		if err := e.State.pinVault(e.Session.AccountID, v.ID, v.KeyGen); err != nil {
+			return err
+		}
 	}
 	if ready, err := e.State.remoteReady(v.ID); err != nil {
 		return err
@@ -93,10 +131,16 @@ func (e *Engine) Sync(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := e.nowReadOnly(); err != nil {
+		return err
+	}
 	for range maxAttempts {
 		e.cache = map[string]map[int64][]byte{}
 		if err := e.pull(ctx); err != nil {
 			return fmt.Errorf("pull: %w", err)
+		}
+		if v.ReadOnly {
+			return nil
 		}
 		e.wrote = false
 		err := e.push(ctx)
@@ -120,20 +164,58 @@ func (e *Engine) Sync(ctx context.Context) error {
 	return errors.New("sync: other computers keep changing the same records; try again")
 }
 
+// nowReadOnly notes a change of the right to write. Losing it undoes what was changed here and not sent, so this
+// computer shows what the team has: records nobody else knows go away, the others are taken from the service again.
+func (e *Engine) nowReadOnly() error {
+	key := "readonly:" + e.Vault.ID
+	was, err := e.State.metaUint(key)
+	if err != nil || (was == 1) == e.Vault.ReadOnly {
+		return err
+	}
+	if !e.Vault.ReadOnly {
+		return e.State.setMetaUint(key, 0)
+	}
+	e.cache = map[string]map[int64][]byte{}
+	for i := len(kinds) - 1; i >= 0; i-- { // tunnels before their hosts
+		kind := kinds[i]
+		if !e.ready(kind) {
+			continue
+		}
+		recs, err := e.records(kind)
+		if err != nil {
+			return err
+		}
+		for id := range recs {
+			if _, linked := e.links().itemOf(kind, id); !linked {
+				if err := e.remove(kind, id); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if err := e.State.refetch(e.Vault.ID); err != nil {
+		return err
+	}
+	return e.State.setMetaUint(key, 1)
+}
+
 func hashOf(data []byte) string {
 	h := sha256.Sum256(data)
 	return hex.EncodeToString(h[:])
 }
 
-// stateRefs looks host links up in the sync state.
-type stateRefs struct{ s *State }
+// stateRefs looks host links up in the sync state of one vault.
+type stateRefs struct{ s vaultState }
 
 func (r stateRefs) ItemOf(kind string, localID int64) (string, bool) {
 	return r.s.itemOf(kind, localID)
 }
 func (r stateRefs) LocalOf(kind, itemID string) (int64, bool) { return r.s.localOf(kind, itemID) }
 
-func (e *Engine) refs() Refs { return stateRefs{e.State} }
+func (e *Engine) refs() Refs { return stateRefs{e.links()} }
+
+// links is the sync state of this engine's vault.
+func (e *Engine) links() vaultState { return e.State.vault(e.Vault.ID) }
 
 func (e *Engine) records(kind string) (map[int64][]byte, error) {
 	if m, ok := e.cache[kind]; ok {
@@ -181,12 +263,12 @@ func (e *Engine) remove(kind string, id int64) error {
 // that point to them), whatever order the server wrote them in. Items that can't be stored here yet are kept in the
 // pending list and tried again on every sync.
 func (e *Engine) pull(ctx context.Context) error {
-	v := e.Session.Personal
+	v := e.Vault
 	cursor, err := e.State.cursor(v.ID)
 	if err != nil {
 		return err
 	}
-	pending, err := e.State.pendingItems()
+	pending, err := e.links().pendingItems()
 	if err != nil {
 		return err
 	}
@@ -223,19 +305,37 @@ func (e *Engine) pull(ctx context.Context) error {
 		}
 	}
 	type change struct {
-		it    RemoteItem
-		env   envelope
-		order int
+		it     RemoteItem
+		env    envelope
+		author string
+		order  int
 	}
 	all := make([]change, 0, len(byID))
+	e.held, e.damaged = map[string]bool{}, 0
 	for _, it := range byID {
 		c := change{it: it}
-		if c.env, err = e.open(it); err != nil {
+		c.env, c.author, err = e.open(it)
+		notWriter := errors.Is(err, e2e.ErrNotWriter)
+		damaged := errors.Is(err, errDamaged)
+		if err != nil && !notWriter && !damaged {
 			return fmt.Errorf("item %s: %w: %w", it.ID, ErrServerData, err)
 		}
 		raw, _ := b64.DecodeString(it.Data) // decoded fine in open
 		if err := e.State.putRemote(v.ID, entryOf(it.ID, it.Version, it.KeyGen, raw)); err != nil {
 			return err
+		}
+		if notWriter || damaged {
+			// Left by someone who was removed, or by someone this computer's log doesn't know yet, or a forgery.
+			if v, ok := e.links().versionOf(it.ID); !ok || v < it.Version {
+				e.held[it.ID] = true
+				if damaged {
+					e.damaged++
+				}
+				if err := e.links().setPending(it); err != nil {
+					return err
+				}
+			}
+			continue
 		}
 		c.order = kindOrder(c.env.Kind)
 		if c.env.Deleted {
@@ -251,11 +351,20 @@ func (e *Engine) pull(ctx context.Context) error {
 	})
 	for _, c := range all {
 		err := e.apply(c.it, c.env)
+		if err == nil && !c.env.Deleted && c.author != "" && !e.same {
+			err = e.noteAuthor(c.it, c.author)
+		}
 		switch {
 		case errors.Is(err, ErrSkip):
-			err = e.State.setPending(c.it)
+			// In a team, what is here of it can't be sent either: the newer version would refuse it on every sync.
+			e.held[c.it.ID] = e.Vault.Team != nil
+			err = e.links().setPending(c.it)
+		case errors.Is(err, errDamaged):
+			e.held[c.it.ID] = true
+			e.damaged++
+			err = e.links().setPending(c.it)
 		case err == nil:
-			err = e.State.dropPending(c.it.ID)
+			err = e.links().dropPending(c.it.ID)
 		}
 		if err != nil {
 			return fmt.Errorf("item %s: %w", c.it.ID, err)
@@ -275,6 +384,21 @@ func (e *Engine) pull(ctx context.Context) error {
 	return e.checkHead(head, next)
 }
 
+// noteAuthor tells the local store who signed the version of an item it has now.
+func (e *Engine) noteAuthor(it RemoteItem, author string) error {
+	l, ok := e.Local.(interface {
+		Author(kind string, id int64, account string) error
+	})
+	if !ok {
+		return nil
+	}
+	m, known, err := e.links().byItem(it.ID)
+	if err != nil || !known || m.Version != it.Version {
+		return err
+	}
+	return l.Author(m.Kind, m.LocalID, author)
+}
+
 // kindOrder is the position of kind in kinds; unknown kinds (from a newer TuxShell) go after the known ones.
 func kindOrder(kind string) int {
 	for i, k := range kinds {
@@ -288,7 +412,8 @@ func kindOrder(kind string) int {
 // apply brings one remote change here. env is the opened item; env.Deleted for a (sealed) deletion. ErrSkip means
 // it can't be stored here yet (kept pending).
 func (e *Engine) apply(it RemoteItem, env envelope) error {
-	m, known, err := e.State.byItem(it.ID)
+	e.same = false
+	m, known, err := e.links().byItem(it.ID)
 	if err != nil {
 		return err
 	}
@@ -305,10 +430,10 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 		cur, exists = recs[m.LocalID]
 	}
 	// cur nil: the record exists here but can't be compared yet (its host has no item); it counts as unchanged.
-	editedHere := exists && cur != nil && hashOf(cur) != m.Hash
+	editedHere := !e.Vault.ReadOnly && exists && cur != nil && hashOf(cur) != m.Hash
 
 	if env.Deleted {
-		if known && m.Kind != env.Kind {
+		if known && m.Kind != env.Kind && e.Vault.Team == nil { // in a team: a damaged item was cleaned up by someone who never had it
 			return fmt.Errorf("%w: a deletion changed kind", ErrServerData)
 		}
 		if known && !e.ready(m.Kind) {
@@ -320,11 +445,20 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 			}
 		}
 		// Edited here: forget the link, and the record is pushed as a new item.
-		return e.State.remove(it.ID)
+		return e.links().remove(it.ID)
 	}
 
 	if known && m.Kind != env.Kind {
+		if e.Vault.Team != nil {
+			return fmt.Errorf("%w: it changed kind", errDamaged)
+		}
 		return errors.New("item changed kind")
+	}
+	if known && m.Version > 0 && hashOf(env.Data) == m.Hash && (!e.Vault.ReadOnly || (exists && cur != nil && hashOf(cur) == m.Hash)) {
+		// Nothing new in it. What was changed or deleted here meanwhile stays, and is pushed on top.
+		e.same = true
+		m.Version = it.Version
+		return e.links().put(m)
 	}
 	if !knownKind(env.Kind) || !e.ready(env.Kind) {
 		return ErrSkip // from a newer TuxShell (kept for when this one is updated), or can't be stored right now
@@ -338,7 +472,7 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 		if id, ok, err := e.unlinkedTwin(env.Kind, env.Data); err != nil {
 			return err
 		} else if ok {
-			return e.State.put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: id, Version: it.Version, Hash: hashOf(env.Data)})
+			return e.links().put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: id, Version: it.Version, Hash: hashOf(env.Data)})
 		}
 	}
 	localID := int64(0)
@@ -354,7 +488,7 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 			return err
 		}
 	}
-	return e.State.put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: rec.LocalID, Version: it.Version, Hash: hashOf(rec.Data)})
+	return e.links().put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: rec.LocalID, Version: it.Version, Hash: hashOf(rec.Data)})
 }
 
 // applySingleton stores the one record of a singleton kind (local id 1). The remote version wins; when two
@@ -364,18 +498,18 @@ func (e *Engine) applySingleton(it RemoteItem, env envelope) error {
 	if err != nil {
 		return err
 	}
-	maps, err := e.State.all(env.Kind)
+	maps, err := e.links().all(env.Kind)
 	if err != nil {
 		return err
 	}
 	for _, m := range maps {
 		if m.ItemID != it.ID {
-			if err := e.State.remove(m.ItemID); err != nil {
+			if err := e.links().remove(m.ItemID); err != nil {
 				return err
 			}
 		}
 	}
-	return e.State.put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: rec.LocalID, Version: it.Version, Hash: hashOf(rec.Data)})
+	return e.links().put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: rec.LocalID, Version: it.Version, Hash: hashOf(rec.Data)})
 }
 
 // unlinkedTwin finds a local record with exactly this payload that no remote item is linked to.
@@ -394,7 +528,7 @@ func (e *Engine) unlinkedTwin(kind string, data []byte) (int64, bool, error) {
 	if len(candidates) == 0 {
 		return 0, false, nil
 	}
-	maps, err := e.State.all(kind)
+	maps, err := e.links().all(kind)
 	if err != nil {
 		return 0, false, err
 	}
@@ -436,26 +570,39 @@ func conflictCopy(data []byte) []byte {
 }
 
 func (e *Engine) ref(itemID string, version uint64) e2e.ItemRef {
-	v := e.Session.Personal
+	v := e.Vault
 	return e2e.ItemRef{VaultID: v.ID, ItemID: itemID, Version: version, KeyGen: v.KeyGen}
 }
 
-func (e *Engine) open(it RemoteItem) (envelope, error) {
+// open decrypts an item. In a team vault it also returns the account that signed it; errDamaged means it can't be read.
+func (e *Engine) open(it RemoteItem) (envelope, string, error) {
 	var env envelope
 	raw, err := b64.DecodeString(it.Data)
 	if err != nil {
-		return env, err
+		return env, "", err
 	}
-	v := e.Session.Personal
+	v := e.Vault
+	if v.Team != nil && it.KeyGen > v.KeyGen {
+		return env, "", e2e.ErrLogBehind // the key was changed since the team was loaded
+	}
 	if it.KeyGen != v.KeyGen {
-		return env, errors.New("item uses another key generation")
+		return env, "", errors.New("item uses another key generation")
 	}
-	plain, err := e2e.OpenItem(v.Key, e2e.ItemRef{VaultID: v.ID, ItemID: it.ID, Version: it.Version, KeyGen: it.KeyGen}, raw)
-	if err != nil {
-		return env, err
+	if v.Team == nil {
+		plain, err := e2e.OpenItem(v.Key, e.ref(it.ID, it.Version), raw)
+		if err != nil {
+			return env, "", err
+		}
+		return env, "", json.Unmarshal(plain, &env)
 	}
-	err = json.Unmarshal(plain, &env)
-	return env, err
+	plain, author, err := v.Team.OpenItem(v.Key, e.ref(it.ID, it.Version), raw)
+	if err == nil {
+		err = json.Unmarshal(plain, &env)
+	}
+	if err != nil && !errors.Is(err, e2e.ErrNotWriter) {
+		err = fmt.Errorf("%w: %w", errDamaged, err)
+	}
+	return env, author, err
 }
 
 // pendingWrite is a sealed record (or tombstone) waiting to be sent, with the link to save once it's in.
@@ -470,7 +617,7 @@ type pendingWrite struct {
 // in. A write that loses a race gives version_conflict after the others in its batch are saved, so the next attempt
 // pulls and sends only what's left.
 func (e *Engine) send(ctx context.Context, writes []pendingWrite) error {
-	v := e.Session.Personal
+	v := e.Vault
 	for len(writes) > 0 {
 		if e.Client.noBatch {
 			w := writes[0]
@@ -529,14 +676,14 @@ func (e *Engine) send(ctx context.Context, writes []pendingWrite) error {
 // saved records a write that went in.
 func (e *Engine) saved(w pendingWrite, version uint64) error {
 	e.wrote = true
-	if err := e.State.putRemote(e.Session.Personal.ID, entryOf(w.m.ItemID, version, e.Session.Personal.KeyGen, w.sealed)); err != nil {
+	if err := e.State.putRemote(e.Vault.ID, entryOf(w.m.ItemID, version, e.Vault.KeyGen, w.sealed)); err != nil {
 		return err
 	}
 	if w.deleted {
-		return e.State.remove(w.m.ItemID)
+		return e.links().remove(w.m.ItemID)
 	}
 	w.m.Version, w.m.Hash = version, w.hash
-	return e.State.put(w.m)
+	return e.links().put(w.m)
 }
 
 func (e *Engine) seal(kind, itemID string, version uint64, data []byte) ([]byte, error) {
@@ -548,17 +695,21 @@ func (e *Engine) sealEnvelope(itemID string, version uint64, env envelope) ([]by
 	if err != nil {
 		return nil, err
 	}
-	return e2e.SealItem(e.Session.Personal.Key, e.ref(itemID, version), plain)
+	if v := e.Vault; v.Team != nil {
+		return e2e.SealTeamItem(v.Team.ID, e.Session.Identity, e.Session.AccountID, v.Key, e.ref(itemID, version), plain)
+	}
+	return e2e.SealItem(e.Vault.Key, e.ref(itemID, version), plain)
 }
 
 // RestoreMissing forgets the links of synced records that are gone here and starts the next pull from the beginning,
 // so the next Sync brings them back instead of deleting them everywhere (the answer to a MassDeleteError).
-func RestoreMissing(local Local, state *State, refs Refs, vaultID string) error {
+func RestoreMissing(local Local, state *State, vaultID string) error {
+	links := state.vault(vaultID)
 	for _, kind := range kinds {
 		if r, ok := local.(readier); ok && !r.Ready(kind) {
 			continue
 		}
-		list, err := local.Records(kind, refs)
+		list, err := local.Records(kind, stateRefs{links})
 		if err != nil {
 			return err
 		}
@@ -566,7 +717,7 @@ func RestoreMissing(local Local, state *State, refs Refs, vaultID string) error 
 		for _, r := range list {
 			present[r.LocalID] = true
 		}
-		if err := state.forgetMissing(kind, present); err != nil {
+		if err := links.forgetMissing(kind, present); err != nil {
 			return err
 		}
 	}
@@ -584,7 +735,7 @@ func (e *Engine) push(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		maps, err := e.State.all(kind)
+		maps, err := e.links().all(kind)
 		if err != nil {
 			return err
 		}
@@ -608,6 +759,9 @@ func (e *Engine) push(ctx context.Context) error {
 			if data == nil {
 				continue // not ready to send (its host has no item yet)
 			}
+			if ok && e.held[m.ItemID] {
+				continue
+			}
 			h := hashOf(data)
 			if ok && m.Hash == h {
 				continue
@@ -623,6 +777,9 @@ func (e *Engine) push(ctx context.Context) error {
 		}
 		// Linked records that are gone here were deleted here.
 		for _, m := range byLocal {
+			if e.held[m.ItemID] {
+				continue
+			}
 			tomb, err := e.sealEnvelope(m.ItemID, m.Version+1, envelope{Kind: m.Kind, Deleted: true})
 			if err != nil {
 				return err

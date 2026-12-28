@@ -135,3 +135,35 @@ func TestForwardArgs(t *testing.T) {
 		t.Fatalf("dynamic = %v", f)
 	}
 }
+
+type goneStore struct{ memStore }
+
+func (goneStore) GetTunnel(int64) (hosts.Tunnel, error) { return hosts.Tunnel{}, hosts.ErrNotFound }
+
+// A tunnel a teammate deleted doesn't stay open unseen, and a forward on a terminal's connection is really cancelled,
+// although its host is gone too.
+func TestStopDeleted(t *testing.T) {
+	s, f := setup("echo 'Permission denied (publickey)' >&2; exit 255", true)
+	if err := s.Start(1); err != nil {
+		t.Fatal(err)
+	}
+	file := t.TempDir() + "/cancelled"
+	s.mu.Lock()
+	s.running[1].cancel = exec.Command("touch", file)
+	s.mu.Unlock()
+	s.stopDeleted()
+	if !s.isRunning(1) {
+		t.Fatal("stopped a tunnel that is still saved")
+	}
+	s.store, s.cmds = &goneStore{}, nil
+	s.stopDeleted()
+	if s.isRunning(1) {
+		t.Fatal("still running")
+	}
+	if err := exec.Command("test", "-f", file).Run(); err != nil {
+		t.Fatal("forward not cancelled")
+	}
+	if len(f.ops) != 3 {
+		t.Fatalf("ops: %v", f.ops)
+	}
+}
