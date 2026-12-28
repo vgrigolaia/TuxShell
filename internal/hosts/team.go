@@ -65,6 +65,8 @@ type TeamHost struct {
 	Changed bool `json:"changed"`
 	// Before is the target the own settings were made for, when Changed.
 	Before string `json:"before"`
+	// ChangedBy is the account that last changed the shared part, "" if it was changed here and not synced yet.
+	ChangedBy string `json:"changedBy"`
 	// Jump is ProxyJump with the vault's own hosts looked up, as it counts in Target. Connections must start from this
 	// one, because a personal host may have the same name as a jump host of the team. Names the vault doesn't have are
 	// left as they are, for the member's own hosts and ssh_config.
@@ -94,6 +96,7 @@ var teamMigrations = []string{
 		name       TEXT NOT NULL COLLATE NOCASE,
 		grp        TEXT NOT NULL,
 		shared     TEXT NOT NULL,
+		changed_by TEXT NOT NULL DEFAULT '', -- account of who last changed it, as signed
 		UNIQUE (vault_id, name)
 	);
 	CREATE TABLE snippets (
@@ -121,6 +124,20 @@ var teamMigrations = []string{
 		password_saved INTEGER NOT NULL DEFAULT 0,
 		rdp_cert       TEXT NOT NULL DEFAULT '',
 		target         TEXT NOT NULL
+	);
+	-- The vaults this computer has, so they show before the first sync and offline.
+	CREATE TABLE vaults (
+		id        TEXT PRIMARY KEY,
+		team_id   TEXT NOT NULL,
+		team_name TEXT NOT NULL,
+		name      TEXT NOT NULL,
+		read_only INTEGER NOT NULL
+	);
+	-- How the member's computers recognize their teams (e2e.JoinProof); synced through the personal vault.
+	CREATE TABLE joins (
+		id      INTEGER PRIMARY KEY AUTOINCREMENT,
+		team_id TEXT NOT NULL,
+		proof   TEXT NOT NULL
 	);`,
 }
 
@@ -215,7 +232,7 @@ type querier interface {
 
 // list reads the hosts of one vault, or of all when vaultID is "".
 func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
-	rows, err := q.Query(`SELECT h.id, h.vault_id, h.shared, o.settings, COALESCE(o.password_saved, 0), COALESCE(o.rdp_cert, ''), COALESCE(o.target, '')
+	rows, err := q.Query(`SELECT h.id, h.vault_id, h.shared, h.changed_by, o.settings, COALESCE(o.password_saved, 0), COALESCE(o.rdp_cert, ''), COALESCE(o.target, '')
 		FROM hosts h LEFT JOIN own o ON o.host_id = h.id WHERE ?1 = '' OR h.vault_id = ?1
 		ORDER BY h.vault_id, h.grp = '', h.grp COLLATE NOCASE, h.name`, vaultID)
 	if err != nil {
@@ -229,6 +246,7 @@ func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
 		own          *Own
 		saved        bool
 		cert, target string
+		by           string
 	}
 	var all []row
 	byVault := map[string]map[string]Host{}
@@ -236,7 +254,7 @@ func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
 		var r row
 		var shared string
 		var own sql.NullString
-		if err := rows.Scan(&r.id, &r.vault, &shared, &own, &r.saved, &r.cert, &r.target); err != nil {
+		if err := rows.Scan(&r.id, &r.vault, &shared, &r.by, &own, &r.saved, &r.cert, &r.target); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(shared), &r.shared); err != nil {
@@ -259,7 +277,7 @@ func (s *TeamStore) list(q querier, vaultID string) ([]TeamHost, error) {
 	}
 	out := make([]TeamHost, 0, len(all))
 	for _, r := range all {
-		t := TeamHost{VaultID: r.vault, Jump: ResolveJump(r.shared.Name, r.shared.ProxyJump, byVault[r.vault])}
+		t := TeamHost{VaultID: r.vault, ChangedBy: r.by, Jump: ResolveJump(r.shared.Name, r.shared.ProxyJump, byVault[r.vault])}
 		if r.own == nil {
 			t.Host = r.shared.host()
 			t.Target = r.shared.target("", byVault[r.vault])
@@ -335,7 +353,7 @@ func (s *TeamStore) SaveShared(vaultID string, id int64, h SharedHost) (int64, S
 		return id, h, err
 	}
 	id, err = s.write(id, `INSERT INTO hosts (name, grp, shared, vault_id) VALUES (?, ?, ?, ?)`,
-		`UPDATE hosts SET name = ?, grp = ?, shared = ? WHERE vault_id = ? AND id = ?`, h.Name, h.Group, string(data), vaultID)
+		`UPDATE hosts SET name = ?, grp = ?, shared = ?, changed_by = '' WHERE vault_id = ? AND id = ?`, h.Name, h.Group, string(data), vaultID)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint failed: hosts.vault_id, hosts.name") {
 			err = &ValidationError{Field: "name", Message: "A host with this name already exists"}
@@ -479,8 +497,10 @@ func (s *TeamStore) DeleteVault(vaultID string) error {
 	if _, err := s.db.Exec(`DELETE FROM hosts WHERE vault_id = ?`, vaultID); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(`DELETE FROM snippets WHERE vault_id = ?`, vaultID); err != nil {
-		return err
+	for _, q := range []string{`DELETE FROM snippets WHERE vault_id = ?`, `DELETE FROM vaults WHERE id = ?`} {
+		if _, err := s.db.Exec(q, vaultID); err != nil {
+			return err
+		}
 	}
 	ids := make([]int64, len(list))
 	for i, h := range list {

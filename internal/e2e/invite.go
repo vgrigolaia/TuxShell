@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bytes"
 	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/hpke"
@@ -227,15 +228,41 @@ func (t *Team) Approve(id *Identity, account string, at int64, in Invite, r Join
 		EncKey: r.EncKey, SigKey: r.SigKey, Invite: in.Code.tag(), Role: in.Role, Access: in.Access})
 }
 
-// CheckJoined is the new member's check of the team they got: it has their own keys, and the admin who sent the code
-// signed them in. That admin's signature covers the log up to that point, so the server can't show an old or forked
-// one to someone new.
-func (t *Team) CheckJoined(c InviteCode, id *Identity, account string) error {
-	if t.ID != c.TeamID() || !t.Is(account, id) {
+// JoinProof is what a member's own computers keep to recognize a team: the server can list any team, but not one this
+// proof fits. It holds nothing secret.
+type JoinProof struct {
+	Team string `json:"team"`
+	// Inviter is the fingerprint of the signing key of the admin who sent the code; the member's own if they made the
+	// team.
+	Inviter []byte `json:"inviter"`
+	Invite  []byte `json:"invite,omitempty"` // how the log names the invite; empty if they made the team
+}
+
+// Proof is the proof for joining with this code.
+func (c InviteCode) Proof() JoinProof {
+	return JoinProof{Team: c.TeamID(), Inviter: append([]byte(nil), c.Inviter[:]...), Invite: c.tag()}
+}
+
+// FounderProof is the proof for a team that id made.
+func FounderProof(id *Identity, teamID string) JoinProof {
+	fp := keyFingerprint(id.SigningPublicKey())
+	return JoinProof{Team: teamID, Inviter: fp[:]}
+}
+
+// CheckProof is a member's check of the team they got: it has their own keys, and the admin who sent the code signed
+// them in (or they made the team). That signature covers the log up to that point, so the server can't show an old or
+// forked one to someone new.
+func (t *Team) CheckProof(p JoinProof, id *Identity, account string) error {
+	if t.ID != p.Team || !t.Is(account, id) {
 		return ErrInvite
 	}
-	if a, ok := t.added[account]; !ok || a.signer != c.Inviter || a.invite != string(c.tag()) {
+	if a, ok := t.added[account]; !ok || !bytes.Equal(a.signer[:], p.Inviter) || a.invite != string(p.Invite) {
 		return ErrInvite
 	}
 	return nil
+}
+
+// CheckJoined is CheckProof with the code itself.
+func (t *Team) CheckJoined(c InviteCode, id *Identity, account string) error {
+	return t.CheckProof(c.Proof(), id, account)
 }

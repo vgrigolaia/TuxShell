@@ -39,12 +39,12 @@ func newTeamInstall(t *testing.T) *teamInstall {
 		a.vaults = append(a.vaults, Vault{ID: id, Kind: "team", KeyGen: 1, Key: key})
 	}
 	f.mu.Unlock()
-	a.svc.teams = func(*Session) []vaultSync {
+	a.svc.teams = func(context.Context, *Client, *Session) ([]vaultSync, error) {
 		var out []vaultSync
 		for _, v := range a.vaults {
 			out = append(out, vaultSync{Vault: v, Local: TeamLocal{Store: a.teams, VaultID: v.ID}})
 		}
-		return out
+		return out, nil
 	}
 	if err := a.svc.SignUp(context.Background(), srv.URL, testEmail, testPass); err != nil {
 		t.Fatal(err)
@@ -229,8 +229,8 @@ func TestVaultCantPoseAsPersonal(t *testing.T) {
 	a.svc.mu.Lock()
 	sess := a.svc.session
 	a.svc.mu.Unlock()
-	if list := a.svc.vaults(sess); len(list) != 1 || list[0].Vault.Key != sess.Personal.Key {
-		t.Fatalf("%d vaults", len(list))
+	if list, err := a.svc.teamVaults(t.Context(), nil, sess); err != nil || len(list) != 0 {
+		t.Fatalf("%d vaults, %v", len(list), err)
 	}
 }
 

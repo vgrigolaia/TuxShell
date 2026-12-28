@@ -214,7 +214,12 @@ func main() {
 	if err != nil {
 		log.Fatalf("open sync state: %v", err)
 	}
-	cloudSync := cloudsync.NewService(cloudsync.AppLocal{Store: store, Settings: prefs}, syncState, secrets.SystemKeyring(), filepath.Dir(dbPath),
+	// Hosts of team vaults have their own file.
+	teamHosts, err := hosts.OpenTeams(filepath.Join(filepath.Dir(dbPath), "teams.db"))
+	if err != nil {
+		log.Fatalf("open team hosts: %v", err)
+	}
+	cloudSync := cloudsync.NewService(cloudsync.AppLocal{Store: store, Settings: prefs, Teams: teamHosts}, syncState, secrets.SystemKeyring(), filepath.Dir(dbPath),
 		func(name string, data any) { app.Event.Emit(name, data) },
 		func(filename string) (string, error) {
 			d := app.Dialog.SaveFile()
@@ -227,6 +232,9 @@ func main() {
 				AddFilter("Emergency Kit", "*.html;*.htm;*.txt").AddFilter("All files", "*").PromptForSingleSelection()
 		},
 		platform.Open)
+	cloudsync.UseTeams(cloudSync, teamHosts)
+	teamHosts.OnDelete = logins.HostsDeleted
+	teamHosts.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
 	store.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
 	prefs.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
 	hostio.UsePasswords(hostFiles, func() bool { return prefs.Get().Settings.SavePasswords }, logins.SavePassword)
@@ -326,6 +334,7 @@ func main() {
 			application.NewService(&onepassword.Service{}),
 			application.NewService(&keepassxc.Service{Client: kpxc}),
 			application.NewService(cloudSync),
+			application.NewService(cloudsync.NewTeamService(cloudSync)),
 			application.NewService(appLock),
 		},
 		Assets: application.AssetOptions{
