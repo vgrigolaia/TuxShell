@@ -4,6 +4,7 @@
   import { hostStore } from '../hosts.svelte'
   import { snippets } from '../snippets.svelte'
   import Icon from './Icon.svelte'
+  import TeamsSection from './TeamsSection.svelte'
 
   // Home → Sync & Teams. The password and Secret Key live only in these fields until Go has them; the Secret Key is
   // never sent back here (the Emergency Kit is a file Go writes and opens in the browser, and a loaded kit is read by
@@ -466,7 +467,7 @@
         {/if}
         {#if confirmSignOut}
           <div role="alertdialog" aria-labelledby="{id}-out" class="mt-3 rounded-xl border border-line bg-panel p-3 text-sm">
-            <p id="{id}-out">Sign out on this computer? Your hosts and snippets stay here, and your other computers keep syncing.</p>
+            <p id="{id}-out">Sign out on this computer? Your hosts and snippets stay here, and your other computers keep syncing.{hostStore.vaults.length ? ' The hosts of your teams leave this computer until you sign in again.' : ''}</p>
             <div class="mt-3 flex gap-2">
               <button class="rounded-lg px-3 py-1.5 text-muted hover:bg-raised hover:text-fg" onclick={() => (confirmSignOut = false)}>Cancel</button>
               <button
@@ -492,22 +493,24 @@
     </div>
   {/if}
 
-  <!-- Teams: visible from the start, so people know it's coming. -->
-  <section class="{card} relative overflow-hidden" aria-labelledby="{id}-teams">
-    <div class="flex flex-wrap items-center gap-3">
-      <span class="grid size-11 place-items-center rounded-2xl bg-accent/15 text-accent-text"><Icon name="users" size={22} /></span>
-      <h2 id="{id}-teams" class="font-display text-xl font-bold">TuxShell for Teams</h2>
-      <span class="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">Coming soon</span>
-    </div>
-    <p class="mt-2 max-w-2xl text-sm text-muted">One host list for the whole team, with the same end-to-end encryption. Your sync account will be your Teams account.</p>
-    <ul class="mt-4 grid gap-3 sm:grid-cols-3">
-      {#each [['server', 'Shared hosts', 'Groups of servers the whole team sees and keeps up to date.'], ['users', 'Members and permissions', 'Invite people, choose who sees what, remove access in one place.'], ['clock', 'Activity log', 'Who connected where and when. Never commands or output.']] as const as [icon, title, text] (title)}
-        <li class="rounded-xl border border-line bg-panel p-3.5">
-          <span class="text-accent-text"><Icon name={icon} size={17} /></span>
-          <p class="mt-2 text-[13px] font-semibold">{title}</p>
-          <p class="mt-0.5 text-xs leading-relaxed text-subtle">{text}</p>
-        </li>
-      {/each}
-    </ul>
-  </section>
+  {#if st.signedIn}
+    {#if !st.needsVerify && !st.needsPassword}<TeamsSection />{/if}
+  {:else}
+    <section class={card} aria-labelledby="{id}-teams">
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="grid size-11 place-items-center rounded-2xl bg-accent/15 text-accent-text"><Icon name="users" size={22} /></span>
+        <h2 id="{id}-teams" class="font-display text-xl font-bold">TuxShell for Teams</h2>
+      </div>
+      <p class="mt-2 max-w-2xl text-sm text-muted">One host list for the whole team, with the same end-to-end encryption. Sign in to create a team or join one.</p>
+      <ul class="mt-4 grid gap-3 sm:grid-cols-3">
+        {#each [['server', 'Shared vaults', 'Hosts, snippets and tunnels the whole team sees and keeps up to date.'], ['users', 'Members and access', 'Invite people and choose who can connect and who can edit, vault by vault.'], ['lock', 'Logins stay personal', 'Passwords, keys and personal login names never go to the team.']] as const as [icon, title, text] (title)}
+          <li class="rounded-xl border border-line bg-panel p-3.5">
+            <span class="text-accent-text"><Icon name={icon} size={17} /></span>
+            <p class="mt-2 text-[13px] font-semibold">{title}</p>
+            <p class="mt-0.5 text-xs leading-relaxed text-subtle">{text}</p>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 </main>

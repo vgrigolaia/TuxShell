@@ -16,6 +16,7 @@
   import * as HostKeys from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/hostkeys/service'
   import type { PaneActions, Source } from '../tabs'
   import { errorMessage, hostStore } from '../hosts.svelte'
+  import { changedHosts } from '../teams.svelte'
   import LoginPrompt from './LoginPrompt.svelte'
   import PasswordPrompt from './PasswordPrompt.svelte'
   import { logins } from '../logins.svelte'
@@ -533,7 +534,7 @@
       failed = null
       try {
         const asked = performance.now()
-        sessionId = await launch(term.cols, term.rows)
+        sessionId = await changedHosts.around(() => launch(term!.cols, term!.rows))
         started = performance.now()
         if (!stepsReported) steps.start = started - asked
       } catch (err) {

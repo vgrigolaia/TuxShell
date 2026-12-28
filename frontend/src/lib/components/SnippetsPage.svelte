@@ -2,10 +2,22 @@
   import { keybindings } from '../keybindings.svelte'
   import { Clipboard } from '@wailsio/runtime'
   import { onMount } from 'svelte'
-  import { emptySnippet, snippets, type Snippet } from '../snippets.svelte'
+  import { errorMessage, hostStore } from '../hosts.svelte'
+  import { emptySnippet, snippets, type Snippet, type TeamSnippet } from '../snippets.svelte'
   import Icon from './Icon.svelte'
 
   let editing = $state<Snippet | null>(null)
+  /** Where the open one is saved: "" or a vault. */
+  let vaultId = $state('')
+  const vault = $derived(vaultId ? hostStore.vault(vaultId) : undefined)
+  const readOnly = $derived(!!vaultId && vault?.readOnly !== false)
+  const vaultOf = (sn: Snippet) => (sn as Partial<TeamSnippet>).vaultId ?? ''
+
+  function open(sn: Snippet) {
+    error = null
+    editing = { ...sn }
+    vaultId = vaultOf(sn)
+  }
   let error = $state<{ field?: string; message: string } | null>(null)
   let saving = $state(false)
   let copied = $state<number | null>(null)
@@ -17,7 +29,7 @@
     saving = true
     error = null
     try {
-      editing = { ...(await snippets.save(editing)) }
+      editing = { ...(await snippets.save(editing, vaultId)) }
     } catch (e) {
       const cause = (e as { cause?: { field?: string; message?: string } })?.cause
       error = { field: cause?.field, message: cause?.message ?? String((e as Error)?.message ?? e) }
@@ -28,8 +40,12 @@
 
   async function remove() {
     if (!editing?.id) return
-    await snippets.remove(editing.id)
-    editing = null
+    try {
+      await snippets.remove(editing.id, vaultId)
+      editing = null
+    } catch (e) {
+      error = { message: errorMessage(e) }
+    }
   }
 
   async function copy(sn: Snippet) {
@@ -47,8 +63,8 @@
 <main class="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto rounded-panel border border-line bg-ground px-7 py-6">
   <header class="flex flex-wrap items-center gap-3.5">
     <h1 class="font-display text-3xl font-bold tracking-[-0.03em]">Snippets</h1>
-    <span class="text-sm text-subtle">{snippets.list.length} saved</span>
-    <button class="ml-auto h-[42px] rounded-[13px] bg-accent px-[18px] text-sm font-bold text-on-accent hover:bg-accent/90" onclick={() => ((error = null), (editing = emptySnippet()))}>
+    <span class="text-sm text-subtle">{snippets.all.length} saved</span>
+    <button class="ml-auto h-[42px] rounded-[13px] bg-accent px-[18px] text-sm font-bold text-on-accent hover:bg-accent/90" onclick={() => open(emptySnippet())}>
       + New snippet
     </button>
   </header>
@@ -59,7 +75,7 @@
 
   {#if snippets.error}<p role="alert" class="text-sm text-warning">{snippets.error}</p>{/if}
 
-  {#if snippets.loaded && !snippets.list.length}
+  {#if snippets.loaded && !snippets.all.length}
     <div class="flex flex-col items-center gap-3 rounded-[20px] bg-panel px-6 py-14 text-center shadow-[inset_0_0_0_1px_var(--color-line)]">
       <span class="grid size-12 place-items-center rounded-2xl bg-raised text-subtle"><Icon name="code" size={22} /></span>
       <p class="text-[15px] font-semibold">No snippets yet</p>
@@ -68,16 +84,19 @@
   {/if}
 
   <ul class="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
-    {#each snippets.list as sn (sn.id)}
+    {#each snippets.all as sn (sn.id)}
       <li class="group relative">
         <button
           class="flex w-full flex-col gap-2 rounded-[14px] border bg-panel p-4 text-left hover:border-strong {editing?.id === sn.id ? 'border-accent' : 'border-line'}"
-          onclick={() => ((error = null), (editing = { ...sn }))}
+          onclick={() => open(sn)}
         >
           <span class="flex items-center gap-2 pr-8">
             <span class="text-accent-text"><Icon name="code" size={14} /></span>
             <span class="truncate text-sm font-semibold">{sn.name}</span>
-            {#if sn.group}<span class="ml-auto shrink-0 text-xs text-subtle">{sn.group}</span>{/if}
+            <span class="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-subtle">
+              {#if vaultOf(sn)}<span class="flex items-center gap-1 text-accent-text"><Icon name="users" size={12} />{hostStore.vault(vaultOf(sn))?.name ?? 'Team'}</span>{/if}
+              {sn.group}
+            </span>
           </span>
           <span class="line-clamp-2 font-mono text-xs break-all whitespace-pre-wrap text-text">{sn.command}</span>
         </button>
@@ -112,9 +131,20 @@
         void save()
       }}
     >
+      {#if !sn.id && hostStore.writable.length}
+        <div>
+          <label class={label} for="snippet-vault">Save in</label>
+          <select id="snippet-vault" class="{input} h-10" bind:value={vaultId}>
+            <option value="">My snippets</option>
+            {#each hostStore.writable as v (v.id)}<option value={v.id}>{v.name} · {v.teamName}</option>{/each}
+          </select>
+        </div>
+      {:else if vaultId}
+        <p class="flex items-center gap-2 text-xs text-muted"><span class="text-accent-text"><Icon name="users" size={14} /></span>{vault?.name ?? 'Team vault'}{readOnly ? ' · you can use it, not change it' : ' · changes reach the whole team'}</p>
+      {/if}
       <div>
         <label class={label} for="snippet-name">Name</label>
-        <input id="snippet-name" class="{input} h-10" placeholder="Replication lag" autocomplete="off" bind:value={sn.name} aria-invalid={!!fieldError('name')} />
+        <input id="snippet-name" class="{input} h-10" placeholder="Replication lag" autocomplete="off" readonly={readOnly} bind:value={sn.name} aria-invalid={!!fieldError('name')} />
         {#if fieldError('name')}<p class="mt-1 text-xs text-warning">{fieldError('name')}</p>{/if}
       </div>
       <div class="flex flex-1 flex-col">
@@ -124,6 +154,7 @@
           class="{input} min-h-40 flex-1 py-2.5 font-mono text-xs"
           placeholder="select * from pg_stat_replication;"
           spellcheck="false"
+          readonly={readOnly}
           bind:value={sn.command}
           aria-invalid={!!fieldError('command')}
         ></textarea>
@@ -131,16 +162,18 @@
       </div>
       <div>
         <label class={label} for="snippet-group">Group (optional)</label>
-        <input id="snippet-group" class="{input} h-10" placeholder="PostgreSQL" autocomplete="off" bind:value={sn.group} />
+        <input id="snippet-group" class="{input} h-10" placeholder="PostgreSQL" autocomplete="off" readonly={readOnly} bind:value={sn.group} />
       </div>
-      <p class="text-[11.5px] leading-normal text-subtle">Stored like your hosts (not encrypted), so keep passwords out of snippets.</p>
+      <p class="text-[11.5px] leading-normal text-subtle">{vaultId ? 'Everyone who can open the vault sees it, so keep passwords out of snippets.' : 'Stored like your hosts (not encrypted), so keep passwords out of snippets.'}</p>
       {#if error && !error.field}<p role="alert" class="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">{error.message}</p>{/if}
+      {#if !readOnly}
       <div class="mt-2 flex gap-2.5">
         {#if sn.id}
           <button type="button" class="h-11 flex-1 rounded-[13px] border border-strong text-sm font-semibold text-danger-text hover:bg-raised" onclick={remove}>Delete</button>
         {/if}
         <button type="submit" disabled={saving} class="h-11 flex-[2] rounded-[13px] bg-fg text-sm font-bold text-panel hover:opacity-90 disabled:opacity-60">Save</button>
       </div>
+      {/if}
     </form>
   </aside>
 {/if}

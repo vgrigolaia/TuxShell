@@ -1,6 +1,8 @@
 <script lang="ts">
   import { keys } from '../platform'
-  import { JUMP_GROUP, NO_GROUP, describe, hostStore, type Host, type HostGroup } from '../hosts.svelte'
+  import { JUMP_GROUP, NO_GROUP, asTeam, describe, hostStore, isTeamId, type Host, type HostGroup, type VaultSection } from '../hosts.svelte'
+  import { sharing } from '../teams.svelte'
+  import VaultHosts from './VaultHosts.svelte'
   import { MAX_PANES } from '../layout'
   import { workspace } from '../workspace.svelte'
   import HostBadge from './HostBadge.svelte'
@@ -22,8 +24,8 @@
     onConnectAs: (host: Host) => void
     onDuplicate: (host: Host) => void
     onDelete: (host: Host) => void
-    /** A group name preselects it in the new host. */
-    onNew: (group?: string) => void
+    /** A group name preselects it in the new host; a vault id makes it a team host. */
+    onNew: (group?: string, vaultId?: string) => void
     onImport: () => void
     /** Opens the selected hosts as tiles of one tab. */
     onOpenTiles: (hosts: Host[]) => void
@@ -90,6 +92,22 @@
   })
 
   const visibleHosts = $derived(visible.flatMap((g) => g.hosts))
+
+  // Team vaults come after the user's own hosts. Bulk delete is only for own hosts, so they step aside then.
+  const visibleVaults = $derived.by<VaultSection[]>(() => {
+    if (selecting) return []
+    const q = filter.trim()
+    if (!q) return hostStore.sections
+    return hostStore.sections
+      .map((s) => {
+        const groups = s.groups
+          .map((g) => ({ name: g.name, hosts: g.hosts.filter((h) => best(q, [h.name, h.hostname, g.name, s.vault.name, ...(h.tags ?? [])]) > 0) }))
+          .filter((g) => g.hosts.length > 0)
+        return { ...s, groups }
+      })
+      .filter((s) => s.groups.length > 0)
+  })
+  const vaultKey = (id: string) => `vault:${id}`
 
   // Reordering groups: drag a group's header (not while filtering or selecting,
   // when the list isn't the whole picture), its menu, or Alt+arrows.
@@ -176,6 +194,7 @@
       ...(name === JUMP_GROUP ? [] : [{ label: 'Add host here', separator: true, run: () => onNew(name === NO_GROUP ? undefined : name) }]),
       { label: 'New group…', separator: name === JUMP_GROUP, run: () => (newGroup = true) },
       { label: hostStore.favorites.has(name) ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => hostStore.toggleFavorite(name) },
+      ...(hostStore.writable.length && peers[i]?.hosts.length ? [{ label: 'Copy group to vault…', icon: 'users' as const, run: () => sharing.start(peers[i].hosts, false) }] : []),
       ...(name === NO_GROUP || name === JUMP_GROUP
         ? []
         : [
@@ -308,8 +327,8 @@
 
   const markAbove = (i: number) => gdrag?.moved && gdrag.slot === i && i !== gdrag.from && i !== gdrag.from + 1
   const markBelow = (i: number) => gdrag?.moved && i === visible.length - 1 && gdrag.slot === visible.length && gdrag.from !== visible.length - 1
-  const up = $derived(hostStatus.upCount(hostStore.list.map((h) => h.id)))
-  const count = $derived(`${hostStore.list.length}${up ? ` · ${up} up` : ''}`)
+  const up = $derived(hostStatus.upCount(hostStore.all.map((h) => h.id)))
+  const count = $derived(`${hostStore.all.length}${up ? ` · ${up} up` : ''}`)
   // Hosts with a running session in some pane.
   const open = $derived(new Set(workspace.panes.filter((p) => p.source.kind === 'host' && !p.exited).map((p) => (p.source as { hostId: number }).hostId)))
   const pickedVisible = $derived(visibleHosts.filter((h) => picked.has(h.id)))
@@ -317,7 +336,7 @@
 
   // Drop selections for hosts that no longer exist.
   $effect(() => {
-    const ids = new Set(hostStore.list.map((h) => h.id))
+    const ids = new Set(hostStore.all.map((h) => h.id))
     for (const id of picked) if (!ids.has(id)) picked.delete(id)
   })
 
@@ -337,7 +356,7 @@
   // Click toggles one host; Shift+click selects the range from the last click.
   function pick(host: Host, e: MouseEvent | KeyboardEvent) {
     if (e.shiftKey && anchor !== null) {
-      const ids = visibleHosts.map((h) => h.id)
+      const ids = [...visibleHosts, ...visibleVaults.flatMap((s) => s.groups.flatMap((g) => g.hosts))].map((h) => h.id)
       const [a, b] = [ids.indexOf(anchor), ids.indexOf(host.id)].sort((x, y) => x - y)
       if (a >= 0) {
         for (const id of ids.slice(a, b + 1)) picked.add(id)
@@ -363,7 +382,7 @@
   }
 
   async function deletePicked() {
-    await hostStore.removeMany([...picked])
+    await hostStore.removeMany([...picked].filter((id) => !isTeamId(id)))
     stopSelecting()
   }
 
@@ -395,7 +414,7 @@
     } else onConnect(host)
   }
 
-  const pickedHosts = $derived(hostStore.list.filter((h) => picked.has(h.id)))
+  const pickedHosts = $derived(hostStore.all.filter((h) => picked.has(h.id)))
 
   function openPickedTabs() {
     onOpenTabs(pickedHosts)
@@ -407,6 +426,15 @@
     picked.clear()
   }
 
+  const teamMenuItems = (host: Host): MenuItem[] => [
+    { label: 'Connect', run: () => onConnect(host) },
+    { label: 'Connect as…', run: () => onConnectAs(host) },
+    { label: hostStore.canEdit(host) ? 'Edit…' : 'My settings…', run: () => onEdit(host) },
+    ...(hostStore.canEdit(host) ? [{ label: 'Duplicate…', run: () => onDuplicate(host) }] : []),
+    { label: picked.has(host.id) ? 'Unpick for tiles' : 'Pick for tiles', hint: 'Ctrl+click', run: () => pick(host, new MouseEvent('click')) },
+    ...(hostStore.canEdit(host) ? [{ label: 'Delete for the team…', separator: true, danger: true, run: () => onDelete(host) }] : []),
+  ]
+
   const menuItems = (host: Host): MenuItem[] => [
     { label: 'Connect', run: () => onConnect(host) },
     { label: 'Connect as…', run: () => onConnectAs(host) },
@@ -414,7 +442,13 @@
     { label: 'Duplicate…', run: () => onDuplicate(host) },
     { label: picked.has(host.id) ? 'Unpick for tiles' : 'Pick for tiles', hint: 'Ctrl+click', run: () => pick(host, new MouseEvent('click')) },
     { label: 'Move to group…', run: () => (moveTo = host), disabled: hostStore.groups.find((g) => g.name === JUMP_GROUP)?.hosts.some((h) => h.id === host.id) },
-    { label: 'Select…', run: () => startSelecting(host) },
+    ...(hostStore.writable.length
+      ? [
+          { label: 'Copy to vault…', separator: true, run: () => sharing.start([host], false) },
+          { label: 'Move to vault…', run: () => sharing.start([host], true) },
+        ]
+      : []),
+    { label: 'Select…', separator: hostStore.writable.length > 0, run: () => startSelecting(host) },
     { label: 'Delete…', run: () => onDelete(host), danger: true },
   ]
 </script>
@@ -460,7 +494,7 @@
     </button>
   </div>
 
-  {#if hostStore.list.length > 8}
+  {#if hostStore.all.length > 8}
     <label class="-mt-1 flex items-center gap-2 rounded-[10px] border border-strong bg-field px-2.5 focus-within:border-accent">
       <span class="text-subtle"><Icon name="search" size={13} /></span>
       <span class="sr-only">Filter hosts</span>
@@ -497,17 +531,18 @@
   <nav bind:this={list} aria-label="Saved hosts" class:select-none={gdrag?.moved || hdrag?.moved} class="-mr-2.5 -ml-1 flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto pr-2.5 pl-1">
     {#if hostStore.error}
       <p role="alert" class="m-2 text-xs text-warning">Could not load hosts: {hostStore.error}</p>
-    {:else if hostStore.loaded && hostStore.list.length === 0}
+    {:else if hostStore.loaded && hostStore.all.length === 0}
       <div class="flex flex-col items-center gap-3 px-4 pt-10 text-center">
         <span class="grid size-10 place-items-center rounded-xl bg-raised text-subtle"><Icon name="server" size={18} /></span>
         <p class="text-[13px] text-muted">No hosts yet</p>
         <button class="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-on-accent hover:bg-accent/90" onclick={() => onNew()}>Add a host</button>
         <button class="text-[13px] text-accent-text hover:underline" onclick={onImport}>Import hosts</button>
       </div>
-    {:else if filter && visible.length === 0}
+    {:else if filter && visible.length === 0 && visibleVaults.length === 0}
       <p class="px-3 pt-6 text-center text-[13px] text-muted">No hosts match “{filter}”</p>
     {/if}
 
+    {#if hostStore.vaults.length && visible.length && !selecting}<h3 class="-mb-1.5 px-2 text-[13px] font-semibold">My hosts</h3>{/if}
     {#each visible as group, gi (group.name)}
       {@const expanded = !collapsed[group.name] || !!filter}
       {@const groupPicked = group.hosts.filter((h) => picked.has(h.id)).length}
@@ -615,9 +650,23 @@
         </ul>
       </div>
     {/each}
+    {#each visibleVaults as section (section.vault.id)}
+      <VaultHosts
+        {section}
+        expanded={!!filter}
+        collapsed={!!collapsed[vaultKey(section.vault.id)]}
+        {picked}
+        {selectedId}
+        onToggle={() => toggle(vaultKey(section.vault.id))}
+        onNew={() => onNew(undefined, section.vault.id)}
+        {onRowClick}
+        onMenu={openMenu}
+        {onEdit}
+      />
+    {/each}
   </nav>
 
-  {#if hostStore.list.length > 1 && !selecting}
+  {#if hostStore.all.length > 1 && !selecting}
     <div class="flex flex-col gap-2 rounded-xl border border-strong bg-raised p-3">
       <span class="text-xs text-text">
         {#if pickedHosts.length}
@@ -650,7 +699,7 @@
 </aside>
 
 {#if menu}
-  <ContextMenu x={menu.x} y={menu.y} label="Actions for {menu.host.name}" items={menuItems(menu.host)} onClose={() => (menu = null)} />
+  <ContextMenu x={menu.x} y={menu.y} label="Actions for {menu.host.name}" items={asTeam(menu.host) ? teamMenuItems(menu.host) : menuItems(menu.host)} onClose={() => (menu = null)} />
 {/if}
 {#if moveTo}
   {@const host = moveTo}

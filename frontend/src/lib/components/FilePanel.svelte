@@ -6,6 +6,7 @@
   import type { Foreground } from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/terminal/models'
   import type { Entry, Listing, Location } from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/files/models'
   import { errorMessage, hostStore } from '../hosts.svelte'
+  import { changedHosts } from '../teams.svelte'
   import type { Pane } from '../workspace.svelte'
   import { edits } from '../edits.svelte'
   import { fileCopy, sameLocation, type CopiedFiles } from '../fileCopy.svelte'
@@ -215,7 +216,8 @@
     loading = true
     error = null
     try {
-      const l = await Files.List(location, dir)
+      const at = location
+      const l = await changedHosts.around(() => Files.List(at, dir))
       if (paneKey !== forPane) return // focus moved while loading
       listing = l
       pathInput = l.path

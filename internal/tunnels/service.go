@@ -160,6 +160,11 @@ func (s *Service) Start(id int64) error {
 	}
 	f := forwardOf(t)
 	cmd, err := s.cmds.TunnelCommand(t.HostID, f)
+	var changed *hosts.TargetChangedError
+	if errors.As(err, &changed) {
+		_ = s.fail(id, err.Error())
+		return changed // as it is, so the page can ask about it
+	}
 	if err != nil {
 		return s.fail(id, err.Error())
 	}
