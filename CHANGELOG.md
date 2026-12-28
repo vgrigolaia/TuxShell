@@ -9,10 +9,14 @@ All notable changes to TuxShell are listed here. Versions follow
 
 - Sync: set a new password when you forgot the old one, on a computer that is still signed in (*Sync & Teams → Change
   password… → Forgot your password?*). A code emailed to you confirms it; hosts, teams and the Emergency Kit stay the same.
+- Teams: share a whole group from its right-click menu, on Home too, or several groups and hosts at once with *Select
+  hosts* in the hosts panel. Hosts that can't be shared, such as ones the team already has, are left out and listed.
 
 ### Changed
 
 - Signing out of Sync says what you need to sign in again, and offers a new password first.
+- Teams: *Copy to vault* and *Move to vault* are now *Share with team* and *Move to team*, and the window says that the
+  team gets its own copy.
 
 ## [1.12.0] - 2026-12-28
 

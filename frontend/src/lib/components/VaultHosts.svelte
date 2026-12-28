@@ -49,7 +49,7 @@
   </h3>
   {#if open}
     {#if !section.hosts.length}
-      <p class="px-2 py-1.5 text-xs text-subtle">{vault.readOnly ? 'No hosts in this vault yet.' : 'No hosts yet. Add one with +, or right-click one of your hosts → Copy to vault.'}</p>
+      <p class="px-2 py-1.5 text-xs text-subtle">{vault.readOnly ? 'No hosts in this vault yet.' : 'No hosts yet. Add one with +, or right-click one of your hosts or groups → Share.'}</p>
     {/if}
     {#each section.groups as group (group.name)}
       <div class="flex flex-col gap-0.5">

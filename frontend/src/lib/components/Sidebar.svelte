@@ -44,7 +44,7 @@
   let collapsed = $state<Record<string, boolean>>(loadCollapsed())
   let menu = $state<{ x: number; y: number; host: Host } | null>(null)
 
-  // Selection mode for bulk delete.
+  // Selection mode for bulk share and delete.
   let selecting = $state(false)
   let confirmBulk = $state(false)
   const picked = new SvelteSet<number>()
@@ -93,7 +93,7 @@
 
   const visibleHosts = $derived(visible.flatMap((g) => g.hosts))
 
-  // Team vaults come after the user's own hosts. Bulk delete is only for own hosts, so they step aside then.
+  // Team vaults come after the user's own hosts. Selecting is only for own hosts, so they step aside then.
   const visibleVaults = $derived.by<VaultSection[]>(() => {
     if (selecting) return []
     const q = filter.trim()
@@ -194,7 +194,7 @@
       ...(name === JUMP_GROUP ? [] : [{ label: 'Add host here', separator: true, run: () => onNew(name === NO_GROUP ? undefined : name) }]),
       { label: 'New group…', separator: name === JUMP_GROUP, run: () => (newGroup = true) },
       { label: hostStore.favorites.has(name) ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => hostStore.toggleFavorite(name) },
-      ...(hostStore.writable.length && peers[i]?.hosts.length ? [{ label: 'Copy group to vault…', icon: 'users' as const, run: () => sharing.start(peers[i].hosts, false) }] : []),
+      ...(hostStore.writable.length && peers[i]?.hosts.length ? [{ label: 'Share group with team…', icon: 'users' as const, run: () => sharing.start(peers[i].hosts, false, { group: name }) }] : []),
       ...(name === NO_GROUP || name === JUMP_GROUP
         ? []
         : [
@@ -331,6 +331,7 @@
   const count = $derived(`${hostStore.all.length}${up ? ` · ${up} up` : ''}`)
   // Hosts with a running session in some pane.
   const open = $derived(new Set(workspace.panes.filter((p) => p.source.kind === 'host' && !p.exited).map((p) => (p.source as { hostId: number }).hostId)))
+  const selectLabel = $derived(hostStore.writable.length ? 'Select hosts to share or delete' : 'Select hosts to delete')
   const pickedVisible = $derived(visibleHosts.filter((h) => picked.has(h.id)))
   const allPicked = $derived(visibleHosts.length > 0 && pickedVisible.length === visibleHosts.length)
 
@@ -444,8 +445,8 @@
     { label: 'Move to group…', run: () => (moveTo = host), disabled: hostStore.groups.find((g) => g.name === JUMP_GROUP)?.hosts.some((h) => h.id === host.id) },
     ...(hostStore.writable.length
       ? [
-          { label: 'Copy to vault…', separator: true, run: () => sharing.start([host], false) },
-          { label: 'Move to vault…', run: () => sharing.start([host], true) },
+          { label: 'Share with team…', separator: true, run: () => sharing.start([host], false) },
+          { label: 'Move to team…', run: () => sharing.start([host], true) },
         ]
       : []),
     { label: 'Select…', separator: hostStore.writable.length > 0, run: () => startSelecting(host) },
@@ -466,8 +467,8 @@
       <button
         class="grid size-6 shrink-0 place-items-center rounded-md {selecting ? 'bg-accent-chip text-accent-ink' : 'text-subtle hover:bg-raised hover:text-fg'}"
         aria-pressed={selecting}
-        aria-label="Select hosts to delete"
-        title="Select hosts to delete"
+        aria-label={selectLabel}
+        title={selectLabel}
         onclick={() => (selecting ? stopSelecting() : startSelecting())}
       >
         <Icon name="selectAll" size={14} />
@@ -510,19 +511,30 @@
   {/if}
 
   {#if selecting}
-    <div role="toolbar" aria-label="Selection" class="-mt-1 flex items-center gap-2 rounded-[10px] border border-strong bg-raised px-2.5 py-1.5">
+    <div role="toolbar" aria-label="Selection" class="-mt-1 flex flex-wrap items-center gap-2 rounded-[10px] border border-strong bg-raised px-2.5 py-1.5">
       <label class="flex flex-1 items-center gap-2 text-xs text-muted">
         <input type="checkbox" class="size-4 accent-accent" checked={allPicked} indeterminate={pickedVisible.length > 0 && !allPicked} onchange={toggleAll} />
         {pickedVisible.length ? `${pickedVisible.length} selected` : `Select all${filter ? ' matching' : ''}`}
       </label>
-      <button
-        class="rounded-md bg-danger px-2.5 py-1 text-xs font-medium text-white hover:bg-danger/90 disabled:opacity-40"
-        disabled={picked.size === 0}
-        onclick={() => (confirmBulk = true)}
-      >
-        Delete{picked.size ? ` ${picked.size}` : ''}
-      </button>
       <button class="rounded-md px-1.5 py-1 text-xs text-muted hover:text-fg" onclick={stopSelecting}>Done</button>
+      <div class="flex basis-full gap-2">
+        {#if hostStore.writable.length}
+          <button
+            class="flex-1 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-on-accent hover:bg-accent/90 disabled:opacity-40"
+            disabled={picked.size === 0}
+            onclick={() => sharing.start(pickedHosts.filter((h) => !isTeamId(h.id)), false, { done: stopSelecting })}
+          >
+            Share…
+          </button>
+        {/if}
+        <button
+          class="flex-1 rounded-md bg-danger px-2.5 py-1 text-xs font-medium text-white hover:bg-danger/90 disabled:opacity-40"
+          disabled={picked.size === 0}
+          onclick={() => (confirmBulk = true)}
+        >
+          Delete{picked.size ? ` ${picked.size}` : ''}
+        </button>
+      </div>
     </div>
   {/if}
 

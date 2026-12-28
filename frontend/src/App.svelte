@@ -814,7 +814,7 @@
 {/if}
 
 {#if sharing.open}
-  {#key sharing.open}<ShareHosts hosts={sharing.open.hosts} move={sharing.open.move} />{/key}
+  {#key sharing.open}<ShareHosts hosts={sharing.open.hosts} move={sharing.open.move} group={sharing.open.group} done={sharing.open.done} />{/key}
 {/if}
 {#if changedHosts.queue.length}
   {#key changedHosts.queue[0]}<ChangedHost change={changedHosts.queue[0]} />{/key}

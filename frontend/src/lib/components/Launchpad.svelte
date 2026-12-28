@@ -87,6 +87,7 @@
   }
 
   const pickedHosts = $derived(hostStore.all.filter((h) => picks.has(h.id)))
+  const ownPicked = $derived(pickedHosts.filter((h) => !asTeam(h)))
 
   function openPicked(how: 'split' | 'tabs') {
     const hosts = pickedHosts
@@ -132,8 +133,8 @@
       { label: 'Duplicate…', run: () => onDuplicate(host) },
       ...(!team && hostStore.writable.length
         ? [
-            { label: 'Copy to vault…', separator: true, run: () => sharing.start([host], false) },
-            { label: 'Move to vault…', run: () => sharing.start([host], true) },
+            { label: 'Share with team…', separator: true, run: () => sharing.start([host], false) },
+            { label: 'Move to team…', run: () => sharing.start([host], true) },
           ]
         : []),
       { label: team ? 'Delete for the team…' : 'Delete…', separator: hostStore.writable.length > 0, run: () => onDelete(host), danger: true },
@@ -167,9 +168,11 @@
     e.preventDefault()
     chipMenu = { x: e.clientX, y: e.clientY, name }
   }
+  const groupHosts = (name: string) => hostStore.groups.find((g) => g.name === name)?.hosts ?? []
   const chipMenuItems = (name: string): MenuItem[] => [
     ...(name === JUMP_GROUP ? [] : [{ label: 'Add host here', run: () => onNew(name === NO_GROUP ? undefined : name) }]),
     { label: 'New group…', run: () => (newGroup = true) },
+    ...(hostStore.writable.length && groupHosts(name).length ? [{ label: 'Share group with team…', icon: 'users' as const, run: () => sharing.start(groupHosts(name), false, { group: name }) }] : []),
     ...(name === NO_GROUP || name === JUMP_GROUP ? [] : [{ label: 'Rename group…', separator: true, run: () => (renaming = name) }]),
     { label: hostStore.favorites.has(name) ? 'Remove from favourites' : 'Add to favourites', icon: 'star', separator: name === NO_GROUP || name === JUMP_GROUP, run: () => hostStore.toggleFavorite(name) },
   ]
@@ -429,7 +432,7 @@
       </div>
     {:else if !query && group && !cards.length}
       <p class="py-6 text-center text-sm text-subtle">
-        {section ? (section.vault.readOnly ? `No hosts in ${section.vault.name} yet.` : `No hosts in ${section.vault.name} yet. Use + New host, or right-click one of your hosts → Copy to vault.`) : group === FAVORITES ? 'Your favourite groups have no hosts yet. Drag hosts onto them, or use + New host.' : `No hosts in ${group} yet. Drag a host onto this group, or use + New host.`}
+        {section ? (section.vault.readOnly ? `No hosts in ${section.vault.name} yet.` : `No hosts in ${section.vault.name} yet. Use + New host, or right-click one of your hosts → Share with team.`) : group === FAVORITES ? 'Your favourite groups have no hosts yet. Drag hosts onto them, or use + New host.' : `No hosts in ${group} yet. Drag a host onto this group, or use + New host.`}
       </p>
     {:else if query && !cards.length}
       <p class="py-6 text-center text-sm text-subtle">
@@ -489,6 +492,9 @@
           <span class="font-semibold text-fg">{pickedHosts.length} selected</span> · {pickedHosts.map((h) => h.name).join(', ')}
         </span>
         <button class="shrink-0 text-[13px] text-muted hover:text-fg" onclick={() => picks.clear()}>Clear</button>
+        {#if hostStore.writable.length && ownPicked.length}
+          <button class="shrink-0 rounded-xl border border-line px-3 py-2 text-[13px] text-muted hover:bg-raised hover:text-fg" onclick={() => sharing.start(ownPicked, false, { done: () => picks.clear() })}>Share…</button>
+        {/if}
         <button class="shrink-0 rounded-xl border border-line px-3 py-2 text-[13px] text-muted hover:bg-raised hover:text-fg" title="Each host in its own tab" onclick={() => openPicked('tabs')}>Open as tabs</button>
         <button
           class="shrink-0 rounded-xl bg-accent px-3 py-2 text-[13px] font-semibold text-on-accent hover:bg-accent/90"
