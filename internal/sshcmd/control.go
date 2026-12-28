@@ -24,7 +24,7 @@ const maxSocketPath = 104
 
 // ControlPersist keeps a shared connection open this long (seconds) after its
 // last session ends. TuxShell closes it itself when a host's last tab closes
-// (Resolver.CloseShared); this only covers a crash.
+// (CloseShared); this only covers a crash.
 const controlPersist = "60"
 
 // ControlDir returns a private directory for ssh ControlMaster sockets:

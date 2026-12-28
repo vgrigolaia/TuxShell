@@ -345,18 +345,22 @@ func TestKeepsEnvironmentFromResolver(t *testing.T) {
 	}
 }
 
-func TestReleaseAfterLastSessionOfAHost(t *testing.T) {
+// fakePath says that every ssh command uses the same connection.
+func fakePath(*exec.Cmd) string { return "/run/cm-1" }
+
+func TestReleaseAfterLastSession(t *testing.T) {
 	rec := &recorder{exits: make(chan ExitEvent, 4)}
 	svc := NewService(rec.emit, nil, nil)
-	released := make(chan visit, 4)
-	SetRelease(svc, func(hostID int64, user, target string) { released <- visit{hostID, user, target} })
+	released := make(chan string, 4)
+	SetRelease(svc, fakePath, func(path string) { released <- path })
 
 	host := visit{hostID: 7}
 	first, err := svc.start(exec.Command("sleep", "30"), 80, 24, host, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.start(exec.Command("sleep", "30"), 80, 24, host, ""); err != nil {
+	// Another saved host with the same address.
+	if _, err := svc.start(exec.Command("sleep", "30"), 80, 24, visit{hostID: 8}, ""); err != nil {
 		t.Fatal(err)
 	}
 	// A local shell never has a shared connection.
@@ -382,8 +386,8 @@ func TestReleaseAfterLastSessionOfAHost(t *testing.T) {
 	}
 	select {
 	case v := <-released:
-		if v != host {
-			t.Fatalf("released %+v, want %+v", v, host)
+		if v != "/run/cm-1" {
+			t.Fatalf("released %q", v)
 		}
 	default:
 		t.Fatal("shutdown didn't release the connection")
@@ -399,8 +403,8 @@ func TestReleaseAfterLastSessionOfAHost(t *testing.T) {
 func TestReleaseWhenTheOnlyTabCloses(t *testing.T) {
 	rec := newRecorder()
 	svc := NewService(rec.emit, nil, nil)
-	released := make(chan visit, 1)
-	SetRelease(svc, func(hostID int64, user, target string) { released <- visit{hostID, user, target} })
+	released := make(chan string, 1)
+	SetRelease(svc, fakePath, func(path string) { released <- path })
 
 	target := visit{target: "admin@db.internal"}
 	if _, err := svc.start(exec.Command("true"), 80, 24, target, ""); err != nil {
@@ -409,8 +413,8 @@ func TestReleaseWhenTheOnlyTabCloses(t *testing.T) {
 	rec.waitExit(t)
 	select {
 	case v := <-released:
-		if v != target {
-			t.Fatalf("released %+v, want %+v", v, target)
+		if v != "/run/cm-1" {
+			t.Fatalf("released %q", v)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("closing the only tab didn't release its connection")
@@ -422,7 +426,7 @@ func TestNewSessionWaitsForItsConnectionToClose(t *testing.T) {
 	svc := NewService(rec.emit, nil, nil)
 	unblock := make(chan struct{})
 	var closed atomic.Bool
-	SetRelease(svc, func(int64, string, string) {
+	SetRelease(svc, fakePath, func(string) {
 		<-unblock
 		closed.Store(true)
 	})

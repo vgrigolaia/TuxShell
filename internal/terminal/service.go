@@ -84,11 +84,14 @@ type History interface {
 // SetHistory records s's ssh sessions in h. A function, so it isn't bound.
 func SetHistory(s *Service, h History) { s.history = h }
 
-// SetRelease makes s call release when the last session to a host (as one
-// user) or ad-hoc target ends, so its shared connection can be closed. At
-// shutdown it's called for every connection and waited for (briefly).
-// A function, so it isn't bound.
-func SetRelease(s *Service, release func(hostID int64, user, target string)) { s.release = release }
+// SetRelease makes s call release when the last session of a shared connection
+// ends, so it can be closed. path returns the connection's socket for an ssh
+// command, or "": hosts with the same address share one. At shutdown release is
+// called for every connection and waited for (briefly). A function, so it isn't
+// bound.
+func SetRelease(s *Service, path func(cmd *exec.Cmd) string, release func(path string)) {
+	s.sharedPath, s.release = path, release
+}
 
 // visit says what a session connects to, for the history.
 type visit struct {
@@ -108,6 +111,8 @@ type session struct {
 	end    func()
 	// visited records the session's end in the history (nil if not recorded).
 	visited func(code int)
+	// conn is the socket of its shared connection, or "".
+	conn string
 	// v is what the session connects to (empty for a local shell).
 	v          visit
 	cols, rows int
@@ -129,9 +134,13 @@ type Service struct {
 	sessions map[string]*session
 	auth     Auth
 	history  History
-	release  func(hostID int64, user, target string)
+	// sharedPath and release: see SetRelease.
+	sharedPath func(cmd *exec.Cmd) string
+	release    func(path string)
+	// conns counts the sessions of each shared connection, by its socket.
+	conns map[string]int
 	// releasing holds connections being closed; a new session to one waits.
-	releasing map[visit]chan struct{}
+	releasing map[string]chan struct{}
 	// quitting is set at shutdown, which releases connections itself.
 	quitting bool
 	recDir   string
@@ -290,17 +299,11 @@ func (s *Service) start(cmd *exec.Cmd, cols, rows int, v visit, loginTarget stri
 		base = os.Environ()
 	}
 	cmd.Env = append(base, "TERM=xterm-256color", "COLORTERM=truecolor")
-	// Reconnect: let the old connection finish closing, or the new ssh could
-	// join it just before it goes away.
-	s.mu.Lock()
-	closing := s.releasing[v]
-	s.mu.Unlock()
-	if closing != nil {
-		select {
-		case <-closing:
-		case <-time.After(releaseWait):
-		}
+	conn := ""
+	if s.sharedPath != nil && v.remote() {
+		conn = s.sharedPath(cmd)
 	}
+	s.useConn(conn)
 	started, end := func(int) {}, func() {}
 	if s.auth != nil && hostID != 0 {
 		var env []string
@@ -310,6 +313,7 @@ func (s *Service) start(cmd *exec.Cmd, cols, rows int, v visit, loginTarget stri
 	ptmx, err := pty.StartWithSize(cmd, winsize(cols, rows))
 	if err != nil {
 		end()
+		s.leaveConn(conn)
 		if log := sshcmd.JumpLog(cmd); log != "" {
 			_ = os.Remove(log)
 		}
@@ -321,7 +325,7 @@ func (s *Service) start(cmd *exec.Cmd, cols, rows int, v visit, loginTarget stri
 		visited = s.history.Begin(v.hostID, v.user, v.target)
 	}
 
-	sess := &session{cmd: cmd, ptmx: ptmx, end: end, visited: visited, v: v, cols: cols, rows: rows, out: newBatcher()}
+	sess := &session{cmd: cmd, ptmx: ptmx, end: end, visited: visited, conn: conn, v: v, cols: cols, rows: rows, out: newBatcher()}
 	s.mu.Lock()
 	s.sessions[id] = sess
 	s.mu.Unlock()
@@ -382,23 +386,9 @@ func (s *Service) pump(id string, cmd *exec.Cmd, ptmx *os.File, echo *echoTimer,
 		sess.end()
 	}
 	delete(s.sessions, id)
-	var released chan struct{}
-	if sess != nil && s.release != nil && !s.quitting && sess.v.remote() && !s.connectedLocked(sess.v) && s.releasing[sess.v] == nil {
-		released = make(chan struct{})
-		if s.releasing == nil {
-			s.releasing = map[visit]chan struct{}{}
-		}
-		s.releasing[sess.v] = released
-	}
 	s.mu.Unlock()
-	if released != nil {
-		go func(v visit) {
-			s.release(v.hostID, v.user, v.target)
-			s.mu.Lock()
-			delete(s.releasing, v)
-			s.mu.Unlock()
-			close(released)
-		}(sess.v)
+	if sess != nil {
+		s.leaveConn(sess.conn)
 	}
 	if sess != nil && sess.visited != nil {
 		sess.visited(code)
@@ -524,20 +514,20 @@ func (s *Service) hangUp(sess *session) error {
 func (s *Service) ServiceShutdown() error {
 	s.mu.Lock()
 	s.quitting = true
-	conns := map[visit]bool{}
+	conns := make([]string, 0, len(s.conns))
+	for path := range s.conns {
+		conns = append(conns, path)
+	}
 	for _, sess := range s.sessions {
 		_ = s.hangUp(sess)
-		if sess.v.remote() {
-			conns[sess.v] = true
-		}
 	}
 	s.mu.Unlock()
 	if s.release == nil || len(conns) == 0 {
 		return nil
 	}
 	var wg sync.WaitGroup
-	for v := range conns {
-		wg.Go(func() { s.release(v.hostID, v.user, v.target) })
+	for _, path := range conns {
+		wg.Go(func() { s.release(path) })
 	}
 	done := make(chan struct{})
 	go func() {
@@ -554,14 +544,51 @@ func (s *Service) ServiceShutdown() error {
 // releaseWait bounds how long quitting waits for shared connections to close.
 const releaseWait = 3 * time.Second
 
-// connectedLocked reports whether another session still uses v's connection; callers hold s.mu.
-func (s *Service) connectedLocked(v visit) bool {
-	for _, sess := range s.sessions {
-		if sess.v == v {
-			return true
+// useConn counts a session that is about to start on a shared connection. If
+// that connection is just being closed (Reconnect), it waits for the end first,
+// or the new ssh could join it right before it goes away.
+func (s *Service) useConn(path string) {
+	if path == "" {
+		return
+	}
+	s.mu.Lock()
+	if s.conns == nil {
+		s.conns, s.releasing = map[string]int{}, map[string]chan struct{}{}
+	}
+	s.conns[path]++
+	closing := s.releasing[path]
+	s.mu.Unlock()
+	if closing != nil {
+		select {
+		case <-closing:
+		case <-time.After(releaseWait):
 		}
 	}
-	return false
+}
+
+// leaveConn ends a session's use of a shared connection. The last one closes it.
+func (s *Service) leaveConn(path string) {
+	if path == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conns[path]--; s.conns[path] > 0 {
+		return
+	}
+	delete(s.conns, path)
+	if s.quitting || s.releasing[path] != nil {
+		return
+	}
+	released := make(chan struct{})
+	s.releasing[path] = released
+	go func() {
+		s.release(path)
+		s.mu.Lock()
+		delete(s.releasing, path)
+		s.mu.Unlock()
+		close(released)
+	}()
 }
 
 func (s *Service) get(id string) (*session, error) {
