@@ -154,6 +154,11 @@ export interface TeamView {
      * the team can't be used now; the rest is empty then
      */
     "error": string;
+
+    /**
+     * the service doesn't list it anymore; it can be taken off this computer
+     */
+    "missing": boolean;
     "members": TeamMemberView[] | null;
     "vaults": TeamVaultView[] | null;
 }
@@ -174,6 +179,11 @@ export interface TeamsView {
      * Unconfirmed are names of teams the service lists, but that this account didn't join as far as its computers know.
      */
     "unconfirmed": string[] | null;
+
+    /**
+     * Gone are names of teams that were deleted or that this account was taken out of, until DismissGone.
+     */
+    "gone": string[] | null;
 }
 
 /**

@@ -3,6 +3,7 @@ package cloudsync
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
@@ -81,7 +82,7 @@ func (f *fakeServer) serveTeams(w http.ResponseWriter, r *http.Request, me strin
 					waiting = append(waiting, map[string]any{"id": id, "name": t.team.Name, "expiresAt": inv.ExpiresAt})
 				}
 			}
-			if _, ok := t.team.Members[me]; !ok || f.hideTeams {
+			if _, ok := t.team.Members[me]; !ok || f.hideTeams || t.team.Deleted {
 				continue
 			}
 			members, vaults := []any{}, []any{}
@@ -90,6 +91,9 @@ func (f *fakeServer) serveTeams(w http.ResponseWriter, r *http.Request, me strin
 				members = append(members, map[string]any{"account": a, "email": e})
 			}
 			for v, keys := range t.keys {
+				if _, ok := t.team.Vaults[v]; !ok {
+					continue
+				}
 				if k := keys[me]; k != "" {
 					vaults = append(vaults, map[string]any{"id": v, "keyGen": t.team.Vaults[v].KeyGen, "wrapped": k})
 				}
@@ -117,7 +121,7 @@ func (f *fakeServer) serveTeams(w http.ResponseWriter, r *http.Request, me strin
 		t := f.teams[parts[1]]
 		since, _ := strconv.Atoi(r.URL.Query().Get("since"))
 		end := len(t.log)
-		if _, in := t.team.Members[me]; !in {
+		if _, in := t.team.Members[me]; !in || t.team.Deleted {
 			end = int(t.left[me])
 		}
 		page := t.log[min(since, end):end]
@@ -165,7 +169,7 @@ func (f *fakeServer) serveTeams(w http.ResponseWriter, r *http.Request, me strin
 					delete(t.keys[v], a)
 				}
 			}
-			if _, in := next.Members[a]; !in {
+			if _, in := next.Members[a]; !in || next.Deleted {
 				t.left[a] = next.Seq()
 			}
 		}
@@ -199,4 +203,125 @@ func (f *fakeServer) serveTeams(w http.ResponseWriter, r *http.Request, me strin
 	default:
 		fail(w, 404, "not_found")
 	}
+}
+
+// lostAnswer swallows what the server answers.
+type lostAnswer struct {
+	*httptest.ResponseRecorder
+	real http.ResponseWriter
+}
+
+type fakeRotation struct {
+	attempt string
+	items   map[string]rotatedItem
+}
+
+func (f *fakeServer) keyGen(vaultID string) uint64 {
+	for _, t := range f.teams {
+		if v, ok := t.team.Vaults[vaultID]; ok {
+			return v.KeyGen
+		}
+	}
+	return 0
+}
+
+// serveRotate is a key change, with the rules of the real service.
+func (f *fakeServer) serveRotate(w http.ResponseWriter, me, vaultID string, commit bool, body map[string]json.RawMessage) {
+	var t *fakeTeam
+	for _, x := range f.teams {
+		if _, ok := x.team.Vaults[vaultID]; ok {
+			t = x
+		}
+	}
+	if t == nil || t.team.Members[me].Role == e2e.RoleMember {
+		fail(w, 403, "not_allowed")
+		return
+	}
+	var attempt string
+	_ = json.Unmarshal(body["attempt"], &attempt)
+	v, key := f.vaults[vaultID], vaultID+" "+me
+	if !commit {
+		var gen uint64
+		var items []rotatedItem
+		_ = json.Unmarshal(body["keyGen"], &gen)
+		_ = json.Unmarshal(body["items"], &items)
+		if gen != f.keyGen(vaultID)+1 {
+			fail(w, 409, "stale_key_gen")
+			return
+		}
+		if len(items) == 0 || len(items) > 200 {
+			fail(w, 400, "bad_items")
+			return
+		}
+		if f.rotations == nil {
+			f.rotations = map[string]*fakeRotation{}
+		}
+		rot := f.rotations[key]
+		if rot == nil || rot.attempt != attempt {
+			rot = &fakeRotation{attempt: attempt, items: map[string]rotatedItem{}}
+			f.rotations[key] = rot
+		}
+		stored := 0
+		for _, it := range items {
+			if cur := v.items[it.ID]; cur != nil && cur.version == it.Base && cur.deleted == it.Deleted && len(it.Data) <= len(cur.data)+256 {
+				rot.items[it.ID] = it
+				f.blobs = append(f.blobs, it.Data)
+				stored++
+			}
+		}
+		reply(w, 200, map[string]any{"stored": stored})
+		return
+	}
+	var seq int64
+	var rec e2e.SignedRecord
+	var keys []wrappedKey
+	var head string
+	_ = json.Unmarshal(body["seq"], &seq)
+	_ = json.Unmarshal(body["record"], &rec)
+	_ = json.Unmarshal(body["keys"], &keys)
+	_ = json.Unmarshal(body["head"], &head)
+	next, err := t.team.Apply(rec)
+	if err != nil {
+		fail(w, 409, "log_moved")
+		return
+	}
+	wrapped := map[string]string{}
+	for _, k := range keys {
+		wrapped[k.Account] = k.Wrapped
+	}
+	for a := range next.Members {
+		if (next.Access(a, vaultID) != e2e.AccessNone) != (wrapped[a] != "") {
+			fail(w, 400, "missing_keys")
+			return
+		}
+	}
+	rot := f.rotations[key]
+	behind := seq != v.seq
+	var ids []string
+	for id, it := range v.items {
+		ids = append(ids, id)
+		if rot == nil || rot.attempt != attempt || rot.items[id].Base != it.version || rot.items[id].Deleted != it.deleted {
+			behind = true
+		}
+	}
+	if behind {
+		reply(w, 409, map[string]any{"error": "rotate_behind", "items": []string{}, "seq": v.seq})
+		return
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		v.seq++
+		v.items[id] = &fakeItem{version: v.items[id].version + 1, keyGen: next.Vaults[vaultID].KeyGen, data: rot.items[id].Data, deleted: v.items[id].deleted, seq: v.seq}
+	}
+	v.head = head
+	delete(f.rotations, key)
+	t.keys[vaultID] = wrapped
+	t.team, t.log = next, append(t.log, rec)
+	reply(w, 200, map[string]any{"logSeq": next.Seq(), "seq": v.seq})
+}
+
+func (f *fakeServer) rotating(hook func(step string) string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onRotate = hook
 }

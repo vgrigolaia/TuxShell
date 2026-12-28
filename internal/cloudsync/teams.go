@@ -315,6 +315,9 @@ func (s *Service) leftTeam(ctx context.Context, c *Client, sess *Session, teamID
 	if err := s.keepVaults(teamID, nil); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	s.gone = append(s.gone, t.Name)
+	s.mu.Unlock()
 	if waiting {
 		return nil // asked to come back: the join is still needed, and the log goes on from here
 	}
@@ -333,11 +336,28 @@ func (s *Service) leftTeam(ctx context.Context, c *Client, sess *Session, teamID
 	return s.state.dropTeamLog(teamID)
 }
 
+// forgetMissing takes a team off this computer that the service doesn't list anymore without saying why. The join stays:
+// if the service lists the team again, it comes back.
+func (s *Service) forgetMissing(teamID string) error {
+	s.mu.Lock()
+	missing := s.now != nil && s.now.byID[teamID] != nil && errors.Is(s.now.byID[teamID].err, ErrTeamMissing)
+	s.mu.Unlock()
+	if !missing {
+		return errors.New("this team can't be removed from this computer: the sync service still has it")
+	}
+	if err := s.keepVaults(teamID, nil); err != nil {
+		return err
+	}
+	delete(s.logs, teamID)
+	return s.state.dropTeamLog(teamID)
+}
+
 // forgetTeams removes everything about teams from this computer, with syncMu held (signing out, or in as another
 // account). The teams' data belongs to them, and on the service nothing changes.
 func (s *Service) forgetTeams() error {
 	s.mu.Lock()
-	s.now, s.teamStatus, s.safetyCodes = nil, nil, nil
+	s.now, s.teamStatus, s.safetyCodes, s.gone = nil, nil, nil, nil
+	s.keyTried = nil
 	s.mu.Unlock()
 	s.logs = nil
 	if s.teamStore == nil {

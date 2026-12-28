@@ -415,7 +415,8 @@ func TestRotation(t *testing.T) {
 	}
 	ref := ItemRef{VaultID: vaultA, ItemID: "item", Version: 3, KeyGen: 1}
 	w.sign(w.admin, TeamRecord{Type: TeamRemove, Account: w.reader.acct})
-	rot, err := w.team.RotateVaultKey(w.admin.id, w.admin.acct, at, vaultA, w.a.Key)
+	next, _ := NewVaultKey()
+	rot, err := w.team.RotateVaultKey(w.admin.id, w.admin.acct, at, vaultA, w.a.Key, next)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,18 +447,54 @@ func TestRotation(t *testing.T) {
 	}
 
 	// Two admins rotate at once: the second record doesn't follow the first, and is made again.
-	second, err := w.team.RotateVaultKey(w.owner.id, w.owner.acct, at, vaultA, w.a.Key)
+	second, err := w.team.RotateVaultKey(w.owner.id, w.owner.acct, at, vaultA, w.a.Key, next)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := rot.Team.Apply(second.Record); !errors.Is(err, ErrTeamLog) {
 		t.Errorf("both rotations went in: %v", err)
 	}
-	if _, err := rot.Team.RotateVaultKey(w.owner.id, w.owner.acct, at, vaultA, w.a.Key); err == nil {
+	if _, err := rot.Team.RotateVaultKey(w.owner.id, w.owner.acct, at, vaultA, w.a.Key, next); err == nil {
 		t.Error("rotated from the old key")
 	}
-	if _, err := w.team.RotateVaultKey(w.writer.id, w.writer.acct, at, vaultA, w.a.Key); !errors.Is(err, ErrTeamLog) {
+	if _, err := w.team.RotateVaultKey(w.writer.id, w.writer.acct, at, vaultA, w.a.Key, next); !errors.Is(err, ErrTeamLog) {
 		t.Errorf("a member rotated: %v", err)
+	}
+}
+
+// The admin who rotates can open what former writers left, and nothing else.
+func TestLeftItems(t *testing.T) {
+	w := newWorld(t)
+	ref := ItemRef{VaultID: vaultA, ItemID: "item", Version: 3, KeyGen: 1}
+	seal := func(p person) []byte {
+		t.Helper()
+		s, err := SealTeamItem(w.team.ID, p.id, p.acct, w.a.Key, ref, []byte("x"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	left := seal(w.writer)
+	if _, _, err := w.team.OpenLeftItem(w.a.Key, ref, seal(w.reader)); !errors.Is(err, ErrNotWriter) {
+		t.Errorf("an item by a reader: %v", err)
+	}
+	_, demoted, err := w.team.Sign(w.admin.id, w.admin.acct, at, TeamRecord{Type: TeamSetAccess, Account: w.writer.acct, Access: []VaultAccess{{Vault: vaultA, Access: AccessRead}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.sign(w.admin, TeamRecord{Type: TeamRemove, Account: w.writer.acct})
+	for _, team := range []*Team{demoted, w.team} {
+		if _, _, err := team.OpenItem(w.a.Key, ref, left); !errors.Is(err, ErrNotWriter) {
+			t.Errorf("used without a rotation: %v", err)
+		}
+		if p, a, err := team.OpenLeftItem(w.a.Key, ref, left); err != nil || string(p) != "x" || a != w.writer.acct {
+			t.Errorf("left item: %q %q %v", p, a, err)
+		}
+		// Signed by somebody else in the former writer's name.
+		forged, _ := SealTeamItem(w.team.ID, w.reader.id, w.writer.acct, w.a.Key, ref, []byte("x"))
+		if _, _, err := team.OpenLeftItem(w.a.Key, ref, forged); err == nil {
+			t.Error("took a forged item")
+		}
 	}
 }
 

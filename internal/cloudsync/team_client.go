@@ -75,6 +75,30 @@ func (c *Client) appendLog(ctx context.Context, teamID string, r e2e.SignedRecor
 	return c.do(ctx, http.MethodPost, teamPath(teamID, "/log"), nil, map[string]any{"record": r, "keys": keys}, nil)
 }
 
+// rotatedItem is an item sealed again with a new vault key, replacing version base.
+type rotatedItem struct {
+	ID      string `json:"id"`
+	Base    uint64 `json:"base"`
+	Data    string `json:"data"`
+	Deleted bool   `json:"deleted"`
+}
+
+// uploadRotation stores copies beside the items of a vault. keyGen is the new generation.
+func (c *Client) uploadRotation(ctx context.Context, vaultID, attempt string, keyGen uint64, items []rotatedItem) error {
+	return c.do(ctx, http.MethodPost, "/v1/vaults/"+url.PathEscape(vaultID)+"/rotate", nil,
+		map[string]any{"attempt": attempt, "keyGen": keyGen, "items": items}, nil)
+}
+
+// commitRotation swaps the copies in. seq is the vault's seq they were made at; it returns the seq after the swap.
+func (c *Client) commitRotation(ctx context.Context, vaultID, attempt string, seq int64, r e2e.SignedRecord, keys []wrappedKey, head string) (int64, error) {
+	var out struct {
+		Seq int64 `json:"seq"`
+	}
+	err := c.do(ctx, http.MethodPost, "/v1/vaults/"+url.PathEscape(vaultID)+"/rotate/commit", nil,
+		map[string]any{"attempt": attempt, "seq": seq, "record": r, "keys": keys, "head": head}, &out)
+	return out.Seq, err
+}
+
 type inviteReply struct {
 	ID        string `json:"id"`
 	Inviter   string `json:"inviter"`

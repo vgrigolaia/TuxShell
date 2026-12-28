@@ -49,6 +49,10 @@ type fakeServer struct {
 	// hideTeams leaves out the teams an account is in; oldLog cuts that many records off their logs.
 	hideTeams bool
 	oldLog    int
+	// onRotate, when set, runs (unlocked) before every request of a key change; an answer stops the request with
+	// that error code. "lost" carries it out and loses the answer.
+	onRotate  func(step string) string
+	rotations map[string]*fakeRotation // by vault and account
 }
 
 type fakeAccount struct {
@@ -103,6 +107,23 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		hook()
 		f.mu.Lock()
+	}
+	if hook := f.onRotate; hook != nil && strings.Contains(r.URL.Path, "/rotate") {
+		step := "upload"
+		if strings.HasSuffix(r.URL.Path, "/commit") {
+			step = "commit"
+		}
+		f.mu.Unlock()
+		code := hook(step)
+		f.mu.Lock()
+		if code == "lost" {
+			w = lostAnswer{httptest.NewRecorder(), w}
+			defer fail(w.(lostAnswer).real, 500, "lost")
+		} else if code != "" {
+			defer f.mu.Unlock()
+			fail(w, 409, code)
+			return
+		}
 	}
 	defer f.mu.Unlock()
 	var body map[string]json.RawMessage
@@ -265,6 +286,18 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			reply(w, 200, map[string]any{"items": out, "cursor": cursor, "more": more, "head": v.head})
 			return
+		}
+		if r.Method == http.MethodPost && parts[1] == "rotate" {
+			f.serveRotate(w, f.accounts[email].id, parts[0], len(parts) == 3, body)
+			return
+		}
+		if access != e2e.AccessNone && (r.Method == http.MethodPost || parts[1] == "items") {
+			var gen uint64
+			_ = json.Unmarshal(body["keyGen"], &gen)
+			if gen != f.keyGen(parts[0]) {
+				fail(w, 409, "stale_key_gen")
+				return
+			}
 		}
 		if r.Method == http.MethodPut && len(parts) == 3 && parts[1] == "items" {
 			expected, err := strconv.ParseUint(r.Header.Get("If-Match"), 10, 64)

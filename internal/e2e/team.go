@@ -153,11 +153,14 @@ type Team struct {
 	Members map[string]TeamMember
 	Vaults  map[string]TeamVault
 
-	hashes  [][32]byte       // of every record
-	invites map[string]bool  // used invite tags
-	vaulted map[string]bool  // every vault id ever used
-	added   map[string]added // how each member came in, by account
+	hashes  [][32]byte        // of every record
+	invites map[string]bool   // used invite tags
+	vaulted map[string]bool   // every vault id ever used
+	added   map[string]added  // how each member came in, by account
+	writers map[string][]byte // signing keys of accounts that could write to a vault and no longer may, by writerKey
 }
+
+func writerKey(vaultID, account string) string { return vaultID + " " + account }
 
 // added is who signed a member in, and with which invite (none for the one who made the team).
 type added struct {
@@ -318,6 +321,7 @@ func (t *Team) clone() *Team {
 	n.invites = maps.Clone(t.invites)
 	n.vaulted = maps.Clone(t.vaulted)
 	n.added = maps.Clone(t.added)
+	n.writers = maps.Clone(t.writers)
 	n.hashes = append([][32]byte(nil), t.hashes...)
 	return &n
 }
@@ -349,7 +353,7 @@ func startTeam(s SignedRecord) (*Team, error) {
 		Members: map[string]TeamMember{r.By: {Account: r.By, Role: RoleOwner, EmailTag: r.EmailTag, EncKey: r.EncKey, SigKey: r.SigKey}},
 		Vaults:  map[string]TeamVault{},
 		hashes:  [][32]byte{h}, invites: map[string]bool{}, vaulted: map[string]bool{},
-		added: map[string]added{r.By: {signer: keyFingerprint(r.SigKey)}},
+		added: map[string]added{r.By: {signer: keyFingerprint(r.SigKey)}}, writers: map[string][]byte{},
 	}, nil
 }
 
@@ -442,7 +446,7 @@ func (t *Team) change(by TeamMember, r TeamRecord) error {
 		before := t.accessOf(r.Account)
 		m.Role, m.access = r.Role, access
 		t.Members[r.Account] = m
-		t.markStale(r.Account, before)
+		t.markStale(m, before)
 	case TeamSetAccess:
 		m, ok := t.Members[r.Account]
 		if !ok || m.Role != RoleMember || len(r.Access) == 0 {
@@ -461,7 +465,7 @@ func (t *Team) change(by TeamMember, r TeamRecord) error {
 				m.access[a.Vault] = a.Access
 			}
 		}
-		t.markStale(r.Account, before)
+		t.markStale(m, before)
 	case TeamRemove:
 		m, ok := t.Members[r.Account]
 		if !ok || m.Role == RoleOwner || r.Account == by.Account {
@@ -579,10 +583,14 @@ func (t *Team) accessOf(account string) map[string]Access {
 	return out
 }
 
-// markStale marks the vaults where an account has less access than before.
-func (t *Team) markStale(account string, before map[string]Access) {
+// markStale marks the vaults where m has less access than before.
+func (t *Team) markStale(m TeamMember, before map[string]Access) {
 	for id, a := range before {
-		if t.Access(account, id) < a {
+		now := t.Access(m.Account, id)
+		if a == AccessWrite && now != AccessWrite {
+			t.writers[writerKey(id, m.Account)] = m.SigKey
+		}
+		if now < a {
 			v := t.Vaults[id]
 			v.Stale = true
 			t.Vaults[id] = v
@@ -591,10 +599,10 @@ func (t *Team) markStale(account string, before map[string]Access) {
 }
 
 func (t *Team) drop(account string) {
-	before := t.accessOf(account)
+	m, before := t.Members[account], t.accessOf(account)
 	delete(t.Members, account)
 	delete(t.added, account)
-	t.markStale(account, before)
+	t.markStale(m, before)
 }
 
 func signRecord(id *Identity, r TeamRecord) (SignedRecord, error) {

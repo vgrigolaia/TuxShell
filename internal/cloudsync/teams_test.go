@@ -261,7 +261,7 @@ func teamFlow(t *testing.T, w world) {
 	must(t, beka.teams.RenameVault(ctx, team.ID, secret.ID, "Private"))
 	must(t, ana.teams.SetRole(ctx, team.ID, ana.member(t, beka.email).Account, "member", map[string]int{servers: 1}))
 	ana.sync(t)
-	if v := ana.only(t).Vaults; v[0].Name != "Private" || !v[0].NeedsNewKey {
+	if v := ana.only(t).Vaults; v[0].Name != "Private" || v[0].NeedsNewKey || ana.gen(secret.ID) != 2 {
 		t.Fatalf("vaults %+v", v)
 	}
 	beka.save(t, servers, 0, "unsent", "10.0.0.8")
@@ -288,7 +288,7 @@ func teamFlow(t *testing.T, w world) {
 	}
 }
 
-// remove signs a removal, which the app does in phase 5, and gives it to the fake server.
+// remove signs a removal and gives it to the fake server, without the sync before and the new key after it.
 func (w world) remove(t *testing.T, owner *person, account string) {
 	t.Helper()
 	sess := owner.svc.session

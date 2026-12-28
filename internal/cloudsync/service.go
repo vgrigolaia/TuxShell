@@ -97,9 +97,11 @@ type Service struct {
 	now       *teamsNow // what loadTeams found last, nil before
 	// safetyCodes of joins made since the start, by team id.
 	safetyCodes map[string]string
-	teamsErr    string // why the list of teams couldn't be read, as text for the UI
+	gone        []string // names of teams this account isn't in anymore, noticed since the start
+	teamsErr    string   // why the list of teams couldn't be read, as text for the UI
 	// Only with syncMu held:
 	logs         map[string]*e2e.Team // checked logs by team id
+	keyTried     map[string]time.Time // when this computer last tried to change a vault's key by itself
 	teamsChanged bool                 // vaults came, went or changed their name since the last round
 
 	syncMu sync.Mutex // one sync at a time
@@ -287,6 +289,12 @@ func friendly(err error) string {
 		return "You own a team. Hand it over or delete it first."
 	case IsCode(err, "in_team"):
 		return "You are in a team. Leave it first."
+	case IsCode(err, "owner_has_too_many_teams"):
+		return "This person already owns as many teams as an account can have."
+	case IsCode(err, "no_team"), IsCode(err, "no_vault"):
+		return "This isn't available to you anymore."
+	case IsCode(err, "log_moved"), IsCode(err, "changed_meanwhile"), IsCode(err, "rotate_behind"), IsCode(err, "stale_key_gen"):
+		return "Others are changing the team right now. Try again in a moment."
 	case IsCode(err, "vault_full"):
 		return "Your synced data reached the sync service's size limit. Delete hosts or snippets you don't need."
 	case errors.As(err, &a):

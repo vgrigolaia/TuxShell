@@ -12,6 +12,9 @@ All notable changes to TuxShell are listed here. Versions follow
   can edit. Copy or move your own hosts to a vault from their right-click menu.
 - Each person keeps their own login name, password, key and password manager reference for a team host; they never
   leave the computer. If a teammate changes where a host connects, TuxShell asks before it uses them again.
+- Removing someone from a team, or taking away access, gives the vaults they could open a new key, and their computers
+  drop the team's hosts at the next sync. Members can leave, and the owner can hand the team over or delete it.
+- One account can be in the teams of several companies at once; each team sees only its own members and vaults.
 
 ### Fixed
 

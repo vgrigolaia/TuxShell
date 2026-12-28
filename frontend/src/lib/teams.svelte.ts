@@ -15,7 +15,7 @@ const sentence = (e: unknown) => {
 
 /** The teams on the Sync & Teams page. No key or invite code is kept here longer than the page shows it. */
 class Teams {
-  view = $state<TeamsView>({ ready: false, error: '', teams: [], waiting: [], unconfirmed: [] })
+  view = $state<TeamsView>({ ready: false, error: '', teams: [], waiting: [], unconfirmed: [], gone: [] })
   busy = $state(false)
   error = $state('')
 

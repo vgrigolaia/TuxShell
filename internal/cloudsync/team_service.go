@@ -48,8 +48,9 @@ type TeamVaultView struct {
 type TeamView struct {
 	ID      string           `json:"id"`
 	Name    string           `json:"name"`
-	Role    string           `json:"role"`  // of this account
-	Error   string           `json:"error"` // the team can't be used now; the rest is empty then
+	Role    string           `json:"role"`    // of this account
+	Error   string           `json:"error"`   // the team can't be used now; the rest is empty then
+	Missing bool             `json:"missing"` // the service doesn't list it anymore; it can be taken off this computer
 	Members []TeamMemberView `json:"members"`
 	Vaults  []TeamVaultView  `json:"vaults"`
 }
@@ -70,6 +71,8 @@ type TeamsView struct {
 	Waiting []WaitingTeam `json:"waiting"`
 	// Unconfirmed are names of teams the service lists, but that this account didn't join as far as its computers know.
 	Unconfirmed []string `json:"unconfirmed"`
+	// Gone are names of teams that were deleted or that this account was taken out of, until DismissGone.
+	Gone []string `json:"gone"`
 }
 
 // List returns the teams as the last sync found them.
@@ -77,11 +80,12 @@ func (x *TeamService) List() TeamsView {
 	s := x.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := TeamsView{Error: s.teamsErr, Teams: []TeamView{}, Waiting: []WaitingTeam{}, Unconfirmed: []string{}}
+	out := TeamsView{Error: s.teamsErr, Teams: []TeamView{}, Waiting: []WaitingTeam{}, Unconfirmed: []string{}, Gone: []string{}}
 	if s.now == nil || s.session == nil || applock.Locked() {
 		return out
 	}
 	out.Ready = true
+	out.Gone = append(out.Gone, s.gone...)
 	out.Unconfirmed = append(out.Unconfirmed, s.now.unconfirmed...)
 	for _, w := range s.now.waiting {
 		out.Waiting = append(out.Waiting, WaitingTeam{ID: w.id, Name: w.name, SafetyCode: s.safetyCodes[w.id], Expires: w.expires})
@@ -95,7 +99,8 @@ func (x *TeamService) List() TeamsView {
 func isAdmin(r e2e.Role) bool { return r == e2e.RoleOwner || r == e2e.RoleAdmin }
 
 func (s *Service) teamView(id string, in *teamInfo, me string) TeamView {
-	v := TeamView{ID: id, Name: in.name, Members: []TeamMemberView{}, Vaults: []TeamVaultView{}, Error: friendly(in.err)}
+	v := TeamView{ID: id, Name: in.name, Members: []TeamMemberView{}, Vaults: []TeamVaultView{}, Error: friendly(in.err),
+		Missing: errors.Is(in.err, ErrTeamMissing)}
 	if in.err != nil || in.team == nil {
 		return v
 	}
@@ -185,7 +190,7 @@ func (s *Service) apply(ctx context.Context, c *Client, sess *Session, teamID st
 			return err
 		}
 		err = c.appendLog(ctx, teamID, ch.record, keys)
-		if (IsCode(err, "log_moved") || IsCode(err, "missing_keys") || IsCode(err, "bad_keys")) && try < 3 {
+		if (IsCode(err, "log_moved") || IsCode(err, "changed_meanwhile") || IsCode(err, "missing_keys") || IsCode(err, "bad_keys")) && try < 3 {
 			if _, err := s.loadTeams(ctx, c, sess); err != nil {
 				return err
 			}
@@ -369,7 +374,7 @@ func accessList(t *e2e.Team, access map[string]int, none bool) []e2e.VaultAccess
 
 // SetRole makes a member an admin or an admin a member, then with this access by vault.
 func (x *TeamService) SetRole(ctx context.Context, teamID, account, role string, access map[string]int) error {
-	return x.record(ctx, teamID, func(t *e2e.Team) (e2e.TeamRecord, error) {
+	return x.cut(ctx, teamID, func(t *e2e.Team) (e2e.TeamRecord, error) {
 		r := e2e.TeamRecord{Type: e2e.TeamSetRole, Account: account, Role: e2e.Role(role)}
 		if r.Role == e2e.RoleMember {
 			r.Access = accessList(t, access, false)
@@ -380,9 +385,112 @@ func (x *TeamService) SetRole(ctx context.Context, teamID, account, role string,
 
 // SetAccess changes what a member may do in vaults: 0 nothing, 1 read, 2 write. Vaults left out stay as they are.
 func (x *TeamService) SetAccess(ctx context.Context, teamID, account string, access map[string]int) error {
-	return x.record(ctx, teamID, func(t *e2e.Team) (e2e.TeamRecord, error) {
+	return x.cut(ctx, teamID, func(t *e2e.Team) (e2e.TeamRecord, error) {
 		return e2e.TeamRecord{Type: e2e.TeamSetAccess, Account: account, Access: accessList(t, access, true)}, nil
 	})
+}
+
+// cut is record for a change that may take access away: afterwards the vaults it concerns get a new key. The change
+// counts at once; if the new key fails, the vault says so and the next syncs try again.
+func (x *TeamService) cut(ctx context.Context, teamID string, r func(t *e2e.Team) (e2e.TeamRecord, error)) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
+	// Take in what they wrote until now, while they may still write. Later it can't be told from a forgery.
+	_ = x.s.run(ctx)
+	return x.act(ctx, func(c *Client, sess *Session) error {
+		err := x.s.apply(ctx, c, sess, teamID, func(t *e2e.Team, _ *teamInfo) (change, error) {
+			rec, err := r(t)
+			if err != nil {
+				return change{}, err
+			}
+			signed, next, err := t.Sign(sess.Identity, sess.AccountID, time.Now().Unix(), rec)
+			return change{record: signed, next: next}, err
+		})
+		if err == nil {
+			x.s.changeTeamKeys(ctx, c, sess, teamID)
+		}
+		return err
+	})
+}
+
+var errNotInTeam = errors.New("this person isn't in the team anymore")
+
+// Remove takes someone out of the team. The service stops serving them at once; their app removes the team's hosts at
+// its next sync. What they already saw they may have kept.
+func (x *TeamService) Remove(ctx context.Context, teamID, account string) error {
+	return x.cut(ctx, teamID, func(t *e2e.Team) (e2e.TeamRecord, error) {
+		if _, ok := t.Members[account]; !ok {
+			return e2e.TeamRecord{}, errNotInTeam
+		}
+		return e2e.TeamRecord{Type: e2e.TeamRemove, Account: account}, nil
+	})
+}
+
+// Leave takes this account out of a team, and the team's hosts off its computers. The owner can't leave.
+func (x *TeamService) Leave(ctx context.Context, teamID string) error {
+	return x.end(ctx, teamID, e2e.TeamRecord{Type: e2e.TeamLeave})
+}
+
+// end is record for a change after which this account isn't in the team. The user knows, so it isn't told as news.
+func (x *TeamService) end(ctx context.Context, teamID string, r e2e.TeamRecord) error {
+	x.s.mu.Lock()
+	n := len(x.s.gone)
+	x.s.mu.Unlock()
+	err := x.record(ctx, teamID, func(*e2e.Team) (e2e.TeamRecord, error) { return r, nil })
+	if err == nil {
+		x.s.mu.Lock()
+		x.s.gone = x.s.gone[:min(n, len(x.s.gone))]
+		x.s.mu.Unlock()
+	}
+	return err
+}
+
+// DismissGone clears TeamsView.Gone.
+func (x *TeamService) DismissGone() {
+	x.s.mu.Lock()
+	defer x.s.mu.Unlock()
+	x.s.gone = nil
+}
+
+// Transfer makes an admin the owner. The owner until now stays as an admin.
+func (x *TeamService) Transfer(ctx context.Context, teamID, account string) error {
+	return x.record(ctx, teamID, func(t *e2e.Team) (e2e.TeamRecord, error) {
+		if t.Members[account].Role != e2e.RoleAdmin {
+			return e2e.TeamRecord{}, errors.New("make this person an admin first")
+		}
+		return e2e.TeamRecord{Type: e2e.TeamTransfer, Account: account}, nil
+	})
+}
+
+// DeleteTeam deletes the team with its vaults, for everyone.
+func (x *TeamService) DeleteTeam(ctx context.Context, teamID string) error {
+	return x.end(ctx, teamID, e2e.TeamRecord{Type: e2e.TeamDelete})
+}
+
+// ChangeKey gives a vault a new key after someone lost access. If it returns a number, nothing was changed yet: so many
+// records were last changed by people without access now, and this computer hadn't seen them while they still had it.
+// Then the admin decides: left is "keep", or "drop" to go back to what this computer knows.
+func (x *TeamService) ChangeKey(ctx context.Context, teamID, vaultID, left string) (int, error) {
+	if left != leftAsk && left != leftKeep && left != leftDrop {
+		return 0, errors.New("unknown choice")
+	}
+	n := 0
+	err := x.act(ctx, func(c *Client, sess *Session) error {
+		err := x.s.changeKey(ctx, c, sess, teamID, vaultID, left)
+		var u *unseenError
+		if errors.As(err, &u) {
+			n = u.count
+			return nil
+		}
+		return err
+	})
+	return n, err
+}
+
+// Forget takes a team off this computer that the service doesn't list anymore (TeamView.Missing).
+func (x *TeamService) Forget(ctx context.Context, teamID string) error {
+	return x.act(ctx, func(*Client, *Session) error { return x.s.forgetMissing(teamID) })
 }
 
 // TeamInvite is an open invite as admins see it.

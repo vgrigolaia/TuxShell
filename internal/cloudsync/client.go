@@ -25,6 +25,7 @@ var b64 = base64.RawURLEncoding
 type APIError struct {
 	Status int
 	Code   string
+	Seq    int64 // rotate_behind: the vault's seq now
 }
 
 func (e *APIError) Error() string { return fmt.Sprintf("sync service: %d %s", e.Status, e.Code) }
@@ -90,9 +91,10 @@ func (c *Client) do(ctx context.Context, method, path string, headers map[string
 	if res.StatusCode >= 300 {
 		var e struct {
 			Error string `json:"error"`
+			Seq   int64  `json:"seq"`
 		}
 		_ = json.Unmarshal(data, &e)
-		return &APIError{Status: res.StatusCode, Code: e.Error}
+		return &APIError{Status: res.StatusCode, Code: e.Error, Seq: e.Seq}
 	}
 	if out != nil && len(data) > 0 {
 		return json.Unmarshal(data, out)
