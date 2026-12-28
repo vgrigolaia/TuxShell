@@ -411,6 +411,20 @@ func (s *Manager) SavePassword(hostID int64, password, target string) error {
 	return s.save(hostID, password, target)
 }
 
+// CopyPassword saves the password of one host for another one as well: a team
+// host made from the user's own. A password that is gone from the keyring is no
+// error, there is just nothing to keep.
+func (s *Manager) CopyPassword(from, to int64, target string) error {
+	password, err := s.secrets.Get(from)
+	if err != nil {
+		return err
+	}
+	if password == "" {
+		return nil
+	}
+	return s.save(to, password, target)
+}
+
 // HostsDeleted removes the saved passwords of deleted hosts (hosts.Store.OnDelete).
 func (s *Manager) HostsDeleted(ids []int64) {
 	for _, id := range ids {

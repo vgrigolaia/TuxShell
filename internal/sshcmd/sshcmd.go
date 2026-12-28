@@ -216,12 +216,17 @@ func (r Resolver) HostRemote(id int64, user string) (Remote, error) {
 
 // DraftRemote returns a batch runner for host values that may not be saved
 // yet (the host editor's Test button). They're validated like saved hosts.
-func (r Resolver) DraftRemote(h hosts.Host) (Remote, error) {
+// vaultID is the team vault the host is for, or "".
+func (r Resolver) DraftRemote(h hosts.Host, vaultID string) (Remote, error) {
 	h.Normalize()
 	if err := h.Validate(); err != nil {
 		return Remote{}, err
 	}
-	h.ProxyJump = r.book().ResolveJump(h)
+	jump, err := r.book().ResolveJumpIn(vaultID, h)
+	if err != nil {
+		return Remote{}, err
+	}
+	h.ProxyJump = jump
 	return r.remote(h)
 }
 

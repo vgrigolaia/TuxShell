@@ -106,6 +106,23 @@ func (b Book) ResolveJump(h Host) string {
 	return ResolveJump(h.Name, h.ProxyJump, b.byName())
 }
 
+// ResolveJumpIn is ResolveJump for a host that isn't saved in that vault yet ("": the member's own hosts).
+func (b Book) ResolveJumpIn(vaultID string, h Host) (string, error) {
+	if vaultID == "" || b.Teams == nil {
+		return b.ResolveJump(h), nil
+	}
+	list, err := b.Teams.List(vaultID)
+	if err != nil {
+		return "", err
+	}
+	t := TeamHost{Host: h, vault: map[string]Host{}}
+	for _, v := range list {
+		v.User = v.SharedUser // as when connecting: the member's own name counts only for the host itself
+		t.vault[strings.ToLower(v.Name)] = v.Host
+	}
+	return t.jump(b.byName()), nil
+}
+
 // byName has the member's own hosts; empty if they can't be read (names are then left for ssh_config).
 func (b Book) byName() map[string]Host {
 	if b.Store == nil {

@@ -156,7 +156,7 @@ func TestApproveWithout(t *testing.T) {
 	saveShared(t, b.Teams, testVault, id, SharedHost{Name: "web", Hostname: "10.0.0.2"})
 	var forgotten []int64
 	b.Teams.OnDelete = func(ids []int64) { forgotten = append(forgotten, ids...) }
-	if err := NewTeamHostService(b.Teams).Approve(id, teamHost(t, b.Teams, id).Target, false); err != nil {
+	if err := NewTeamHostService(b, nil).Approve(id, teamHost(t, b.Teams, id).Target, false); err != nil {
 		t.Fatal(err)
 	}
 	h, _, err := b.Connect(id)
@@ -207,7 +207,7 @@ func TestBookJumpNames(t *testing.T) {
 
 func TestSaveTeamHost(t *testing.T) {
 	b := openBook(t)
-	s := NewTeamHostService(b.Teams)
+	s := NewTeamHostService(b, nil)
 	changes := 0
 	b.Teams.OnChange = func() { changes++ }
 	shared := SharedHost{Name: "web", Hostname: "10.0.0.1"}

@@ -30,6 +30,13 @@ export function Delete(id: number): $CancellablePromise<void> {
 }
 
 /**
+ * DeleteSnippet removes a snippet for the whole vault.
+ */
+export function DeleteSnippet(vaultID: string, id: number): $CancellablePromise<void> {
+    return $Call.ByID(2174844333, vaultID, id);
+}
+
+/**
  * List returns the hosts of every team vault.
  */
 export function List(): $CancellablePromise<$models.TeamHost[] | null> {
@@ -49,6 +56,42 @@ export function Save(vaultID: string, id: number, shared: $models.SharedHost, ow
  */
 export function SaveOwn(id: number, own: $models.Own, target: string): $CancellablePromise<$models.TeamHost> {
     return $Call.ByID(1516216526, id, own, target);
+}
+
+/**
+ * SaveSnippet creates (id 0) or updates a snippet for the whole vault.
+ */
+export function SaveSnippet(vaultID: string, sn: $models.Snippet): $CancellablePromise<$models.TeamSnippet> {
+    return $Call.ByID(1032329327, vaultID, sn);
+}
+
+/**
+ * SetUser saves the member's own login name for a host, e.g. after it was typed at connect time.
+ */
+export function SetUser(id: number, user: string): $CancellablePromise<$models.TeamHost> {
+    return $Call.ByID(4275771942, id, user);
+}
+
+/**
+ * Share copies own hosts into a vault, or moves them. What isn't shared stays on this computer as the member's own
+ * settings for the new team host, with the saved password. Either all hosts are shared or none.
+ */
+export function Share(vaultID: string, ids: number[] | null, o: $models.ShareOptions): $CancellablePromise<$models.SharedCopy[] | null> {
+    return $Call.ByID(2795176226, vaultID, ids, o);
+}
+
+/**
+ * SharePlan tells what sharing these own hosts with a vault would do. It changes nothing.
+ */
+export function SharePlan(vaultID: string, ids: number[] | null): $CancellablePromise<$models.SharePlan> {
+    return $Call.ByID(3043676681, vaultID, ids);
+}
+
+/**
+ * Snippets returns the snippets of every team vault.
+ */
+export function Snippets(): $CancellablePromise<$models.TeamSnippet[] | null> {
+    return $Call.ByID(313045913);
 }
 
 /**

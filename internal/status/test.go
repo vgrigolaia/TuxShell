@@ -15,7 +15,7 @@ import (
 
 // Drafts builds batch ssh runners for unsaved host values; satisfied by sshcmd.Resolver.
 type Drafts interface {
-	DraftRemote(h hosts.Host) (sshcmd.Remote, error)
+	DraftRemote(h hosts.Host, vaultID string) (sshcmd.Remote, error)
 }
 
 // TestResult is the outcome of a test login.
@@ -27,14 +27,16 @@ type TestResult struct {
 
 // Test logs in to h without a terminal and runs `true`. It never prompts:
 // hosts that need a typed password report that instead.
-func (s *Service) Test(ctx context.Context, h hosts.Host) (TestResult, error) {
+// vaultID is the team vault the host is for ("" for the user's own); its jump
+// host is looked up there first.
+func (s *Service) Test(ctx context.Context, h hosts.Host, vaultID string) (TestResult, error) {
 	if err := applock.Guard(); err != nil {
 		return TestResult{}, err
 	}
 	if s.drafts == nil {
 		return TestResult{}, errors.New("testing is unavailable")
 	}
-	r, err := s.drafts.DraftRemote(h)
+	r, err := s.drafts.DraftRemote(h, vaultID)
 	if err != nil {
 		return TestResult{}, err
 	}
