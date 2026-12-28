@@ -5,6 +5,12 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+
+- Closing the last tab of a host no longer ends the sessions of another saved host with the same address.
+- Opening a split view no longer makes its terminals compete for the graphics card, which could stall the window
+  for a moment.
+
 ## [1.11.0] - 2026-12-26
 
 ### Added
