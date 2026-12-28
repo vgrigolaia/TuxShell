@@ -24,12 +24,16 @@ import (
 const (
 	EventStatus  = "sync:status"  // data: Status
 	EventChanged = "sync:changed" // hosts or snippets changed here; reload them
+	// EventProgress comes a few times a second while records go up or down. data: Progress
+	EventProgress = "sync:progress"
 )
 
 const (
 	keyringService = "TuxShell"
 	syncEvery      = 3 * time.Minute
 	afterEdit      = 3 * time.Second
+	focusEvery     = time.Minute // the shortest time from one sync to the next because the window got the focus
+	progressEvery  = 100 * time.Millisecond
 	minPassword    = 10
 )
 
@@ -41,6 +45,9 @@ type Status struct {
 	Syncing   bool   `json:"syncing"`
 	LastSync  int64  `json:"lastSync"` // unix milliseconds, 0 = not yet
 	LastError string `json:"lastError"`
+	// Sent and Received count the records the last sync wrote to the service and changed here, in every vault.
+	Sent     int `json:"sent"`
+	Received int `json:"received"`
 	// KitPending is true after sign-up until the Emergency Kit was saved.
 	KitPending bool `json:"kitPending"`
 	// NeedsPassword is true when the saved sign-in stopped working (the password was changed on another computer):
@@ -103,6 +110,9 @@ type Service struct {
 	logs         map[string]*e2e.Team // checked logs by team id
 	keyTried     map[string]time.Time // when this computer last tried to change a vault's key by itself
 	teamsChanged bool                 // vaults came, went or changed their name since the last round
+	progressAt   time.Time            // of the last EventProgress
+
+	lastRun time.Time // when the last sync began; with mu
 
 	syncMu sync.Mutex // one sync at a time
 	kick   chan struct{}
@@ -488,6 +498,33 @@ func (s *Service) SyncNow(ctx context.Context) error {
 	return nil
 }
 
+// Focused is called when the user comes back to the window: what teammates changed meanwhile shows sooner than with the
+// next timed sync. At most one sync a minute starts this way.
+func (s *Service) Focused(ctx context.Context) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	skip := s.saved == nil || s.st.Syncing || s.st.NeedsPassword || s.st.NeedsVerify || time.Since(s.lastRun) < focusEvery
+	if !skip {
+		s.lastRun = time.Now()
+	}
+	s.mu.Unlock()
+	if !skip {
+		s.background(ctx)
+	}
+	return nil
+}
+
+// progress passes an engine's progress on, not more often than the eye can follow. Only with syncMu held.
+func (s *Service) progress(p Progress) {
+	if last := p.Total > 0 && p.Done >= p.Total; !last && time.Since(s.progressAt) < progressEvery {
+		return
+	}
+	s.progressAt = time.Now()
+	s.emit(EventProgress, p)
+}
+
 var errSignedOut = errors.New("not signed in")
 
 // ensure returns a client and session, signing in again with the saved keys when needed.
@@ -524,6 +561,7 @@ func (s *Service) run(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	signedOut := s.saved == nil
+	s.lastRun = time.Now()
 	s.mu.Unlock()
 	if signedOut {
 		return errSignedOut
@@ -539,6 +577,7 @@ func (s *Service) run(ctx context.Context) error {
 	mass := errors.As(err, &md)
 	s.update(func(st *Status) {
 		st.Syncing = false
+		st.Sent, st.Received = res.sent, res.applied
 		st.LastError = friendly(err)
 		if errors.Is(err, ErrWrongLogin) { // the saved keys no longer sign in
 			st.NeedsPassword = true
@@ -571,6 +610,42 @@ func (s *Service) ChangePassword(ctx context.Context, current, newPassword strin
 	if err := applock.Guard(); err != nil {
 		return err
 	}
+	if current == newPassword {
+		return errors.New("the new password is the same as the current one")
+	}
+	return s.newPassword(ctx, newPassword, func(c *Client, sess *Session, sk e2e.SecretKey) error {
+		return ChangePassword(ctx, c, sess, sk, current, newPassword)
+	})
+}
+
+// RequestPasswordCode emails the user a code for ResetPassword, or another one.
+func (s *Service) RequestPasswordCode(ctx context.Context) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
+	return s.withSession(ctx, func(c *Client, _ *Session) error { return RequestPasswordCode(ctx, c) })
+}
+
+// ResetPassword sets a new password when the current one is forgotten, with the emailed code. Everything else is as
+// after ChangePassword.
+func (s *Service) ResetPassword(ctx context.Context, code, newPassword string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
+	code, err := cleanCode(code)
+	if err != nil {
+		return err
+	}
+	return s.newPassword(ctx, newPassword, func(c *Client, sess *Session, sk e2e.SecretKey) error {
+		return ResetPassword(ctx, c, sess, sk, code, newPassword)
+	})
+}
+
+// newPassword runs change, which gives the session new keys, and keeps them in the keyring.
+func (s *Service) newPassword(ctx context.Context, newPassword string, change func(*Client, *Session, e2e.SecretKey) error) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	a := s.saved
 	s.mu.Unlock()
@@ -579,9 +654,6 @@ func (s *Service) ChangePassword(ctx context.Context, current, newPassword strin
 	}
 	if err := checkAccount(a.Email, newPassword); err != nil {
 		return err
-	}
-	if current == newPassword {
-		return errors.New("the new password is the same as the current one")
 	}
 	sk, err := e2e.ParseSecretKey(a.SecretKey)
 	if err != nil {
@@ -593,10 +665,10 @@ func (s *Service) ChangePassword(ctx context.Context, current, newPassword strin
 	if err != nil {
 		return errors.New(friendly(err))
 	}
-	err = ChangePassword(ctx, c, sess, sk, current, newPassword)
+	err = change(c, sess, sk)
 	if IsCode(err, "no_session") {
 		if c, sess, err = s.ensure(ctx, true); err == nil {
-			err = ChangePassword(ctx, c, sess, sk, current, newPassword)
+			err = change(c, sess, sk)
 		}
 	}
 	if err != nil {

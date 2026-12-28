@@ -99,6 +99,20 @@ body {
 
 /* In the base layer so utilities like focus-visible:outline-none can opt out
    (fields that show focus with their border instead). */
+/* Our own look for every dropdown: WebKitGTK draws its grey system one otherwise. The arrow is two triangles, so it can
+   use a token. */
+select {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--color-subtle) 50%), linear-gradient(135deg, var(--color-subtle) 50%, transparent 50%);
+  background-position:
+    right 16px center,
+    right 11px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 30px !important;
+  text-overflow: ellipsis;
+}
+
 @layer base {
   :focus-visible {
     outline: 2px solid var(--color-accent);

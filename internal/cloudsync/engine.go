@@ -42,6 +42,37 @@ type Engine struct {
 	damaged int
 	// same: the item apply just took has the content this computer already had (sealed again with a new vault key).
 	same bool
+	// added is the local id of the record apply just made for an item that was new here, 0 if it made none.
+	added int64
+
+	// Progress, when set, is told how far the sync is.
+	Progress func(Progress)
+	// Sent counts the records this sync wrote to the service.
+	Sent int
+	// toSend and sent are about the current push.
+	toSend, sent int
+	// echo: the pull only brings this computer's own writes back, which is no progress to show.
+	echo bool
+}
+
+// Progress is how far the sync of one vault is.
+type Progress struct {
+	VaultID string `json:"vaultId"` // "" for the personal vault
+	Upload  bool   `json:"upload"`
+	Done    int    `json:"done"`
+	// Total is 0 while it isn't known yet: the service lists changes page by page.
+	Total int `json:"total"`
+}
+
+func (e *Engine) progress(upload bool, done, total int) {
+	if e.Progress == nil || (e.echo && !upload) {
+		return
+	}
+	p := Progress{Upload: upload, Done: done, Total: total}
+	if e.Vault.Kind != vaultPersonal {
+		p.VaultID = e.Vault.ID
+	}
+	e.Progress(p)
 }
 
 // envelope is what gets encrypted: the kind is inside, so the server can't tell hosts from snippets.
@@ -113,7 +144,7 @@ func (e *Engine) Sync(ctx context.Context) error {
 }
 
 func (e *Engine) sync(ctx context.Context) error {
-	e.Applied = 0
+	e.Applied, e.Sent, e.echo = 0, 0, false
 	v := e.Vault
 	if v.ID == "" {
 		return errors.New("sync: no vault")
@@ -135,7 +166,7 @@ func (e *Engine) sync(ctx context.Context) error {
 		return err
 	}
 	for range maxAttempts {
-		e.cache = map[string]map[int64][]byte{}
+		e.cache, e.echo = map[string]map[int64][]byte{}, false
 		if err := e.pull(ctx); err != nil {
 			return fmt.Errorf("pull: %w", err)
 		}
@@ -152,6 +183,7 @@ func (e *Engine) sync(ctx context.Context) error {
 		}
 		if e.wrote {
 			// Pull our own writes back, so the cursor and the remote table describe the vault as it is now.
+			e.echo = true
 			if err := e.pull(ctx); err != nil {
 				return fmt.Errorf("pull: %w", err)
 			}
@@ -294,6 +326,9 @@ func (e *Engine) pull(ctx context.Context) error {
 				byID[it.ID] = it
 			}
 		}
+		if len(page.Items) > 0 {
+			e.progress(false, len(byID), 0)
+		}
 		if page.More && page.Cursor <= next {
 			return fmt.Errorf("%w: the change list doesn't move on", ErrServerData)
 		}
@@ -349,10 +384,18 @@ func (e *Engine) pull(ctx context.Context) error {
 		}
 		return all[i].it.Seq < all[j].it.Seq
 	})
-	for _, c := range all {
+	for i, c := range all {
 		err := e.apply(c.it, c.env)
+		e.progress(false, i+1, len(all))
 		if err == nil && !c.env.Deleted && c.author != "" && !e.same {
 			err = e.noteAuthor(c.it, c.author)
+		}
+		if err == nil && e.added != 0 && c.author != "" && c.author != e.Session.AccountID {
+			if l, ok := e.Local.(interface {
+				Arrived(kind string, id int64) error
+			}); ok {
+				err = l.Arrived(c.env.Kind, e.added)
+			}
 		}
 		switch {
 		case errors.Is(err, ErrSkip):
@@ -412,7 +455,7 @@ func kindOrder(kind string) int {
 // apply brings one remote change here. env is the opened item; env.Deleted for a (sealed) deletion. ErrSkip means
 // it can't be stored here yet (kept pending).
 func (e *Engine) apply(it RemoteItem, env envelope) error {
-	e.same = false
+	e.same, e.added = false, 0
 	m, known, err := e.links().byItem(it.ID)
 	if err != nil {
 		return err
@@ -482,6 +525,9 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 	rec, err := e.put(env.Kind, localID, env.Data)
 	if err != nil { // ErrSkip: can't be stored here yet (its host isn't on this computer)
 		return err
+	}
+	if !known {
+		e.added = rec.LocalID
 	}
 	if editedHere {
 		if _, err := e.put(env.Kind, 0, conflictCopy(cur)); err != nil && !errors.Is(err, ErrSkip) {
@@ -676,6 +722,10 @@ func (e *Engine) send(ctx context.Context, writes []pendingWrite) error {
 // saved records a write that went in.
 func (e *Engine) saved(w pendingWrite, version uint64) error {
 	e.wrote = true
+	e.Sent++
+	e.sent++
+	e.toSend = max(e.toSend, e.sent)
+	e.progress(true, e.sent, e.toSend)
 	if err := e.State.putRemote(e.Vault.ID, entryOf(w.m.ItemID, version, e.Vault.KeyGen, w.sealed)); err != nil {
 		return err
 	}
@@ -724,8 +774,41 @@ func RestoreMissing(local Local, state *State, vaultID string) error {
 	return state.setCursor(vaultID, 0)
 }
 
-func (e *Engine) push(ctx context.Context) error {
+// unsent counts the records of the kinds that aren't on the service as they are here. It is for showing progress:
+// records that can't be sent yet count too.
+func (e *Engine) unsent(kinds []string) (int, error) {
+	n := 0
 	for _, kind := range kinds {
+		if !e.ready(kind) {
+			continue
+		}
+		recs, err := e.records(kind)
+		if err != nil {
+			return 0, err
+		}
+		maps, err := e.links().all(kind)
+		if err != nil {
+			return 0, err
+		}
+		linked := make(map[int64]string, len(maps))
+		for _, m := range maps {
+			linked[m.LocalID] = m.Hash
+			if _, ok := recs[m.LocalID]; !ok {
+				n++
+			}
+		}
+		for id, data := range recs {
+			if hash, ok := linked[id]; !ok || (data != nil && hash != hashOf(data)) {
+				n++
+			}
+		}
+	}
+	return n, nil
+}
+
+func (e *Engine) push(ctx context.Context) error {
+	e.sent, e.toSend = 0, 0
+	for i, kind := range kinds {
 		if !e.ready(kind) {
 			continue
 		}
@@ -785,6 +868,14 @@ func (e *Engine) push(ctx context.Context) error {
 				return err
 			}
 			writes = append(writes, pendingWrite{m: m, sealed: tomb, deleted: true})
+		}
+		if len(writes) > 0 {
+			later, err := e.unsent(kinds[i+1:])
+			if err != nil {
+				return err
+			}
+			e.toSend = e.sent + len(writes) + later
+			e.progress(true, e.sent, e.toSend)
 		}
 		if err := e.send(ctx, writes); err != nil {
 			return err

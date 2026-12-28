@@ -69,3 +69,17 @@ describe('changed hosts', () => {
     expect(f).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('hosts from teammates', () => {
+  it('counts new ones until they were shown, and keeps them marked', async () => {
+    const { hostStore } = await import('./hosts.svelte')
+    const { arrivals } = await import('./teams.svelte')
+    const host = (id: number, fresh: boolean) => ({ ...emptyTeamHost('v1'), id: 2 ** 40 + id, name: `h${id}`, new: fresh })
+    hostStore.vaults = [{ id: 'v1', name: 'Servers', teamId: 't', teamName: 'Ops', readOnly: false }]
+    hostStore.team = [host(1, true), host(2, false)]
+    expect(arrivals.count('v1')).toBe(1)
+    await arrivals.seen('v1')
+    expect(arrivals.count('v1')).toBe(0)
+    expect(hostStore.team.map((h) => arrivals.marked(h))).toEqual([true, false])
+  })
+})
