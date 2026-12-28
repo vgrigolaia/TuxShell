@@ -99,6 +99,16 @@ class CloudSync {
     return this.act(() => SyncService.ChangePassword(current, next))
   }
 
+  /** Emails a code for resetPassword, or another one. */
+  requestPasswordCode() {
+    return this.act(() => SyncService.RequestPasswordCode())
+  }
+
+  /** A new password when the current one is forgotten; only while this computer is signed in. */
+  resetPassword(code: string, next: string) {
+    return this.act(() => SyncService.ResetPassword(code, next))
+  }
+
   deleteAccount(password: string) {
     return this.act(() => SyncService.DeleteAccount(password))
   }

@@ -369,6 +369,87 @@ func TestChangePassword(t *testing.T) {
 	}
 }
 
+// TestResetPassword: a signed-in computer sets a new password without the old one, and the account stays the same.
+func TestResetPassword(t *testing.T) {
+	f, srv := newFake(t)
+	kr := &memKeyring{m: map[string]string{}}
+	ctx := context.Background()
+	a := newInstall(t, kr)
+	if _, err := a.store.Save(hosts.Host{Name: "web", Hostname: "10.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.svc.ResetPassword(ctx, "123456", "a brand new passphrase"); !errors.Is(err, errSignedOut) {
+		t.Fatalf("signed out: %v", err)
+	}
+	if err := a.svc.SignUp(ctx, srv.URL, testEmail, testPass); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.svc.SyncNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sk, vault := a.svc.saved.SecretKey, a.svc.session.Personal
+	b := newInstall(t, kr)
+	if err := b.svc.SignIn(ctx, srv.URL, testEmail, testPass, sk); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.svc.SyncNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	f.mu.Lock()
+	clear(f.sessions) // an expired session is renewed on the way
+	f.mu.Unlock()
+	if err := a.svc.RequestPasswordCode(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	code := f.accounts[testEmail].resetCode
+	f.mu.Unlock()
+	const newPass = "a brand new passphrase"
+	for _, c := range []struct{ code, next, want string }{
+		{"12", newPass, "6 digits"},
+		{code, "short", "at least"},
+		{"000000", newPass, "code is wrong"},
+	} {
+		if err := a.svc.ResetPassword(ctx, c.code, c.next); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("ResetPassword(%q, %q) = %v, want %q", c.code, c.next, err, c.want)
+		}
+	}
+	if err := a.svc.ResetPassword(ctx, code[:3]+" "+code[3:], newPass); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.svc.SyncNow(ctx); err != nil {
+		t.Fatalf("a after the reset: %v", err)
+	}
+	// The keyring has the new keys: a restart stays signed in.
+	a2 := newInstall(t, kr)
+	a2.svc.entry = a.svc.entry
+	cctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	Start(cctx, a2.svc)
+	if err := a2.svc.run(ctx); err != nil {
+		t.Fatalf("a after restart: %v", err)
+	}
+	// The other computer asks for the new password. A new one opens the same vault with the same Secret Key.
+	if err := b.svc.SyncNow(ctx); err == nil || !b.svc.Status().NeedsPassword {
+		t.Fatalf("b: %v, %+v", err, b.svc.Status())
+	}
+	c := newInstall(t, kr)
+	if err := c.svc.SignIn(ctx, srv.URL, testEmail, testPass, sk); err == nil {
+		t.Fatal("the forgotten password still signs in")
+	}
+	if err := c.svc.SignIn(ctx, srv.URL, testEmail, newPass, sk); err != nil {
+		t.Fatal(err)
+	}
+	if p := c.svc.session.Personal; p.ID != vault.ID || p.Key != vault.Key {
+		t.Fatal("another vault after the reset")
+	}
+	// Deleting the account works with the new password.
+	if err := a.svc.DeleteAccount(ctx, newPass); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDeleteAccount(t *testing.T) {
 	f, srv := newFake(t)
 	kr := &memKeyring{m: map[string]string{}}

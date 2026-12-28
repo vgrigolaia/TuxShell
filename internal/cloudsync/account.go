@@ -183,6 +183,21 @@ func ChangePassword(ctx context.Context, c *Client, s *Session, sk e2e.SecretKey
 	if err != nil {
 		return err
 	}
+	return setPassword(ctx, c, s, sk, old, newPassword, "/v1/account/password", "")
+}
+
+// RequestPasswordCode emails the account a code for ResetPassword (at most one a minute).
+func RequestPasswordCode(ctx context.Context, c *Client) error {
+	return c.do(ctx, "POST", "/v1/account/password/code", nil, map[string]string{}, nil)
+}
+
+// ResetPassword is ChangePassword for a forgotten password: the emailed code stands in for typing the current one. It
+// works only on a computer that is still signed in, because that has the account's private keys.
+func ResetPassword(ctx context.Context, c *Client, s *Session, sk e2e.SecretKey, code, newPassword string) error {
+	return setPassword(ctx, c, s, sk, s.keys, newPassword, "/v1/account/password/reset", code)
+}
+
+func setPassword(ctx context.Context, c *Client, s *Session, sk e2e.SecretKey, old e2e.AccountKeys, newPassword, path, code string) error {
 	keys, err := e2e.DeriveAccountKeys(newPassword, sk, s.Email, e2e.DefaultKDF)
 	if err != nil {
 		return err
@@ -191,11 +206,12 @@ func ChangePassword(ctx context.Context, c *Client, s *Session, sk e2e.SecretKey
 	if err != nil {
 		return err
 	}
-	err = c.do(ctx, "POST", "/v1/account/password", nil, changePasswordRequest{
+	err = c.do(ctx, "POST", path, nil, changePasswordRequest{
 		AuthKey:     b64.EncodeToString(old.AuthKey[:]),
 		NewAuthKey:  b64.EncodeToString(keys.AuthKey[:]),
 		KDF:         e2e.DefaultKDF,
 		PrivateKeys: b64.EncodeToString(sealed),
+		Code:        code,
 	}, nil)
 	if IsCode(err, "bad_login") {
 		return ErrWrongPassword // changed meanwhile on another computer

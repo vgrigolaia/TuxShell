@@ -571,6 +571,42 @@ func (s *Service) ChangePassword(ctx context.Context, current, newPassword strin
 	if err := applock.Guard(); err != nil {
 		return err
 	}
+	if current == newPassword {
+		return errors.New("the new password is the same as the current one")
+	}
+	return s.newPassword(ctx, newPassword, func(c *Client, sess *Session, sk e2e.SecretKey) error {
+		return ChangePassword(ctx, c, sess, sk, current, newPassword)
+	})
+}
+
+// RequestPasswordCode emails the user a code for ResetPassword, or another one.
+func (s *Service) RequestPasswordCode(ctx context.Context) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
+	return s.withSession(ctx, func(c *Client, _ *Session) error { return RequestPasswordCode(ctx, c) })
+}
+
+// ResetPassword sets a new password when the current one is forgotten, with the emailed code. Everything else is as
+// after ChangePassword.
+func (s *Service) ResetPassword(ctx context.Context, code, newPassword string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
+	code, err := cleanCode(code)
+	if err != nil {
+		return err
+	}
+	return s.newPassword(ctx, newPassword, func(c *Client, sess *Session, sk e2e.SecretKey) error {
+		return ResetPassword(ctx, c, sess, sk, code, newPassword)
+	})
+}
+
+// newPassword runs change, which gives the session new keys, and keeps them in the keyring.
+func (s *Service) newPassword(ctx context.Context, newPassword string, change func(*Client, *Session, e2e.SecretKey) error) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	a := s.saved
 	s.mu.Unlock()
@@ -579,9 +615,6 @@ func (s *Service) ChangePassword(ctx context.Context, current, newPassword strin
 	}
 	if err := checkAccount(a.Email, newPassword); err != nil {
 		return err
-	}
-	if current == newPassword {
-		return errors.New("the new password is the same as the current one")
 	}
 	sk, err := e2e.ParseSecretKey(a.SecretKey)
 	if err != nil {
@@ -593,10 +626,10 @@ func (s *Service) ChangePassword(ctx context.Context, current, newPassword strin
 	if err != nil {
 		return errors.New(friendly(err))
 	}
-	err = ChangePassword(ctx, c, sess, sk, current, newPassword)
+	err = change(c, sess, sk)
 	if IsCode(err, "no_session") {
 		if c, sess, err = s.ensure(ctx, true); err == nil {
-			err = ChangePassword(ctx, c, sess, sk, current, newPassword)
+			err = change(c, sess, sk)
 		}
 	}
 	if err != nil {

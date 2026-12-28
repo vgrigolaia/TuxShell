@@ -5,6 +5,15 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- Sync: set a new password when you forgot the old one, on a computer that is still signed in (*Sync & Teams → Change
+  password… → Forgot your password?*). A code emailed to you confirms it; hosts, teams and the Emergency Kit stay the same.
+
+### Changed
+
+- Signing out of Sync says what you need to sign in again, and offers a new password first.
+
 ## [1.12.0] - 2026-12-28
 
 ### Added

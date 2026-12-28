@@ -3,6 +3,7 @@
   import { cloudSync, DEFAULT_SYNC_SERVER, syncedAgo } from '../cloudsync.svelte'
   import { hostStore } from '../hosts.svelte'
   import { snippets } from '../snippets.svelte'
+  import ForgotPassword from './ForgotPassword.svelte'
   import Icon from './Icon.svelte'
   import TeamsSection from './TeamsSection.svelte'
   import WorkEmails from './WorkEmails.svelte'
@@ -15,6 +16,7 @@
   const primary = 'h-[42px] rounded-[13px] bg-accent px-[18px] text-sm font-bold text-on-accent hover:bg-accent/90 disabled:opacity-50'
   const plain = 'h-[42px] rounded-[13px] border border-strong bg-panel px-4 text-sm font-semibold hover:bg-raised disabled:opacity-50'
   const card = 'rounded-2xl border border-line bg-raised p-5'
+  const link = 'justify-self-start text-xs font-semibold text-accent-text hover:underline'
   const PRIVACY_URL = 'https://tuxshell.io/privacy'
 
   let form = $state<'signup' | 'signin' | null>(null)
@@ -32,6 +34,7 @@
   let pwAgain = $state('')
   let pwError = $state('')
   let pwDone = $state(false)
+  let forgot = $state(false)
   let againPassword = $state('')
   let code = $state('')
   let codeError = $state('')
@@ -85,10 +88,18 @@
 
   function openPasswordForm(open: boolean) {
     pwForm = open
-    if (open) delForm = false
+    if (open) delForm = confirmSignOut = false
+    forgot = false
     pwCurrent = pwNew = pwAgain = pwError = ''
     pwDone = false
     cloudSync.error = ''
+  }
+
+  function openForgot() {
+    openDeleteForm(false)
+    openPasswordForm(false)
+    confirmSignOut = false
+    forgot = true
   }
 
   async function changePassword(e: SubmitEvent) {
@@ -107,10 +118,16 @@
     }
   }
 
+  function openSignOut() {
+    openPasswordForm(false)
+    openDeleteForm(false)
+    confirmSignOut = true
+  }
+
   function openDeleteForm(open: boolean) {
     delForm = open
     delPassword = delError = ''
-    if (open) pwForm = confirmSignOut = false
+    if (open) pwForm = confirmSignOut = forgot = false
   }
 
   async function deleteAccount(e: SubmitEvent) {
@@ -274,13 +291,18 @@
 
         {#if form === 'signup'}
           <p class="rounded-xl border border-line bg-panel p-3 text-xs leading-relaxed text-muted">
-            <span class="font-semibold text-fg">There is no password reset.</span> Your data is encrypted with your password and
-            the Secret Key, which nobody else has. If you lose both, the synced copy can't be opened (the hosts on your
-            computers stay).
+            <span class="font-semibold text-fg">We can't reset your password for you.</span> Your data is encrypted with it and
+            with a Secret Key that nobody else has. If you forget the password, a computer that is still signed in can set a
+            new one. With no computer signed in, the synced copy can't be opened without both (the hosts on your computers stay).
           </p>
           <p class="text-xs text-subtle">
             The server keeps your email and your encrypted records, never your password or Secret Key. Details are in the
             <button type="button" class="text-accent-text hover:underline" onclick={() => void Browser.OpenURL(PRIVACY_URL)}>privacy policy</button>.
+          </p>
+        {/if}
+        {#if form === 'signin'}
+          <p class="text-xs leading-relaxed text-subtle">
+            Forgot your password? On a computer that is still signed in, open Sync & Teams, press Change password…, then Forgot your password?
           </p>
         {/if}
         {#if formError || cloudSync.error}<p role="alert" class="text-sm text-warning">{formError || cloudSync.error}</p>{/if}
@@ -412,7 +434,7 @@
         <div class="mt-4 flex flex-wrap gap-2">
           {#if !st.kitPending}<button class={plain} disabled={cloudSync.busy} onclick={() => void cloudSync.saveKit()}>Save Emergency Kit…</button>{/if}
           {#if !st.needsPassword}<button class={plain} disabled={cloudSync.busy} onclick={() => openPasswordForm(true)}>Change password…</button>{/if}
-          <button class={plain} disabled={cloudSync.busy} onclick={() => (confirmSignOut = true)}>Sign out…</button>
+          <button class={plain} disabled={cloudSync.busy} onclick={openSignOut}>Sign out…</button>
           {#if !st.needsPassword}
             <button class="{plain} text-danger-text" disabled={cloudSync.busy} onclick={() => openDeleteForm(true)}>Delete account…</button>
           {/if}
@@ -428,6 +450,7 @@
               >Password for {st.email}
               <input class={field} type="password" autocomplete="current-password" required bind:value={delPassword} />
             </label>
+            <button type="button" class={link} onclick={openForgot}>Forgot your password?</button>
             {#if delError}<p role="alert" class="text-sm text-warning">{delError}</p>{/if}
             <div class="flex gap-2">
               <button type="submit" class="rounded-lg bg-danger px-3 py-1.5 text-sm font-semibold text-white hover:bg-danger/90 disabled:opacity-50" disabled={cloudSync.busy}
@@ -449,6 +472,7 @@
               >Current password
               <input class={field} type="password" autocomplete="current-password" required bind:value={pwCurrent} />
             </label>
+            <button type="button" class={link} onclick={openForgot}>Forgot your password?</button>
             <label class="grid gap-1.5 text-xs font-medium text-muted"
               >New password
               <input class={field} type="password" autocomplete="new-password" required minlength="10" bind:value={pwNew} />
@@ -467,9 +491,24 @@
             </div>
           </form>
         {/if}
+        {#if forgot && !st.needsPassword}
+          <ForgotPassword
+            ondone={() => {
+              forgot = false
+              pwDone = true
+            }}
+            oncancel={() => (forgot = false)}
+          />
+        {/if}
         {#if confirmSignOut}
           <div role="alertdialog" aria-labelledby="{id}-out" class="mt-3 rounded-xl border border-line bg-panel p-3 text-sm">
             <p id="{id}-out">Sign out on this computer? Your hosts and snippets stay here, and your other computers keep syncing.{hostStore.vaults.length ? ' The hosts of your teams leave this computer until you sign in again.' : ''}</p>
+            <p class="mt-2 text-xs leading-relaxed text-muted">
+              To sign in again you need your password and the Secret Key from your Emergency Kit.
+              {#if !st.needsPassword && !st.needsVerify}
+                Not sure of the password? <button type="button" class="font-semibold text-accent-text hover:underline" onclick={openForgot}>Set a new one first</button>
+              {/if}
+            </p>
             <div class="mt-3 flex gap-2">
               <button class="rounded-lg px-3 py-1.5 text-muted hover:bg-raised hover:text-fg" onclick={() => (confirmSignOut = false)}>Cancel</button>
               <button
