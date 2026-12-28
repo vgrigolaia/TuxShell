@@ -37,7 +37,7 @@ Website: [tuxshell.io](https://tuxshell.io)
 ![Preferences, Appearance, with the theme cards](docs/screenshots/themes.png)
 *15 themes: pick a dark and a light one, set your own accent colour, or import a VS Code theme.*
 
-![Sync & Teams with two teams, Acme and Globex, on one account](docs/screenshots/teams-several-companies.png)
+![Sync & Teams with two teams, Acme and TuxShell, on one account](docs/screenshots/teams-several-companies.png)
 *Teams (beta): one account can be in the teams of several companies.*
 
 ![Sharing a group of hosts with a team: what everyone will see, and what stays on this computer](docs/screenshots/teams-share-group.png)
