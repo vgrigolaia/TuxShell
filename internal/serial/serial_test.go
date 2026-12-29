@@ -35,7 +35,7 @@ func open(t *testing.T, path string) console.Console {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { con.Close() })
+	t.Cleanup(func() { _ = con.HangUp() })
 	hello := make([]byte, 200)
 	n, err := con.Read(hello)
 	if want := "Connected to " + path + " · 9600 8N1."; err != nil || !strings.HasPrefix(string(hello[:n]), want) {
@@ -103,13 +103,29 @@ func TestSerialLongWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	go func() { _, _ = con.Write(bytes.Repeat(want, 10)) }()
+	go func() { _, err := con.Write(bytes.Repeat(want, 10)); sent <- err }()
+	ended := make(chan error, 1)
+	go func() { _, err := con.Read(make([]byte, 10)); ended <- err }()
 	time.Sleep(50 * time.Millisecond)
 	start := time.Now()
 	_ = con.HangUp()
 	if d := time.Since(start); d > time.Second {
 		t.Errorf("HangUp took %v", d)
 	}
+	wait := func(what string, done chan error) {
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Errorf("the %s gave no error", what)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("HangUp didn't end the %s", what)
+		}
+	}
+	wait("read", ended)
+	// On Linux dropping the output wakes a write to a real port, but not to a pretend one.
+	device.Close()
+	wait("write", sent)
 }
 
 func TestSerialUnplugged(t *testing.T) {

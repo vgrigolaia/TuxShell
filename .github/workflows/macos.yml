@@ -118,7 +118,7 @@ jobs:
           task test 2>&1 | tee test.log
           status=${PIPESTATUS[0]}
           # Failures as annotations, so they show on the run's summary page.
-          grep -E -- '--- FAIL|^FAIL|^panic:|_test\.go:[0-9]+:|cannot|undefined:' test.log | grep -v '^ok' | head -40 |
+          grep -E -- '--- FAIL|^FAIL|^panic:|_test\.go:[0-9]+:|cannot|undefined:|^\s+Test\w+ \([0-9]' test.log | grep -v '^ok' | head -40 |
             while IFS= read -r line; do echo "::error title=test::${line}"; done
           exit "$status"
 

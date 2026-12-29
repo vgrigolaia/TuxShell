@@ -208,7 +208,11 @@ func (p *port) Close() error {
 func (p *port) close() {
 	p.closed.Do(func() {
 		for end := time.Now().Add(stuckWait); ; time.Sleep(10 * time.Millisecond) {
-			if p.mu.TryLock() {
+			// Drop what wasn't sent: macOS doesn't close a port before a waiting write ends and its output is gone,
+			// which is never when the device stopped reading.
+			locked := p.mu.TryLock()
+			_ = p.Port.ResetOutputBuffer()
+			if locked {
 				defer p.mu.Unlock()
 				break
 			}
