@@ -279,8 +279,8 @@ Windows' `ssh` can't share one connection between tabs and tools, so some things
 - **Each tab, tunnel and the file browser logs in for itself.** Keys, an ssh agent, saved passwords, 1Password and
   KeePassXC answer without asking again. For a host without any of those, the file browser has a **Log in…** button.
 - **Tunnels** to a host that takes only a password need it saved, or in 1Password or KeePassXC.
-- **Jump hosts** in the file browser, tunnels and remote desktops have to accept a key or agent. In a terminal tab
-  they can ask for a password as usual. *Test login* for a key doesn't work through a jump host.
+- **Jump hosts** in the file browser, tunnels, remote desktops and a key's *Test login* have to accept a key or agent.
+  In a terminal tab they can ask for a password as usual.
 - **Copying folders** to or from your computer leaves out symbolic links, and lists them.
 - **Remote desktops in their own window** use Windows' Remote Desktop Connection. It shares whole drives, not single
   folders, has no USB devices, and asks what to share each time you connect.

@@ -273,7 +273,26 @@ func (r Resolver) KeyTestRemote(id int64, user, target, keyFile string) (Remote,
 	}
 	var proxy []string
 	env := r.env(ssh, Args(h))
-	if h.ProxyJump != "" {
+	switch {
+	case !CanShare:
+		// Nothing to share: log in to the jump host too, with its own key or
+		// the agent. Not with -J, which passes -v on, and the jump host's
+		// answers would be read as the server's. The same goes for a jump
+		// host that only ~/.ssh/config names.
+		jump := h.ProxyJump
+		if jump == "" {
+			jump = setting(ssh, "proxyjump", Args(h))
+		}
+		if jump == "" {
+			break
+		}
+		p, ok := directProxyCommand(ssh, jump, "BatchMode=yes", "ConnectTimeout=10")
+		if !ok {
+			return Remote{}, errors.New("can't test through this jump host: check how it is written")
+		}
+		proxy = []string{"-o", "ProxyCommand=" + p}
+		h.ProxyJump = ""
+	case h.ProxyJump != "":
 		// A new login to the jump host may need a passphrase nobody can type
 		// here. Reach the server through the connection its terminal has
 		// open instead: the server connects to its own address.

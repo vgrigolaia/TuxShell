@@ -507,6 +507,9 @@ func judge(log string, runErr error, k Key) ServerResult {
 			"Use an Ed25519 key for this server until its OpenSSH supports post-quantum keys."}
 	case runErr == nil:
 		return ServerResult{Message: "Logged in, but with another key from your ~/.ssh/config, not this one."}
+	case strings.Contains(log, "Permission denied") && version == "" && strings.Contains(log, "Executing proxy command"):
+		return ServerResult{Message: "The jump host refused the login, so the key wasn't tried on the server. " +
+			"This test can't ask for a password: the jump host needs a key or an SSH agent."}
 	case strings.Contains(log, "Permission denied"):
 		return ServerResult{Message: server + " didn't accept this key. Add it to the server first." + pq}
 	case strings.Contains(log, "Host key verification failed"):

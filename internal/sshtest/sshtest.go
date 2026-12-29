@@ -2,6 +2,7 @@
 package sshtest
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
@@ -45,6 +46,29 @@ func forward(nc ssh.NewChannel) {
 // Serve starts a server on 127.0.0.1 that takes one password, and returns its port.
 func Serve(t *testing.T, password string, run Handler) (port string) {
 	t.Helper()
+	return start(t, &ssh.ServerConfig{PasswordCallback: func(_ ssh.ConnMetadata, got []byte) (*ssh.Permissions, error) {
+		if string(got) != password {
+			return nil, os.ErrPermission
+		}
+		return nil, nil
+	}}, run)
+}
+
+// ServeKeys is Serve for logins with one of keys instead of a password.
+func ServeKeys(t *testing.T, run Handler, keys ...ssh.PublicKey) (port string) {
+	t.Helper()
+	return start(t, &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, got ssh.PublicKey) (*ssh.Permissions, error) {
+		for _, k := range keys {
+			if bytes.Equal(k.Marshal(), got.Marshal()) {
+				return nil, nil
+			}
+		}
+		return nil, os.ErrPermission
+	}}, run)
+}
+
+func start(t *testing.T, conf *ssh.ServerConfig, run Handler) (port string) {
+	t.Helper()
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -53,12 +77,6 @@ func Serve(t *testing.T, password string, run Handler) (port string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conf := &ssh.ServerConfig{PasswordCallback: func(_ ssh.ConnMetadata, got []byte) (*ssh.Permissions, error) {
-		if string(got) != password {
-			return nil, os.ErrPermission
-		}
-		return nil, nil
-	}}
 	conf.AddHostKey(signer)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
