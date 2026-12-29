@@ -41,8 +41,8 @@ func (a savedPassword) BeginAsk(string, string, int64, string) ([]string, func(i
 }
 
 // testShells is a host reached by the real ssh with a password, whose commands run in this computer's sh, and a count
-// of its logins.
-func testShells(t *testing.T) (Remote, *Shells, *atomic.Int32) {
+// of its logins. path is put before the server's PATH.
+func testShells(t *testing.T, path ...string) (Remote, *Shells, *atomic.Int32) {
 	t.Helper()
 	ssh, err := exec.LookPath(platform.SSHTool("ssh"))
 	if err != nil {
@@ -58,6 +58,9 @@ func testShells(t *testing.T) (Remote, *Shells, *atomic.Int32) {
 		logins.Add(1)
 		_, _ = io.WriteString(ch, "Welcome!\n") // what a server's login files may print
 		cmd := exec.Command(sh, "-c", command)
+		if len(path) > 0 {
+			cmd.Env = append(os.Environ(), "PATH="+strings.Join(append(path, os.Getenv("PATH")), string(os.PathListSeparator)))
+		}
 		in, _ := cmd.StdinPipe()
 		cmd.Stdout, cmd.Stderr = ch, stderr
 		if cmd.Start() != nil {
@@ -145,6 +148,48 @@ func TestShellsOneLogin(t *testing.T) {
 	s.Close("k")
 	if len(s.open)+len(s.idle) != 0 {
 		t.Errorf("still open: %d, idle: %d", len(s.open), len(s.idle))
+	}
+}
+
+// Input arrives whole on servers whose head reads more than it was asked for (macOS, BSD).
+func TestShellsGreedyHead(t *testing.T) {
+	if os.PathSeparator == '\\' {
+		t.Skip("plays the server with shell scripts")
+	}
+	dd, err := exec.LookPath("dd")
+	if err != nil {
+		t.Skip("no dd")
+	}
+	head, err := exec.LookPath("head")
+	if err != nil {
+		t.Skip("no head")
+	}
+	tools := map[string]string{"head": "#!/bin/sh\n" + dd + " bs=65536 count=1 2>/dev/null | " + head + ` "$@"` + "\n"}
+	for _, name := range []string{"dd with fullblock", "plain dd"} {
+		if name == "plain dd" {
+			tools["dd"] = "#!/bin/sh\ncase \"$*\" in *iflag*) exit 1;; esac\nexec " + dd + ` "$@"` + "\n"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for tool, script := range tools {
+				if err := os.WriteFile(filepath.Join(dir, tool), []byte(script), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r, _, logins := testShells(t, dir)
+			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+			defer cancel()
+			big := bytes.Repeat([]byte("0\n\x00\r\n12 tuxshell-\xff"), 12000)
+			for range 2 {
+				var out bytes.Buffer
+				if err := r.Run(ctx, "exec cat", bytes.NewReader(big), &out, nil); err != nil || !bytes.Equal(out.Bytes(), big) {
+					t.Fatalf("cat returned %d bytes, %v; want %d", out.Len(), err, len(big))
+				}
+			}
+			if n := logins.Load(); n != 1 {
+				t.Errorf("%d logins, want 1", n)
+			}
+		})
 	}
 }
 

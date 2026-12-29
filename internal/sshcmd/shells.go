@@ -258,14 +258,21 @@ func (s *Shells) drop(sh *remoteShell) {
 	sh.close()
 }
 
+// takeBytes defines take, which passes on exactly that many bytes of its input. "head -c" does with GNU; on macOS, BSD
+// and maybe others it reads ahead and the rest is lost, so that is checked first. dd takes its place, byte by byte if it must.
+const takeBytes = `if printf ab | { head -c 1 >/dev/null; [ "$(cat)" = b ]; } 2>/dev/null; then take() { head -c "$1"; }; ` +
+	`elif printf ab | { dd bs=1 count=1 iflag=fullblock >/dev/null; [ "$(cat)" = b ]; } 2>/dev/null; ` +
+	`then take() { dd bs="$1" count=1 iflag=fullblock 2>/dev/null; }; ` +
+	`else take() { dd bs=1 count="$1" 2>/dev/null; }; fi; `
+
 // shellLoop runs on the server. Each request is a line "token stdin length" and the script. With stdin, the input
 // follows in chunks, each after a line with its length, ended by 0; what the script doesn't read is thrown away, so the
 // next request starts in the right place. The token on a line of its own, with the exit code on stdout, ends a
 // script's output. (sh runs this from -c: reading it from stdin, some shells would swallow the requests after it.)
-const shellLoop = `printf "\n%s\n" "$0"; printf "\n%s\n" "$0" >&2; ` +
-	`while read -r t i n; do s=$(head -c "$n"); ` +
+const shellLoop = takeBytes + `printf "\n%s\n" "$0"; printf "\n%s\n" "$0" >&2; ` +
+	`while read -r t i n; do s=$(take "$n"); ` +
 	`if [ "$i" = 1 ]; then ` +
-	`( trap "" PIPE; while read -r c && [ "$c" -gt 0 ]; do head -c "$c" | { cat; cat >/dev/null; } 2>/dev/null; done ) | ` +
+	`( trap "" PIPE; while read -r c && [ "$c" -gt 0 ]; do take "$c" | { cat; cat >/dev/null; } 2>/dev/null; done ) | ` +
 	`{ sh -c "$s"; printf "\n%s %d\n" "$t" "$?"; }; ` +
 	`else sh -c "$s" </dev/null; printf "\n%s %d\n" "$t" "$?"; fi; ` +
 	`printf "\n%s\n" "$t" >&2; done`
