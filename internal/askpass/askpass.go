@@ -5,14 +5,13 @@
 // SSH_ASKPASS_REQUIRE=force. For every prompt ssh runs that binary with the
 // prompt as its argument; the binary sees EnvSocket and runs Helper instead of
 // the app. The helper sends the prompt and the session's token over a private
-// Unix socket. The app decides: answer it, cancel it, or let the helper ask on
+// Unix socket (Windows has them too). The app decides: answer it, cancel it, or let the helper ask on
 // the terminal as ssh would have (host keys, key passphrases, jump hosts).
 package askpass
 
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -20,10 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 // Environment variables the helper reads.
@@ -87,7 +83,7 @@ func Listen(dir string, h Handler) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
+	if err := restrict(path); err != nil {
 		ln.Close()
 		return nil, err
 	}
@@ -106,7 +102,7 @@ func removeStale(dir string) {
 		if err != nil || pid <= 0 || pid == os.Getpid() {
 			continue
 		}
-		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		if gone(pid) {
 			_ = os.Remove(name)
 		}
 	}
@@ -220,52 +216,41 @@ func Helper(args []string) int {
 }
 
 func toTTY(s string) error {
-	tty, err := os.OpenFile("/dev/tty", os.O_WRONLY, 0)
+	in, out, err := openTTY()
 	if err != nil {
 		return err
 	}
-	defer tty.Close()
-	_, err = tty.WriteString(s)
+	defer in.Close()
+	defer out.Close()
+	_, err = out.WriteString(s)
 	return err
 }
 
 // readTTY asks on the controlling terminal (the TuxShell pane), hiding the
 // typed text unless echo is set.
 func readTTY(prompt string, echo bool) (string, error) {
-	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	in, out, err := openTTY()
 	if err != nil {
 		return "", err
 	}
-	defer tty.Close()
-	if _, err := tty.WriteString(prompt); err != nil {
+	defer in.Close()
+	defer out.Close()
+	if _, err := out.WriteString(prompt); err != nil {
 		return "", err
 	}
-	if !echo {
-		if restore, err := noEcho(int(tty.Fd())); err == nil {
-			defer func() {
-				restore()
-				_, _ = tty.WriteString("\r\n")
-			}()
-		}
+	if restore, err := lineInput(int(in.Fd()), echo); err == nil {
+		defer func() {
+			restore()
+			if !echo {
+				_, _ = out.WriteString("\r\n")
+			}
+		}()
+	} else if hideOrFail {
+		return "", err
 	}
-	line, err := bufio.NewReader(tty).ReadString('\n')
+	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && line == "" {
 		return "", err
 	}
 	return strings.TrimRight(line, "\r\n"), nil
-}
-
-// noEcho turns off terminal echo and returns a function that restores it.
-func noEcho(fd int) (func(), error) {
-	old, err := unix.IoctlGetTermios(fd, ioctlGetTermios)
-	if err != nil {
-		return nil, err
-	}
-	t := *old
-	t.Lflag &^= unix.ECHO
-	t.Lflag |= unix.ICANON
-	if err := unix.IoctlSetTermios(fd, ioctlSetTermios, &t); err != nil {
-		return nil, err
-	}
-	return func() { _ = unix.IoctlSetTermios(fd, ioctlSetTermios, old) }, nil
 }

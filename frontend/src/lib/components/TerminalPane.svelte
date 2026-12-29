@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { isMac } from '../platform'
+  import { isMac, isWindows } from '../platform'
+  import { cwdFromOsc7, cwdFromTitle, localCwd } from '../cwd'
   import { keybindings } from '../keybindings.svelte'
   import { CommandMarks } from '../commandMarks'
   import { onMount } from 'svelte'
@@ -230,7 +231,14 @@
 
       const opts = termOptions()
       applied = { ...opts }
-      term = new Terminal({ allowProposedApi: true, ...opts })
+      // Links whose text hides the address (OSC 8): show it first, then open the browser. xterm would open a window of
+      // our own on Windows, which shows no address. It passes on http(s) links only.
+      const linkHandler = {
+        activate: (_e: MouseEvent, uri: string) => {
+          if (confirm(`Open this link in your browser?\n\n${uri}`)) void Browser.OpenURL(uri)
+        },
+      }
+      term = new Terminal({ allowProposedApi: true, linkHandler, ...opts })
       fit = new FitAddon()
       term.loadAddon(fit)
       term.loadAddon(new SearchAddon())
@@ -340,8 +348,9 @@
       // The prompt's folder, for the file panel's "follow terminal". A shell
       // that sends OSC 7 is trusted over titles, which programs also set.
       let osc7 = false
+      const safeCwd = (p: string) => (isWindows && source.kind === 'shell' ? localCwd(p) : p)
       const cwdReport = term.parser.registerOscHandler(7, (data) => {
-        const p = cwdFromOsc7(data)
+        const p = safeCwd(cwdFromOsc7(data))
         if (p) {
           osc7 = true
           onCwd?.(p)
@@ -369,7 +378,7 @@
       })
       const title = term.onTitleChange((t) => {
         onTitle?.(t)
-        const p = osc7 ? '' : cwdFromTitle(t)
+        const p = osc7 ? '' : safeCwd(cwdFromTitle(t))
         if (p) onCwd?.(p)
       })
       let bellTimer: ReturnType<typeof setTimeout> | undefined
@@ -679,22 +688,6 @@
       { label: 'Preferences…', icon: 'gear', shortcut: keybindings.combo('preferences'), separator: true, run: a.preferences },
     )
     return items
-  }
-
-  /** "file://host/path" (percent-encoded) to "/path". */
-  function cwdFromOsc7(data: string): string {
-    try {
-      const u = new URL(data)
-      return u.protocol === 'file:' ? decodeURIComponent(u.pathname) : ''
-    } catch {
-      return ''
-    }
-  }
-
-  /** The folder in titles like "user@host: ~/app" or "user@host:/etc" (bash's defaults). */
-  function cwdFromTitle(t: string): string {
-    const m = /^[^\s@]+@[^\s:]+: ?([~/].*)$/.exec(t.trim())
-    return m ? m[1] : ''
   }
 
   function eraseCode(v: string): string {

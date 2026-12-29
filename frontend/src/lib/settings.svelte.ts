@@ -72,6 +72,7 @@ const defaults = (): Settings => ({
   emptyGroups: [],
   favoriteGroups: [],
   layouts: [],
+  syncPreferences: true,
   syncRev: 0,
   window: { start: 'last', alwaysOnTop: false },
   hiddenSshConfigHosts: [],
@@ -174,14 +175,19 @@ class Preferences {
 
   private timer: ReturnType<typeof setTimeout> | undefined
   private edits = 0
+  /** The value of edits at the last good save. */
+  private savedEdits = 0
 
-  /** Takes the layouts and group order a sync just stored (the rest stays as it is here, pending edits too). */
+  /** Takes what a sync just stored. Edits not saved yet are saved first; Go merges them with the synced changes. */
   async reloadSynced() {
     try {
+      if (this.edits !== this.savedEdits) await this.saveNow()
+      const at = this.edits
       const { settings } = await SettingsService.Get()
-      this.value.layouts = settings.layouts
-      this.value.groupOrder = settings.groupOrder
-      this.value.syncRev = settings.syncRev
+      // Edited meanwhile, or the save failed: that edit's own save brings the synced changes along.
+      if (at !== this.edits || at !== this.savedEdits) return
+      this.value = settings
+      this.applyLook()
     } catch (e) {
       console.error('reload synced settings', e)
     }
@@ -289,6 +295,11 @@ class Preferences {
     this.queueSave()
   }
 
+  setSyncPreferences(on: boolean) {
+    this.value.syncPreferences = on
+    this.queueSave()
+  }
+
   setUpdateCheck(on: boolean) {
     this.value.updateCheck = on
     this.queueSave()
@@ -366,6 +377,7 @@ class Preferences {
     this.zoom = 0
     try {
       this.value = await SettingsService.Reset()
+      this.savedEdits = this.edits
       this.applyLook()
       this.error = null
     } catch (e) {
@@ -390,8 +402,13 @@ class Preferences {
     try {
       const stored = await SettingsService.Save($state.snapshot(this.value) as Settings)
       this.error = null
+      this.savedEdits = at
       // Show clamped values, unless the user kept editing meanwhile.
-      if (at === this.edits) this.value = stored
+      if (at === this.edits) {
+        const synced = stored.syncRev !== this.value.syncRev
+        this.value = stored
+        if (synced) this.applyLook()
+      }
     } catch (e) {
       this.error = asError(e)
     }

@@ -50,6 +50,12 @@ func (s *Service) install() string {
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = real
 	}
+	if runtime.GOOS == "windows" {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(exe), "unins000.exe")); err == nil {
+			return "Windows installer"
+		}
+		return "Windows .exe without the installer"
+	}
 	return installKind(exe, s.Repo())
 }
 
@@ -69,6 +75,9 @@ func installKind(exe, repo string) string {
 func osName() string {
 	if runtime.GOOS == "darwin" {
 		return "macOS"
+	}
+	if name := windowsName(); name != "" {
+		return name
 	}
 	for _, p := range []string{"/run/host/os-release", "/etc/os-release", "/usr/lib/os-release"} {
 		if !platform.Flatpak && p == "/run/host/os-release" {
@@ -100,7 +109,7 @@ func sshVersion(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	// ssh -V prints to stderr and exits 0.
-	out, err := exec.CommandContext(ctx, "ssh", "-V").CombinedOutput()
+	out, err := platform.NoWindow(exec.CommandContext(ctx, platform.SSHTool("ssh"), "-V")).CombinedOutput()
 	line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
 	if err != nil && line == "" {
 		return "not found"

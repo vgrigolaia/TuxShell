@@ -4,11 +4,15 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
 
 func TestHostCommandOutsideFlatpak(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix programs and paths")
+	}
 	old := Flatpak
 	Flatpak = false
 	t.Cleanup(func() { Flatpak = old })
@@ -44,6 +48,9 @@ func TestHostCommandInFlatpak(t *testing.T) {
 }
 
 func TestLookHostPathOutsideFlatpak(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix programs and paths")
+	}
 	old := Flatpak
 	Flatpak = false
 	t.Cleanup(func() { Flatpak = old })
@@ -66,6 +73,9 @@ func TestLookHostPathOutsideFlatpak(t *testing.T) {
 }
 
 func TestTilde(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths")
+	}
 	t.Setenv("HOME", "/home/me")
 	for in, want := range map[string]string{
 		"/home/me":                     "~",

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 )
 
 // HostKeyNames returns the names ssh files host keys under in known_hosts
@@ -39,7 +40,7 @@ func (r Resolver) HostKeyNames(ctx context.Context, hostID int64, target string)
 	seen := map[string]bool{}
 	for _, x := range all {
 		x.ProxyJump = ""
-		out, err := exec.CommandContext(ctx, ssh, append([]string{"-G"}, Args(x)...)...).Output()
+		out, err := platform.NoWindow(exec.CommandContext(ctx, ssh, append([]string{"-G"}, Args(x)...)...)).Output()
 		if err != nil {
 			return nil, nil, fmt.Errorf("ssh -G: %w", err)
 		}

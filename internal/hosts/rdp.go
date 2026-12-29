@@ -3,7 +3,6 @@ package hosts
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -158,6 +157,13 @@ func (r *RDP) normalize() {
 }
 
 // noBreak rejects characters that would split a FreeRDP argument.
+// winPathRe: C:\folder or \\server\share.
+var winPathRe = regexp.MustCompile(`^([A-Za-z]:[\\/]|\\\\[^\\])`)
+
+// fullPath accepts Unix and Windows paths on every system: a synced host keeps the folders of the computer it was set
+// up on.
+func fullPath(p string) bool { return strings.HasPrefix(p, "/") || winPathRe.MatchString(p) }
+
 func noBreak(s string) bool { return !strings.ContainsAny(s, ",\n\r\x00") }
 
 func (r *RDP) validate() error {
@@ -179,7 +185,7 @@ func (r *RDP) validate() error {
 			return invalid("rdp.folders", "Folder names may contain letters, digits, spaces, . _ and - (up to 32)")
 		case seen[strings.ToLower(f.Name)]:
 			return invalid("rdp.folders", "Two shared folders are called %q", f.Name)
-		case !filepath.IsAbs(f.Path) || !noBreak(f.Path):
+		case !fullPath(f.Path) || !noBreak(f.Path):
 			return invalid("rdp.folders", "%q: choose a folder (its path can't contain commas)", f.Name)
 		}
 		seen[strings.ToLower(f.Name)] = true

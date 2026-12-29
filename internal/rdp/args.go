@@ -1,5 +1,5 @@
 // Package rdp opens remote desktops with the system FreeRDP 3 client, in its
-// own window. Every option, the password included, is written to FreeRDP's
+// own window (on Windows with Remote Desktop Connection, see rdpfile.go). Every option, the password included, is written to FreeRDP's
 // stdin (/args-from:stdin), so nothing secret is ever on a command line.
 package rdp
 

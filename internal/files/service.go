@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/platform"
@@ -108,6 +109,37 @@ func (s *Service) List(ctx context.Context, loc Location, dir string) (Listing, 
 	return b.list(ctx, dir)
 }
 
+// loginTimeout ends a login nobody finishes; a password box waits 10 minutes.
+const loginTimeout = 12 * time.Minute
+
+// LogIn logs in to loc for the file panel where that can't use the terminal's connection (Windows). ssh's questions
+// come as password boxes (login.EventPassword) whose sessionId is id. Cancelling the call ends it.
+func (s *Service) LogIn(ctx context.Context, id string, loc Location) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(id, "files:") { // never a terminal's
+		return errors.New("not a file panel login")
+	}
+	b, err := s.backend(loc)
+	if err != nil {
+		return err
+	}
+	r, ok := b.(remote)
+	if !ok {
+		return errors.New("this computer needs no login")
+	}
+	l, ok := r.r.(interface {
+		LogIn(ctx context.Context, askID string) error
+	})
+	if !ok {
+		return errors.New("can't log in here")
+	}
+	ctx, cancel := context.WithTimeout(ctx, loginTimeout)
+	defer cancel()
+	return l.LogIn(ctx, id)
+}
+
 // Rename renames dir/from to dir/to; it never replaces an existing item.
 func (s *Service) Rename(ctx context.Context, loc Location, dir, from, to string) error {
 	if err := applock.Guard(); err != nil {
@@ -169,7 +201,11 @@ func (s *Service) Chmod(ctx context.Context, loc Location, dir, name, mode strin
 func (s *Service) do(ctx context.Context, loc Location, dir string, fn func(context.Context, backend) error) error {
 	// Changes happen in a folder the panel listed, never relative to
 	// wherever the app or the ssh login happens to start.
-	if !strings.HasPrefix(dir, "/") || strings.ContainsRune(dir, 0) {
+	full := strings.HasPrefix(dir, "/")
+	if loc.Kind == "local" {
+		full = filepath.IsAbs(dir)
+	}
+	if !full || strings.ContainsRune(dir, 0) {
 		return errors.New("not a folder path")
 	}
 	b, err := s.backend(loc)
@@ -208,6 +244,7 @@ func (s *Service) Download(ctx context.Context, loc Location, file string) (stri
 	if err := f.Close(); err != nil {
 		return "", err
 	}
+	platform.MarkDownloaded(f.Name())
 	s.mu.Lock()
 	s.downloads[f.Name()] = true
 	s.mu.Unlock()
@@ -221,6 +258,9 @@ func (s *Service) OpenDownload(path string) error {
 	}
 	if err := s.downloaded(path); err != nil {
 		return err
+	}
+	if platform.Runs(path) {
+		return errors.New("this file is a program, so it isn't opened from here; use Show in folder")
 	}
 	return platform.Open(path)
 }

@@ -6,10 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net"
-	"os"
-	"path/filepath"
-	"runtime"
+	"io"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -55,17 +52,7 @@ type fakeKeePassXC struct {
 	idKeys  map[string]string  // association name → idKey
 }
 
-func (f *fakeKeePassXC) serve(t *testing.T, l net.Listener) {
-	for {
-		c, err := l.Accept()
-		if err != nil {
-			return
-		}
-		go f.handle(t, c)
-	}
-}
-
-func (f *fakeKeePassXC) handle(t *testing.T, c net.Conn) {
+func (f *fakeKeePassXC) handle(t *testing.T, c io.ReadWriteCloser) {
 	defer c.Close()
 	pub, sec, _ := box.GenerateKey(rand.Reader)
 	var client *[32]byte
@@ -127,29 +114,6 @@ func (f *fakeKeePassXC) handle(t *testing.T, c net.Conn) {
 		out, _ := json.Marshal(res)
 		_ = enc.Encode(map[string]string{"action": m["action"], "message": b64(box.Seal(nil, out, &next, client, sec)), "nonce": b64(next[:])})
 	}
-}
-
-func startFake(t *testing.T, f *fakeKeePassXC) {
-	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("the fake listens where KeePassXC does on Linux")
-	}
-	dir, err := os.MkdirTemp("", "kpxc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	t.Setenv("XDG_RUNTIME_DIR", dir)
-	sock := filepath.Join(dir, "app", "org.keepassxc.KeePassXC", socketName)
-	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	l, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { l.Close() })
-	go f.serve(t, l)
 }
 
 func TestReadThroughKeePassXC(t *testing.T) {

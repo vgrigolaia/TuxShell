@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -82,7 +83,7 @@ func TestPlaintextNeverOnDisk(t *testing.T) {
 		if bytes.Contains(b, []byte("very-unique-marker")) {
 			t.Fatalf("plaintext found in %s", filepath.Base(f))
 		}
-		if info, _ := os.Stat(f); info.Mode().Perm() != 0o600 {
+		if info, _ := os.Stat(f); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			t.Errorf("%s mode = %o", filepath.Base(f), info.Mode().Perm())
 		}
 	}

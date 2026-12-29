@@ -136,6 +136,7 @@ func TestFetchCertificate(t *testing.T) {
 		c, _ := ln.Accept()
 		if c != nil {
 			_, _ = c.Write([]byte("SSH-2.0-OpenSSH_9\r\n"))
+			_, _ = io.Copy(io.Discard, c) // Windows drops the text when closing with unread data
 			c.Close()
 		}
 	}()

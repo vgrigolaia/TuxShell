@@ -11,10 +11,10 @@ import (
 	"github.com/vgrigolaia/tuxshell/internal/platform"
 )
 
-// Client is an installed FreeRDP program.
+// Client is the installed program that shows remote desktops.
 type Client struct {
 	Path string `json:"path"`
-	// Kind is "x11" (xfreerdp) or "sdl" (sdl-freerdp, native Wayland).
+	// Kind is "x11" (xfreerdp), "sdl" (sdl-freerdp, native Wayland) or "mstsc" (Windows' own).
 	Kind    string `json:"kind"`
 	Version string `json:"version"`
 }
@@ -35,6 +35,9 @@ var versionRe = regexp.MustCompile(`FreeRDP version (\d+)\.(\d+)\.(\d+)`)
 // "sdl"; auto uses the X11 client (the most complete, and it runs on Wayland
 // through XWayland) and falls back to the SDL one.
 func FindClient(prefer string) (Client, error) {
+	if c, ok := systemClient(); ok {
+		return c, nil
+	}
 	order := []string{"x11", "sdl"}
 	// macOS has no X server by default; Homebrew's sdl-freerdp runs natively.
 	if prefer == "sdl" || (prefer == "auto" && runtime.GOOS == "darwin") {

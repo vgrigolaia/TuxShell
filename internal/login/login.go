@@ -45,6 +45,9 @@ type PasswordRequest struct {
 	SessionID string `json:"sessionId"`
 	HostName  string `json:"hostName"`
 	Prompt    string `json:"prompt"`
+	// Kind is "password", or in a login without a terminal also "passphrase" (of a key) or "code" (anything else a
+	// server asks, such as a one-time code).
+	Kind string `json:"kind"`
 	// SavedFailed is true when the saved password was just tried and refused.
 	SavedFailed bool `json:"savedFailed"`
 	// VaultFailed is true when the password from the password manager was just refused.
@@ -82,10 +85,15 @@ type session struct {
 	id     string
 	hostID int64
 	target string // see Manager.Target
+	quiet  bool   // see Manager.BeginQuiet
+	ask    bool   // see Manager.BeginAsk
+	name   string // for ask, when hostID is 0
 	pid    atomic.Int64
 	done   chan struct{}
 
 	mu       sync.Mutex
+	runs     int               // how many ssh processes started
+	given    map[string]string // ask: the answers by prompt, for the second ssh
 	attempts int
 	// last says where the previous answer came from: "vault", "saved", "typed+saved" or "typed".
 	last string
@@ -173,18 +181,39 @@ func (s *Manager) Target(hostID int64) string {
 // with ssh's PID once it runs, and one to call when the session ends. target is
 // Target's answer from before ssh's command was built.
 func (s *Manager) Begin(sessionID string, hostID int64, target string) (env []string, started func(pid int), end func()) {
+	return s.begin(&session{id: sessionID, hostID: hostID, target: target})
+}
+
+// BeginQuiet is Begin for a connection in the background (the file panel's, where it has its own): a saved password or a
+// password manager may answer, but nobody is asked, and any other prompt is cancelled.
+func (s *Manager) BeginQuiet(hostID int64, target string) (env []string, started func(pid int), end func()) {
+	return s.begin(&session{hostID: hostID, target: target, quiet: true})
+}
+
+// BeginAsk is Begin for a login without a terminal that the user asked for (the file panel's, where it has its own): what
+// nothing saved answers is asked in a password box for askID, also with saved passwords off. See sshcmd.LoginAuth.
+func (s *Manager) BeginAsk(askID, name string, hostID int64, target string) (env []string, started func(pid int), end func()) {
+	return s.begin(&session{id: askID, name: name, hostID: hostID, target: target, ask: true, given: map[string]string{}})
+}
+
+func (s *Manager) begin(sess *session) (env []string, started func(pid int), end func()) {
 	noop := func() {}
-	if s.server == nil || !s.takesPart(hostID) {
+	if s.server == nil || !sess.ask && !s.takesPart(sess.hostID) {
 		return nil, func(int) {}, noop
 	}
 	token := randomID()
-	sess := &session{id: sessionID, hostID: hostID, target: target, done: make(chan struct{})}
+	sess.done = make(chan struct{})
 	s.mu.Lock()
 	s.sessions[token] = sess
 	s.mu.Unlock()
 	var once sync.Once
 	return askpass.Env(s.exe, s.server.Path(), token),
-		func(pid int) { sess.pid.Store(int64(pid)) },
+		func(pid int) {
+			sess.mu.Lock()
+			sess.runs++
+			sess.mu.Unlock()
+			sess.pid.Store(int64(pid))
+		},
 		func() {
 			once.Do(func() {
 				s.mu.Lock()
@@ -213,11 +242,74 @@ func isPassword(prompt string) bool {
 		!strings.Contains(p, "retype") && !strings.Contains(p, "again")
 }
 
+// promptKind is the PasswordRequest.Kind of a prompt in a login without a terminal; "" for what isn't answered there:
+// host key questions and choosing a new password.
+func promptKind(prompt string) string {
+	p := strings.ToLower(strings.TrimSpace(prompt))
+	switch {
+	case isPassword(prompt):
+		return "password"
+	case strings.Contains(p, "yes/no"), strings.Contains(p, "fingerprint"), strings.Contains(p, "new password"), strings.Contains(p, "retype"), !strings.HasSuffix(p, ":"):
+		return ""
+	case strings.HasPrefix(p, "enter passphrase for"): // what a server asks starts with "(user@host)"
+		return "passphrase"
+	}
+	return "code"
+}
+
 func (s *Manager) handle(req askpass.Request) askpass.Reply {
-	tty := askpass.Reply{Action: askpass.ActionTTY}
 	s.mu.Lock()
 	sess := s.sessions[req.Token]
 	s.mu.Unlock()
+	if sess == nil || !sess.ask {
+		return s.answer(sess, req)
+	}
+	cancelled := askpass.Reply{Action: askpass.ActionCancel} // it has no terminal
+	kind := promptKind(req.Prompt)
+	if pid := sess.pid.Load(); kind == "" || pid == 0 || int64(req.ParentPID) != pid {
+		return cancelled
+	}
+	sess.mu.Lock()
+	second := sess.runs > 1
+	known, ok := sess.given[req.Prompt]
+	if second {
+		delete(sess.given, req.Prompt) // once, like a saved password
+	}
+	sess.mu.Unlock()
+	if second {
+		if !ok {
+			return cancelled
+		}
+		return askpass.Reply{Action: askpass.ActionAnswer, Answer: known}
+	}
+	var reply askpass.Reply
+	if kind == "password" {
+		reply = s.answer(sess, req)
+	} else {
+		name := sess.name
+		if h, _, err := s.hosts.Lookup(sess.hostID); sess.hostID != 0 && err == nil {
+			name = h.Name
+		}
+		a, ok := s.ask(sess, PasswordRequest{SessionID: sess.id, HostName: name, Prompt: strings.TrimSpace(req.Prompt), Kind: kind})
+		if !ok || a.cancel {
+			return cancelled
+		}
+		reply = askpass.Reply{Action: askpass.ActionAnswer, Answer: a.password}
+	}
+	if reply.Action == askpass.ActionAnswer && kind != "code" { // a code works once
+		sess.mu.Lock()
+		sess.given[req.Prompt] = reply.Answer
+		sess.mu.Unlock()
+	}
+	return reply
+}
+
+// answer answers a password prompt of sess.
+func (s *Manager) answer(sess *session, req askpass.Request) askpass.Reply {
+	tty := askpass.Reply{Action: askpass.ActionTTY}
+	if sess != nil && (sess.quiet || sess.ask) {
+		tty = askpass.Reply{Action: askpass.ActionCancel} // it has no terminal
+	}
 	if sess == nil || !isPassword(req.Prompt) {
 		return tty
 	}
@@ -225,16 +317,19 @@ func (s *Manager) handle(req askpass.Request) askpass.Reply {
 	if pid := sess.pid.Load(); pid == 0 || int64(req.ParentPID) != pid {
 		return tty
 	}
-	h, target, err := s.hosts.Lookup(sess.hostID)
-	if err != nil {
-		return tty
+	h, target := hosts.Host{Name: sess.name}, sess.target
+	if sess.hostID != 0 {
+		var err error
+		if h, target, err = s.hosts.Lookup(sess.hostID); err != nil {
+			return tty
+		}
 	}
 	if target != sess.target {
 		// This ssh was started for another target than the host has now.
 		h.PasswordRef, h.PasswordSaved = "", false
 	}
 	fromVault := h.PasswordRef != "" && s.vault != nil
-	if !s.enabled() && !fromVault {
+	if !s.enabled() && !fromVault && !sess.ask {
 		return tty
 	}
 
@@ -258,20 +353,23 @@ func (s *Manager) handle(req askpass.Request) askpass.Reply {
 			return askpass.Reply{Action: askpass.ActionAnswer, Answer: pw}
 		}
 	}
+	if sess.quiet {
+		return tty
+	}
 	// A password remembered on the previous try was wrong: don't keep it.
 	if last == "typed+saved" {
 		s.forget(h.ID)
 	}
 
 	a, ok := s.ask(sess, PasswordRequest{
-		SessionID: sess.id, HostName: h.Name, Prompt: strings.TrimSpace(req.Prompt),
+		SessionID: sess.id, HostName: h.Name, Prompt: strings.TrimSpace(req.Prompt), Kind: "password",
 		SavedFailed: last == "saved", VaultFailed: last == "vault", VaultError: vaultErr, Vault: vaultName(h.PasswordRef),
-		CanSave: s.enabled() && s.secrets.Available() && target == sess.target,
+		CanSave: s.enabled() && s.secrets.Available() && sess.hostID != 0 && target == sess.target,
 	})
 	if !ok || a.cancel {
 		return askpass.Reply{Action: askpass.ActionCancel}
 	}
-	if a.remember && s.enabled() {
+	if a.remember && s.enabled() && sess.hostID != 0 {
 		if err := s.save(h.ID, a.password, sess.target); err != nil {
 			log.Printf("saving the password for host %d: %v", h.ID, err)
 			sess.setLast("typed")

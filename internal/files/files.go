@@ -14,11 +14,14 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 )
 
 // MaxEntries caps a listing; huge directories are truncated.
@@ -60,7 +63,14 @@ type backend interface {
 
 // ErrNotConnected means no shared ssh connection exists and the host
 // can't be reached non-interactively.
-var ErrNotConnected = errors.New("not connected: open a terminal to this host first (password logins need an open session)")
+var ErrNotConnected = errors.New(notConnected())
+
+func notConnected() string {
+	if runtime.GOOS == "windows" { // Files has a connection of its own there (Service.LogIn)
+		return "not connected: Files needs a login of its own to this host"
+	}
+	return "not connected: open a terminal to this host first (password logins need an open session)"
+}
 
 // quote makes s a single shell word.
 func quote(s string) string {
@@ -74,27 +84,25 @@ func checkPath(p string) error {
 	return nil
 }
 
-// runner starts a remote script; satisfied by sshcmd.Remote.
+// runner runs a script on a server; satisfied by sshcmd.Remote. A failed script's error has its exit code (ExitCode).
 type runner interface {
-	Command(ctx context.Context, script string) *exec.Cmd
+	Run(ctx context.Context, script string, stdin io.Reader, stdout, stderr io.Writer) error
 }
 
 type remote struct{ r runner }
 
 func (b remote) run(ctx context.Context, script string, stdin io.Reader, stdout io.Writer) error {
 	marker := newMarker()
-	cmd := b.r.Command(ctx, withMarker(marker, script))
 	var stderr bytes.Buffer
-	cmd.Stdin, cmd.Stderr = stdin, &stderr
 	if stdout != nil {
-		cmd.Stdout = newAfterMarker(stdout, marker)
+		stdout = newAfterMarker(stdout, marker)
 	}
-	err := cmd.Run()
+	err := b.r.Run(ctx, withMarker(marker, script), stdin, stdout, &stderr)
 	if err == nil {
 		return nil
 	}
 	msg := strings.TrimSpace(stderr.String())
-	var exit *exec.ExitError
+	var exit interface{ ExitCode() int }
 	if errors.As(err, &exit) && exit.ExitCode() == 255 {
 		// 255 is ssh's own failure (connection or auth), not the script's.
 		if msg == "" || strings.Contains(msg, "Permission denied") || strings.Contains(msg, "Host key verification failed") {
@@ -245,7 +253,8 @@ func (local) list(_ context.Context, dir string) (Listing, error) {
 	if err != nil {
 		return Listing{}, err
 	}
-	l := Listing{Path: abs, Entries: []Entry{}}
+	// With slashes on Windows too (C:/Users/me), as the panel joins paths with them.
+	l := Listing{Path: filepath.ToSlash(abs), Entries: []Entry{}}
 	for _, de := range des {
 		if len(l.Entries) == MaxEntries {
 			l.Truncated = true
@@ -310,8 +319,29 @@ func safeName(name string) string {
 		}
 		return r
 	}, name)
+	if runtime.GOOS == "windows" {
+		name = windowsName(name)
+	}
 	if name == "" || name == "." || name == ".." {
 		return "download"
+	}
+	return name
+}
+
+// windowsDevices are names Windows gives to devices, with any extension.
+var windowsDevices = regexp.MustCompile(`(?i)^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³]) *(\.|$)`)
+
+// windowsName makes a server's file name one that Windows takes as a plain file: "a:b" would write to a hidden stream
+// of the file "a", "nul" to a device, and dots or spaces at the end are dropped silently.
+func windowsName(name string) string {
+	name = strings.TrimRight(strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`<>:"|?*`, r) {
+			return '_'
+		}
+		return r
+	}, name), ". ")
+	if windowsDevices.MatchString(name) {
+		name = "_" + name
 	}
 	return name
 }
@@ -338,6 +368,13 @@ func createUnique(dir, name string) (*os.File, error) {
 
 // downloadsDir is the XDG download directory, falling back to ~/Downloads.
 func downloadsDir() (string, error) {
+	if runtime.GOOS == "windows" {
+		dir, err := platform.DownloadsDir()
+		if err != nil {
+			return "", err
+		}
+		return dir, os.MkdirAll(dir, 0o755)
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err

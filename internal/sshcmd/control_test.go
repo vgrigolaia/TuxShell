@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,9 @@ import (
 )
 
 func TestControlDirPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	rt := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", rt)
 	dir, err := ControlDir()
@@ -20,7 +24,7 @@ func TestControlDirPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(dir)
-	if err != nil || info.Mode().Perm() != 0o700 {
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 		t.Fatalf("dir %s mode = %v, %v", dir, info.Mode().Perm(), err)
 	}
 	if len(dir)+len("/cm-")+40 >= maxSocketPath {
@@ -40,6 +44,9 @@ func TestControlDirRejectsSymlink(t *testing.T) {
 }
 
 func TestSessionAndBatchArgs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	bin := t.TempDir()
 	fake := filepath.Join(bin, "ssh")
 	os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755)
@@ -104,6 +111,9 @@ func TestSessionAndBatchArgs(t *testing.T) {
 }
 
 func TestSharedPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	if _, err := exec.LookPath("ssh"); err != nil {
 		t.Skip("needs ssh")
 	}
@@ -163,6 +173,9 @@ func TestSharedPath(t *testing.T) {
 }
 
 func TestInstanceDirs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	base := t.TempDir()
 	a, unlockA, err := InstanceDir(base)
 	if err != nil {

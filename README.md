@@ -1,13 +1,14 @@
 # TuxShell
 
-A free, open-source SSH and remote desktop connection manager for Linux, and for macOS (beta).
+A free, open-source SSH and remote desktop connection manager for Linux, and for macOS and Windows (both beta).
 
 TuxShell keeps your hosts in one place and connects with the system `ssh`, so your
 `~/.ssh/config`, keys, agents and jump hosts work as they already do. Passwords can come from
 1Password, KeePassXC or your system keyring, never from TuxShell's own files.
 
 On Debian, Ubuntu, Fedora and RHEL, install it with `apt install tuxshell` or `dnf install tuxshell` from
-its signed package repository, and your system keeps it up to date ([Install](#install)).
+its signed package repository, and your system keeps it up to date ([Install](#install)). On macOS and Windows,
+download it from the releases page. A few things work differently on Windows: see [TuxShell on Windows](#tuxshell-on-windows).
 
 Website: [tuxshell.io](https://tuxshell.io)
 
@@ -36,6 +37,12 @@ Website: [tuxshell.io](https://tuxshell.io)
 
 ![Preferences, Appearance, with the theme cards](docs/screenshots/themes.png)
 *15 themes: pick a dark and a light one, set your own accent colour, or import a VS Code theme.*
+
+![Sync & Teams with two teams, Acme and TuxShell, on one account](docs/screenshots/teams-several-companies.png)
+*Teams (beta): one account can be in the teams of several companies.*
+
+![Sharing a group of hosts with a team: what everyone will see, and what stays on this computer](docs/screenshots/teams-share-group.png)
+*Share a host or a whole group with a team; your password and key file stay on your computer.*
 
 ![TuxShell on macOS](docs/screenshots/macos.png)
 *On macOS (beta): the system's window buttons and ⌘ shortcuts.*
@@ -85,7 +92,7 @@ Website: [tuxshell.io](https://tuxshell.io)
   Make an empty group with the folder button next to New host; rename or delete a group
   from its right-click menu (a deleted group's hosts stay, ungrouped).
 - **Remote desktops (RDP)**: connect to Windows machines like any other host. Open them in
-  their own window (FreeRDP 3: shared folders, copy and paste of text and files, sound and
+  their own window (FreeRDP 3, on Windows its own Remote Desktop Connection: shared folders, copy and paste of text and files, sound and
   microphone, printers, smart cards, USB devices (beta), one program only (RemoteApp), quality
   presets, RD Gateway, multiple monitors) or inside a TuxShell tab (built in: copy and
   paste of text and files, resizes with the tab). Certificates are pinned and you're warned if
@@ -139,8 +146,8 @@ Website: [tuxshell.io](https://tuxshell.io)
 - **Preferences** (Ctrl+,): font (bundled or any installed monospace font), size, spacing,
   weights, cursor, colour schemes (Solarized, Dracula, Nord, Gruvbox, One Dark, Tango…),
   scrollback, copy on select, right-click paste, bell, local shell, how the window opens
-  (as you left it, maximized or full screen) and always on top (X11 and macOS). Saved to
-  `~/.config/tuxshell/settings.json` (on macOS in `~/Library/Application Support/TuxShell/`).
+  (as you left it, maximized or full screen) and always on top (not on Wayland). Saved to
+  `~/.config/tuxshell/settings.json` (macOS and Windows: see [Where your data lives](#where-your-data-lives)).
 - **Terminal menu** (right-click): copy, paste, set title, split, open in new tab, read
   only, scrollbar, zoom, each with its keys. Ctrl+mouse wheel zooms text. Pasting text with
   line breaks shows it first and asks (Preferences → General → *Ask before pasting several
@@ -193,24 +200,24 @@ Or download a package from the releases page and install it:
 
 ```sh
 # Fedora, RHEL, AlmaLinux, Rocky Linux
-sudo dnf install ./tuxshell-1.12.1-1.x86_64.rpm
+sudo dnf install ./tuxshell-1.13.0-1.x86_64.rpm
 
 # Debian, Ubuntu
-sudo apt install ./tuxshell_1.12.1-1_amd64.deb
+sudo apt install ./tuxshell_1.13.0-1_amd64.deb
 ```
 
 Or run the AppImage on any distribution:
 
 ```sh
-chmod +x TuxShell-1.12.1-x86_64.AppImage
-./TuxShell-1.12.1-x86_64.AppImage
+chmod +x TuxShell-1.13.0-x86_64.AppImage
+./TuxShell-1.13.0-x86_64.AppImage
 ```
 
 Or install the Flatpak on any distribution with [Flatpak and Flathub set up](https://flathub.org/setup).
 The GNOME runtime it needs is installed from Flathub along with it:
 
 ```sh
-flatpak install --user TuxShell-1.12.1-x86_64.flatpak
+flatpak install --user TuxShell-1.13.0-x86_64.flatpak
 flatpak run io.github.vgrigolaia.TuxShell
 ```
 
@@ -250,6 +257,43 @@ macOS support is new, so please [report](https://github.com/vgrigolaia/TuxShell/
 that doesn't work. Test builds (versions like `1.6.1-beta.1`) appear on the releases page as
 pre-releases, with only the `.dmg`; the update check never offers them.
 
+### Windows (beta)
+
+You need 64-bit Windows 11, or Windows 10 version 1809 or newer.
+
+1. Download `TuxShell-<version>-windows-x64-setup.exe` from the releases page and run it. It installs for your
+   Windows user only, so it doesn't ask for an administrator.
+2. The file isn't signed yet, so Windows may say that it protected your PC. Check that you downloaded it from this
+   repository's releases page, then click **More info → Run anyway**. To compare its checksum with the one in
+   `SHA256SUMS`, run this in PowerShell:
+
+```powershell
+Get-FileHash .\TuxShell-<version>-windows-x64-setup.exe
+```
+
+TuxShell uses the `ssh` that comes with Windows. If it's missing, add **OpenSSH Client** in Settings → System →
+Optional features (on Windows 10: Settings → Apps → Optional features). It also needs Microsoft's WebView2 Runtime, which Windows 11 has; if yours doesn't, the installer
+opens the page to get it.
+
+To update, run the new version's installer. It closes TuxShell first, which ends your open sessions. Your hosts and
+settings stay, also when you uninstall TuxShell in Settings → Apps.
+
+#### TuxShell on Windows
+
+Windows' `ssh` can't share one connection between tabs and tools, so some things differ from Linux and macOS:
+
+- **Each tab, tunnel and the file browser logs in for itself.** Keys, an ssh agent, saved passwords, 1Password and
+  KeePassXC answer without asking again. For a host without any of those, the file browser has a **Log in…** button.
+- **Tunnels** to a host that takes only a password need it saved, or in 1Password or KeePassXC.
+- **Jump hosts** in the file browser, tunnels, remote desktops and a key's *Test login* have to accept a key or agent.
+  In a terminal tab they can ask for a password as usual.
+- **Copying folders** to or from your computer leaves out symbolic links, and lists them.
+- **Remote desktops in their own window** use Windows' Remote Desktop Connection. It shares whole drives, not single
+  folders, has no USB devices, and asks what to share each time you connect.
+- **Local tabs** open PowerShell; choose another shell in Preferences.
+
+Windows support is new, so please [report](https://github.com/vgrigolaia/TuxShell/issues) anything that doesn't work.
+
 ## Jump hosts
 
 To reach a server through another one (a bastion), open the server in the host editor and pick
@@ -274,8 +318,10 @@ groups the same on every computer you sign in on. It's free for your own compute
 - **End-to-end encrypted.** Everything is encrypted on your computer before it leaves, with keys made from your
   password and a 256-bit Secret Key that only you have. The sync service (sync.tuxshell.io, on Cloudflare,
   with the data kept in the EU) stores only encrypted data and can't read your hosts, not even their names.
+- **Your look comes along:** the theme, accent colour, imported themes, fonts, terminal profiles and shortcuts (Linux
+  and Windows share theirs, macOS keeps its own). Turn off *Sync preferences* on the page to keep a computer's own.
 - **What stays on this computer:** saved passwords, SSH keys, connection history, recordings, the clipboard
-  history and your other preferences. 1Password and KeePassXC references sync; the passwords they point to don't.
+  history, background images and settings such as the window, app lock and saving passwords. 1Password and KeePassXC references sync; the passwords they point to don't.
 - **Your Secret Key** is in the *Emergency Kit* you save when you create the account. You need it, with your
   password, to sign in on another computer. Keep it somewhere safe: if you lose both the kit and every signed-in
   computer, nobody can recover the synced copy, because nobody else has the key.
@@ -304,8 +350,9 @@ With a Sync account you can create a team on the *Sync & Teams* page and share v
   also remove their access on the servers.
 - **Share a host or a whole group** from its right-click menu (*Share with team…*). The team gets its own copy, and
   teammates see a message about the new hosts. A vault on the team's card lists what is in it and who shared it.
-- **Several companies.** One account can be in several teams, and you can add your work emails so each company invites
-  you at its own address.
+- **Several companies.** One account can be in several teams at once. Each company gives you its own code: use *Join
+  with a code* once for each. Add your work emails under *Account* so a company can invite you at its own address; it
+  sees only that address, not your other teams. Every vault shows its team's name, so you can tell them apart.
 
 What the service stores is in the [privacy policy](https://tuxshell.io/privacy).
 
@@ -325,7 +372,8 @@ What the service stores is in the [privacy policy](https://tuxshell.io/privacy).
 | Session recordings (only if you record) | `~/.local/share/tuxshell/recordings/` |
 
 On macOS the files are in `~/Library/Application Support/TuxShell/` and the system keyring is
-the macOS Keychain.
+the macOS Keychain. On Windows they are in `%LOCALAPPDATA%\TuxShell\` and the system keyring is
+Windows Credential Manager.
 
 Saved passwords, if you allow them, are in your desktop keyring too (see below). TuxShell
 never writes passwords to its own files.
@@ -343,7 +391,7 @@ TuxShell can log you in three ways (Preferences → Security):
   default (turn it off in Preferences → Security). A password is saved when you type it into a
   host, tick *Remember* at a password prompt, or import a file that contains it. Passwords are
   stored encrypted in your system keyring (GNOME Keyring or KWallet on Linux, the Keychain on
-  macOS) and unlocked when you log in. Anyone using your logged-in session can use them.
+  macOS, Credential Manager on Windows) and unlocked when you log in. Anyone using your logged-in session can use them.
 
 If a server's key changes (after a reinstall, or because someone is in the middle of the
 connection), ssh refuses to connect. The tab then explains what happened, shows the new key's
@@ -369,9 +417,10 @@ needs the password.
 
 It can also open with the computer's own login, if you turn that on: on Linux your password (or a
 fingerprint, where your login takes one) in the desktop's authentication dialog, with the .deb and .rpm
-packages (not the Flatpak or AppImage); on macOS Touch ID or the Mac's password. You choose which one is
+packages (not the Flatpak or AppImage); on macOS Touch ID or the Mac's password; on Windows, Windows Hello
+(PIN, face or fingerprint), if you have set it up. You choose which one is
 the default: the computer's login opens by itself when TuxShell locks, or the lock password stays first.
-Anyone who knows your computer's password can then open TuxShell.
+Anyone who knows your computer's password or PIN can then open TuxShell.
 
 It keeps out someone at your unlocked computer. It doesn't encrypt your hosts: anyone who can read your
 files can see them, and can turn the lock off by deleting `applock.json` next to `settings.json`. The
@@ -407,7 +456,7 @@ to use it outside TuxShell add `PubkeyAcceptedAlgorithms +ssh-mldsa44-ed25519` t
 ### 1Password
 
 1. Install the 1Password app and the [1Password CLI](https://developer.1password.com/docs/cli/get-started/)
-   (`op`), from 1Password's own repository.
+   (`op`), on Linux from 1Password's own repository.
 2. In the 1Password app, turn on Settings → Developer → **Integrate with 1Password CLI**.
 3. In 1Password, use **Copy Secret Reference** on the password field, and paste it into the host's
    *Password reference* (for example `op://Infra/db-01/password`). **Check** confirms it works.
@@ -423,7 +472,8 @@ To use the SSH keys kept in 1Password, turn on 1Password's SSH agent (Settings �
 the agent (`~/.1password/agent.sock` on Linux,
 `~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock` on macOS), through jump hosts
 too. Hosts that pick an agent in `~/.ssh/config` (`IdentityAgent`, including `SSH_AUTH_SOCK`)
-keep it, so if your config already sends hosts to 1Password you can leave this off.
+keep it, so if your config already sends hosts to 1Password you can leave this off. On Windows
+there is no such setting: turn on the agent in 1Password, and Windows' ssh finds it by itself.
 
 ### KeePassXC
 
@@ -447,7 +497,7 @@ never stored, logged or shown, and remote desktops use it in their own window. I
 TuxShell can reach KeePassXC through `$XDG_RUNTIME_DIR/app/org.keepassxc.KeePassXC`.
 
 For SSH keys kept in KeePassXC, turn on its SSH agent (KeePassXC → Settings → SSH Agent); TuxShell's
-ssh uses it through your usual `SSH_AUTH_SOCK`.
+ssh uses it through your usual `SSH_AUTH_SOCK`. On Windows, choose OpenSSH (not Pageant) there.
 
 ## Build from source
 
@@ -483,6 +533,10 @@ for Apple silicon and Intel. The release `.dmg` is built by the
 [macOS workflow](.github/workflows/macos.yml) on GitHub Actions, which also runs the tests on
 macOS for every release tag and adds the `.dmg` to that release. A `vX.Y.Z-beta.N` tag does the
 same as a pre-release, which the package repository skips.
+
+On Windows, Go, Node.js and the Wails CLI are enough; no C compiler is needed. The
+[Windows workflow](.github/workflows/windows.yml) shows each step: it builds `bin/TuxShell.exe`, runs the Go tests,
+and makes and tests the installer with [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
 ## Contributing
 

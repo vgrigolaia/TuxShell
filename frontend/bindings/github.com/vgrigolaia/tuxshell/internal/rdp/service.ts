@@ -33,7 +33,8 @@ export function Client(): $CancellablePromise<$models.ClientInfo> {
 }
 
 /**
- * Connect opens a remote desktop for a saved RDP host in FreeRDP's window.
+ * Connect opens a remote desktop for a saved RDP host in a window of its own: FreeRDP's, or on Windows the system's
+ * Remote Desktop Connection.
  */
 export function Connect(hostID: number, opts: $models.ConnectOptions): $CancellablePromise<$models.Session> {
     return $Call.ByID(2959029283, hostID, opts);

@@ -29,7 +29,7 @@ func (s *Service) Foreground(id string) (Foreground, error) {
 	if err != nil {
 		return Foreground{}, err
 	}
-	argv := foregroundArgs(sess.ptmx)
+	argv := sess.con.Foreground()
 	if argv == nil {
 		return Foreground{}, nil
 	}

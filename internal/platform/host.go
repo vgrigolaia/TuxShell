@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -27,7 +28,7 @@ func inFlatpak() bool {
 // added to this process's environment.
 func HostCommand(ctx context.Context, env []string, dir, name string, args ...string) *exec.Cmd {
 	if !Flatpak {
-		cmd := exec.CommandContext(ctx, name, args...)
+		cmd := NoWindow(exec.CommandContext(ctx, name, args...))
 		if env != nil {
 			cmd.Env = append(os.Environ(), env...)
 		}
@@ -61,7 +62,7 @@ func LookHostPath(name string, fallbacks ...string) (string, error) {
 			return p, nil
 		}
 		for _, p := range fallbacks {
-			if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0 {
+			if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() && (st.Mode()&0o111 != 0 || runtime.GOOS == "windows") {
 				return p, nil
 			}
 		}

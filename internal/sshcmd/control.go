@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/vgrigolaia/tuxshell/internal/platform"
@@ -31,6 +30,9 @@ const controlPersist = "60"
 // $XDG_RUNTIME_DIR/tuxshell, or /tmp/tuxshell-<uid> when that path is too
 // long for a socket. Fallback directories are verified to be ours.
 func ControlDir() (string, error) {
+	if !CanShare {
+		return "", errors.New("this system's ssh can't share connections")
+	}
 	if rt := platform.RuntimeDir(); rt != "" {
 		dir := filepath.Join(rt, "tuxshell")
 		if len(dir)+instanceLen+len("/cm-")+40 < maxSocketPath {
@@ -70,7 +72,7 @@ func InstanceDir(base string) (dir string, unlock func(), err error) {
 	if err != nil {
 		return "", nil, err
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := tryLock(lock); err != nil {
 		lock.Close()
 		return "", nil, err
 	}
@@ -96,7 +98,7 @@ func removeStaleInstances(base string) {
 			}
 			continue
 		}
-		if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+		if tryLock(lock) == nil {
 			_ = os.RemoveAll(dir)
 		}
 		lock.Close()
@@ -113,8 +115,7 @@ func ensurePrivateDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !info.IsDir() || !ok || int(st.Uid) != os.Getuid() {
+	if !info.IsDir() || !ours(info) {
 		return fmt.Errorf("%s is not a directory owned by this user", dir)
 	}
 	if info.Mode().Perm() != 0o700 {
@@ -168,6 +169,13 @@ type Remote struct {
 	ssh  string
 	args []string
 	env  []string
+
+	// shells keeps logins open for Run; nil where ssh shares connections itself.
+	shells *Shells
+	key    string // see connectionKey
+	// hostID and target are for Shells.Auth; 0 when no saved password may be used.
+	hostID int64
+	target string
 }
 
 // Command returns an ssh command that runs script on the remote host.
@@ -185,6 +193,5 @@ func (r Remote) Command(ctx context.Context, script string) *exec.Cmd {
 		env = os.Environ()
 	}
 	cmd.Env = append(slices.Clip(env), "SSH_ASKPASS_REQUIRE=never")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	return cmd
+	return platform.Detach(cmd)
 }

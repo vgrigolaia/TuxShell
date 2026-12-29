@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -39,7 +40,7 @@ func TestGenerateWithPassphrase(t *testing.T) {
 	}
 	priv := filepath.Join(dir, "id_test")
 	st, err := os.Stat(priv)
-	if err != nil || st.Mode().Perm() != 0o600 {
+	if err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("private key mode: %v %v", st.Mode(), err)
 	}
 	// The passphrase must open the key, and the key must need it.
@@ -235,6 +236,8 @@ func TestJudge(t *testing.T) {
 		{"ssh: Could not resolve hostname x: Name or service not known\n", fail, false, "resolve"},
 		{"debug1: Remote protocol version 2.0, remote software version OpenSSH_9.9\ndebug1: kex_ext_info_client_parse: server-sig-algs=<ssh-ed25519,rsa-sha2-256>\nPermission denied (publickey).\n", fail, false, "(OpenSSH_9.9) doesn't accept ssh-mldsa44-ed25519"},
 		{"debug1: kex_ext_info_client_parse: server-sig-algs=<ssh-ed25519,ssh-mldsa44-ed25519>\nPermission denied (publickey).\n", fail, false, "Add it to the server first"},
+		{"debug1: Executing proxy command: exec ssh -W [db]:22 jump\nme@jump: Permission denied (publickey).\n", fail, false, "jump host refused"},
+		{"debug1: Executing proxy command: exec ssh -W [db]:22 jump\ndebug1: Remote protocol version 2.0, remote software version OpenSSH_10.0\nPermission denied (publickey).\n", fail, false, "didn't accept this key"},
 	}
 	for _, c := range cases {
 		r := judge(c.log, c.err, k)

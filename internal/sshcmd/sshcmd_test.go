@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -78,6 +79,9 @@ func TestParseTargetRejects(t *testing.T) {
 }
 
 func TestResolverUsesStoreAndPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	bin := t.TempDir()
 	fake := filepath.Join(bin, "ssh")
 	if err := os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -128,6 +132,9 @@ func TestResolverUsesStoreAndPath(t *testing.T) {
 }
 
 func TestHostCommandAs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	bin := t.TempDir()
 	fake := filepath.Join(bin, "ssh")
 	if err := os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -166,6 +173,9 @@ func TestHostCommandAs(t *testing.T) {
 // A jump hop naming a saved host becomes that host's address (with its user,
 // port and own jump hosts); other hops stay as typed.
 func TestHostCommandResolvesSavedJump(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	bin := t.TempDir()
 	fake := filepath.Join(bin, "ssh")
 	if err := os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -205,6 +215,9 @@ func TestHostCommandResolvesSavedJump(t *testing.T) {
 }
 
 func TestJumpTunnelCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	bin := t.TempDir()
 	fake := filepath.Join(bin, "ssh")
 	_ = os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755)
@@ -227,6 +240,9 @@ func TestJumpTunnelCommand(t *testing.T) {
 }
 
 func TestAgentOnlyWhereConfigPicksNone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	// A fake ssh whose -G says the config picks an agent for "pinned" only.
 	bin := t.TempDir()
 	script := "#!/bin/sh\n[ \"$1\" = -G ] || exit 0\nfor a; do [ \"$a\" = pinned ] && echo 'identityagent SSH_AUTH_SOCK'; done\necho 'user me'\n"
@@ -271,6 +287,9 @@ func TestParseEndpoint(t *testing.T) {
 
 // The host editor's Test button sends unsaved values; their jump hop resolves too.
 func TestDraftRemoteResolvesSavedJump(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -28,6 +29,9 @@ func TestDefaultsWhenMissing(t *testing.T) {
 }
 
 func TestSaveRoundTripAndClamp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shells come from /etc/shells")
+	}
 	s := newTestService(t)
 	in := Defaults()
 	in.Theme = "light"
@@ -54,12 +58,15 @@ func TestSaveRoundTripAndClamp(t *testing.T) {
 	if !got.Saved || !reflect.DeepEqual(got.Settings, out) {
 		t.Fatalf("reloaded %+v, want %+v", got.Settings, out)
 	}
-	if info, err := os.Stat(filepath.Dir(s.path)); err != nil || info.Mode().Perm() != 0o700 {
+	if info, err := os.Stat(filepath.Dir(s.path)); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 		t.Fatalf("config dir mode = %v, %v", info.Mode(), err)
 	}
 }
 
 func TestShellMustBeListed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shells come from /etc/shells")
+	}
 	s := newTestService(t)
 	in := Defaults()
 	for _, sh := range []string{"/usr/bin/python3", "relative/zsh", "/bin/sh -c 'x'"} {

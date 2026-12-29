@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,6 +48,9 @@ func (r *recorder) waitExit(t *testing.T) ExitEvent {
 }
 
 func TestStartStreamsOutputAndExitCode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix shell and process table")
+	}
 	rec := newRecorder()
 	svc := NewService(rec.emit, nil, nil)
 
@@ -114,6 +118,9 @@ func TestUnknownSession(t *testing.T) {
 }
 
 func TestConfiguredShellAndLiveCount(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix shell and process table")
+	}
 	rec := newRecorder()
 	svc := NewService(rec.emit, nil, func() string { return "/bin/sh" })
 	t.Setenv("SHELL", "/nonexistent")
@@ -156,10 +163,13 @@ func TestAuthHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec.waitExit(t)
-	if got := rec.output.String(); got != "on" {
+	if got := rec.output.String(); !strings.Contains(got, "on") || runtime.GOOS != "windows" && got != "on" {
 		t.Errorf("env not passed: %q", got)
 	}
-	if auth.host != 7 || auth.pid != cmd.Process.Pid || !auth.ended {
+	if runtime.GOOS == "windows" { // cmd.Process is never set there
+		cmd.Process = &os.Process{Pid: auth.pid}
+	}
+	if auth.host != 7 || auth.pid == 0 || auth.pid != cmd.Process.Pid || !auth.ended {
 		t.Errorf("hooks = %+v, want host 7, pid %d, ended", auth, cmd.Process.Pid)
 	}
 }
@@ -241,19 +251,34 @@ func TestOutputIsBatched(t *testing.T) {
 		}
 	}, nil, nil)
 
+	limit := 10 * time.Second
+	if runtime.GOOS == "windows" {
+		limit = time.Minute // its console draws every line
+	}
+	start := time.Now()
 	// About 590 KB that the PTY hands out in thousands of small reads.
 	if _, err := svc.start(exec.Command("seq", "1", "100000"), 80, 24, visit{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-exits:
-	case <-time.After(10 * time.Second):
-		t.Fatal("timed out waiting for exit event")
+	case <-time.After(limit):
+		mu.Lock()
+		defer mu.Unlock()
+		t.Fatalf("no exit event after %v: %d bytes in %d events", limit, size, events)
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	t.Logf("took %v", time.Since(start))
 	// "\n" becomes "\r\n" on a PTY. macOS adds some bytes of its own at exit
 	// (64 was too few once); what matters here is that nothing is lost.
+	if runtime.GOOS == "windows" {
+		// The pseudo console draws the output anew: other bytes, over a longer time.
+		if size < 588895 || events > 2000 {
+			t.Fatalf("%d bytes in %d events", size, events)
+		}
+		return
+	}
 	if want := 588895 + 100000; size < want || size > want+1024 {
 		t.Fatalf("got %d bytes, want %d", size, want)
 	}
@@ -340,7 +365,8 @@ func TestKeepsEnvironmentFromResolver(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec.waitExit(t)
-	if got := rec.output.String(); got != "/tmp/agent.sock xterm-256color" {
+	// Windows' console adds control codes around it.
+	if got := rec.output.String(); got != "/tmp/agent.sock xterm-256color" && (runtime.GOOS != "windows" || !strings.Contains(got, "/tmp/agent.sock xterm-256color")) {
 		t.Fatalf("output = %q", got)
 	}
 }

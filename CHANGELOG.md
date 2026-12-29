@@ -5,6 +5,28 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-29
+
+### Added
+
+- Windows (beta): TuxShell runs on 64-bit Windows 10 (1809 or newer) and Windows 11, with an installer that needs no
+  administrator. It uses the ssh that comes with Windows. What differs from Linux and macOS is in the README, under
+  *TuxShell on Windows*.
+- Sync: the theme, accent colour, imported themes, fonts, terminal profiles and shortcuts now sync too, so a new computer
+  looks like your other ones after you sign in. Linux and Windows share their shortcuts, macOS keeps its own. If two computers already
+  look different, both take the look that synced first; no terminal profile is lost. Turn off *Sync preferences* on the *Sync
+  & Teams* page to keep a computer's own look.
+
+### Changed
+
+- A link whose text hides its address shows the address first and opens in your browser when you agree.
+- Sync saves its bookkeeping in batches, so syncing many hosts is faster.
+
+### Fixed
+
+- The two lists in the app lock's options no longer overlap.
+- *Test login* for a key no longer takes the answer of a jump host set in `~/.ssh/config` for the server's.
+
 ## [1.12.1] - 2026-12-28
 
 ### Added
@@ -648,6 +670,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.13.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.13.0
 [1.12.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.12.1
 [1.12.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.12.0
 [1.11.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.11.0

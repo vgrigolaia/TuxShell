@@ -133,6 +133,9 @@ func main() {
 		}
 		return ""
 	}}
+	if !sshcmd.CanShare {
+		resolver.Shells = &sshcmd.Shells{}
+	}
 
 	var app *application.App
 	fileBrowser, recordDrop := files.NewService(resolver, func() ([]string, error) {
@@ -240,10 +243,22 @@ func main() {
 	store.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
 	prefs.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
 	hostio.UsePasswords(hostFiles, func() bool { return prefs.Get().Settings.SavePasswords }, func(id int64, password string) error { return logins.SavePassword(id, password, "") })
-	if exe, err := os.Executable(); err != nil || controlDir == "" {
+	socketDir := controlDir
+	if runtime.GOOS == "windows" { // no shared connections, so no folder for them
+		if socketDir, err = platform.PrivateDir(); err != nil {
+			log.Printf("private folder: %v", err)
+			socketDir = ""
+		}
+	}
+	if exe, err := os.Executable(); err != nil || socketDir == "" {
 		log.Printf("saved passwords unavailable: no executable path or private socket directory")
-	} else if err := logins.Start(controlDir, exe); err != nil {
+	} else if err := logins.Start(socketDir, exe); err != nil {
 		log.Printf("saved passwords unavailable: %v", err)
+	}
+
+	if resolver.Shells != nil {
+		resolver.Shells.Auth = logins
+		tunnels.UseSavedPasswords(forwards, logins)
 	}
 
 	// Remote desktops open in FreeRDP's own window; saved passwords come from
@@ -297,6 +312,10 @@ func main() {
 		if tunnels.SharesConnection(forwards, path) {
 			return
 		}
+		if resolver.Shells != nil {
+			resolver.Shells.Close(path)
+			return
+		}
 		if cmd, err := sshcmd.CloseShared(path); err == nil {
 			runBriefly(cmd, 5*time.Second)
 		}
@@ -304,7 +323,7 @@ func main() {
 
 	app = application.New(application.Options{
 		Name:        "TuxShell",
-		Description: "SSH connection manager for Linux",
+		Description: "SSH connection manager",
 		// GNOME matches the window to build/linux/tuxshell.desktop (StartupWMClass)
 		// by this id, which is how the dock finds our icon. The program name stays
 		// "tuxshell" so WebKit keeps its data in the same folders.
@@ -390,6 +409,20 @@ func main() {
 		BackgroundColour: application.NewRGB(0x08, 0x09, 0x0C),
 		URL:              "/",
 	})
+
+	if runtime.GOOS == "windows" && startState == application.WindowStateNormal {
+		// Windows doesn't fit a window to a small or scaled screen, which would put our title bar out of reach.
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+			screen := app.Screen.GetPrimary()
+			if screen == nil {
+				return
+			}
+			if area := screen.WorkArea; width > area.Width || height > area.Height {
+				window.SetSize(min(width, area.Width), min(height, area.Height))
+				window.Center()
+			}
+		})
+	}
 
 	// Closing with live sessions (title bar button or the window manager) asks
 	// first. The frontend hangs the sessions up and closes again once confirmed.

@@ -34,6 +34,7 @@
   import { tunnels } from '../tunnels.svelte'
   import { onePassword } from '../onepassword.svelte'
   import { prefs } from '../settings.svelte'
+  import { isWindows } from '../platform'
   import { keybindings } from '../keybindings.svelte'
 
   interface Props {
@@ -345,7 +346,7 @@
           Sign in with references to 1Password or KeePassXC: see Preferences → Security.
         {:else}
           {refHosts === 0 ? 'No hosts use a password manager reference yet.' : `${refHosts} ${refHosts === 1 ? 'host signs' : 'hosts sign'} in from a password manager.`}
-          {#if prefs.value.onePasswordAgent}SSH agent on.{/if}
+          {#if prefs.value.onePasswordAgent && !isWindows}SSH agent on.{/if}
         {/if}
         TuxShell never stores their passwords.
       </p>

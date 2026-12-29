@@ -3,6 +3,7 @@ package applock
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -56,7 +57,7 @@ func TestOffByDefault(t *testing.T) {
 func TestEnableLockUnlock(t *testing.T) {
 	data, _, _, _, s := setup(t, DefaultOptions)
 	info, err := os.Stat(filepath.Join(data, "applock.json"))
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("applock.json: %v %v", info, err)
 	}
 	raw, _ := os.ReadFile(filepath.Join(data, "applock.json"))

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isMac, keys } from '../platform'
+  import { isMac, isWindows, keyringName, keys } from '../platform'
   import { onMount } from 'svelte'
   import { BUNDLED_FONT, DEFAULT_PROFILE, defaultPalette, limits, loginShells, prefs, systemFonts, type Palette, type Profile } from '../settings.svelte'
   import { ansiNames, paletteTheme, profileTheme, schemes, schemeTheme } from '../schemes'
@@ -940,7 +940,7 @@
             </p>
             {#if !op.version}
               <ol class="mt-2 list-decimal pl-5 text-xs leading-relaxed text-muted">
-                <li>Install the 1Password app and the 1Password CLI from 1Password's own repository
+                <li>Install the 1Password app and the 1Password CLI {isWindows ? '' : "from 1Password's own repository"}
                   (<button class="text-accent-text hover:underline" onclick={() => void Browser.OpenURL('https://developer.1password.com/docs/cli/get-started/')}>how to install</button>).</li>
                 <li>In the 1Password app, turn on Settings → Developer → <span class="font-medium">Integrate with 1Password CLI</span>.</li>
                 <li>Come back here; the status updates when you open this page.</li>
@@ -951,6 +951,12 @@
               </p>
             {/if}
           {/if}
+          {#if isWindows}
+            <p class="mt-3 text-xs text-subtle">
+              For SSH keys kept in 1Password, turn on Settings → Developer → <span class="font-medium">Use the SSH agent</span> in the 1Password app. Windows' ssh, which
+              TuxShell runs, then finds them by itself.
+            </p>
+          {:else}
           <label class="{check} mt-4">
             <input
               type="checkbox"
@@ -974,6 +980,7 @@
             {:else if op.configUsesAgent}
               <p class="mt-2 text-xs text-subtle">Your ~/.ssh/config already uses the 1Password agent for some hosts; that keeps working either way.</p>
             {/if}
+          {/if}
           {/if}
         </section>
 
@@ -1033,13 +1040,13 @@
             />
             <span
               >Allow saving passwords on this computer<span class={hint}
-                >Passwords are stored encrypted in your system keyring (GNOME Keyring or KWallet) and unlocked when you log in to your desktop. Anyone using
+                >Passwords are stored encrypted in your system keyring ({keyringName}) and unlocked when you log in to your {isWindows || isMac ? 'computer' : 'desktop'}. Anyone using
                 your logged-in session can use them. They're never put in exports, logs or ssh's command line.</span
               ></span
             >
           </label>
           {#if !logins.status.available}
-            <p role="alert" class="mt-2 text-xs text-warning">No system keyring found. Install and unlock GNOME Keyring or KWallet to save passwords.</p>
+            <p role="alert" class="mt-2 text-xs text-warning">{isWindows || isMac ? `${keyringName} can't be used now, so passwords can't be saved.` : 'No system keyring found. Install and unlock GNOME Keyring or KWallet to save passwords.'}</p>
           {/if}
           {#if prefs.value.savePasswords}
             <p class="mt-3 text-xs text-muted">
@@ -1067,7 +1074,7 @@
             <p class="text-[13px] text-muted">Version <span class="font-mono text-fg">{VERSION}</span></p>
           </div>
         </div>
-        <p class="mt-4 text-[13px] text-muted">A free, open-source SSH connection manager for Linux.</p>
+        <p class="mt-4 text-[13px] text-muted">A free, open-source SSH connection manager for Linux, macOS and Windows.{isMac ? ' The macOS version is a beta.' : isWindows ? ' The Windows version is a beta.' : ''}</p>
         <p class="mt-1 text-xs text-subtle">© vgrigolaia · GPL-3.0-or-later</p>
 
         <div class="mt-5 flex flex-wrap gap-2">
@@ -1103,13 +1110,14 @@
                     Update with <span class="font-mono select-all">{updates.command}</span>.
                     <button class="ml-1 text-accent underline-offset-2 hover:underline" onclick={() => void Browser.OpenURL(updates.result!.url)}>What's new</button>
                   {:else}
-                    <button class="ml-1 text-accent underline-offset-2 hover:underline" onclick={() => void Browser.OpenURL(updates.result!.url)}>Download</button>
+                    <button class="ml-1 text-accent underline-offset-2 hover:underline" onclick={() => void Browser.OpenURL(updates.result!.url)}>{updates.steps ? 'Open the release page' : 'Download'}</button>
                   {/if}
                 {:else if updates.result}
                   <span class="text-success">You're up to date.</span>
                 {/if}
               </span>
             </div>
+            {#if updates.result?.newer && updates.steps}<p class="mt-2 max-w-prose text-xs leading-relaxed text-subtle">{updates.steps}</p>{/if}
             <label class="{check} mt-4">
               <input type="checkbox" class="mt-0.5 accent-accent" checked={prefs.value.updateCheck} onchange={(e) => prefs.setUpdateCheck(e.currentTarget.checked)} />
               <span>Check for updates at startup<span class={hint}>Asks GitHub for the latest release once when TuxShell starts. Nothing is downloaded or installed.{#if updates.tool} TuxShell came from its package repository, so <span class="font-mono">{updates.tool} upgrade</span> installs new releases.{/if}</span></span>

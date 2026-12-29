@@ -19,6 +19,11 @@ export interface CopyResult {
     "copied": string[] | null;
     "existing": string[] | null;
     "failed": string[] | null;
+
+    /**
+     * Skipped lists links in copied folders that this computer can't take (Windows).
+     */
+    "skipped": string[] | null;
 }
 
 /**

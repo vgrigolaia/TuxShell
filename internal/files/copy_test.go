@@ -3,9 +3,11 @@ package files
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -52,7 +54,7 @@ func TestCopyFilesAndFolders(t *testing.T) {
 		if err != nil || string(got) != "data:"+n {
 			t.Errorf("%q = %q, %v", n, got, err)
 		}
-		if info, _ := os.Stat(filepath.Join(to, n)); info == nil || info.Mode().Perm() != 0o640 {
+		if info, _ := os.Stat(filepath.Join(to, n)); info == nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
 			t.Errorf("%q mode = %v", n, info)
 		}
 	}
@@ -95,7 +97,7 @@ func TestCopyDropsSetID(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(filepath.Join(to, "tool"))
-	if err != nil || info.Mode()&os.ModeSetuid != 0 || info.Mode().Perm() != 0o755 {
+	if err != nil || info.Mode()&os.ModeSetuid != 0 || runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
 		t.Fatalf("copied mode = %v, %v", info.Mode(), err)
 	}
 }
@@ -104,7 +106,11 @@ func TestCopyDropsSetID(t *testing.T) {
 // marker line, so the output is still taken).
 type scriptRunner struct{ script string }
 
-func (r scriptRunner) Command(ctx context.Context, script string) *exec.Cmd {
+func (r scriptRunner) Run(ctx context.Context, script string, stdin io.Reader, stdout, stderr io.Writer) error {
+	return runCmd(r.command(ctx, script), stdin, stdout, stderr)
+}
+
+func (r scriptRunner) command(ctx context.Context, script string) *exec.Cmd {
 	first, _, _ := strings.Cut(script, "\n")
 	return exec.CommandContext(ctx, "sh", "-c", first+"\n"+r.script)
 }

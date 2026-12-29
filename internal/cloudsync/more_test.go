@@ -1,6 +1,8 @@
 package cloudsync
 
 import (
+	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -230,5 +232,33 @@ func TestTunnelWithoutHostIsLeftOut(t *testing.T) {
 	b.sync(t)
 	if len(b.tunnels(t)) != 1 {
 		t.Fatal("tunnel missing after a normal sync")
+	}
+}
+
+// Changes made together are all kept or none, and the file waits for the disk less often.
+func TestStateTogether(t *testing.T) {
+	s, err := OpenState(filepath.Join(t.TempDir(), "sync #1.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var mode string
+	if err := s.db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil || mode != "wal" {
+		t.Errorf("journal mode %q, %v", mode, err)
+	}
+	broken := errors.New("broken")
+	add := func(id string, after error) error {
+		return s.together(func(tx execer) error {
+			return errors.Join(putLink(tx, "v", mapping{ItemID: id, Kind: KindHost, LocalID: int64(len(id)), Version: 1}), after)
+		})
+	}
+	if err := add("a", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := add("bb", broken); !errors.Is(err, broken) {
+		t.Fatalf("err = %v", err)
+	}
+	if list, err := s.vault("v").all(KindHost); err != nil || len(list) != 1 || list[0].ItemID != "a" {
+		t.Errorf("links %+v, %v", list, err)
 	}
 }

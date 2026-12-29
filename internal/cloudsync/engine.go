@@ -347,6 +347,8 @@ func (e *Engine) pull(ctx context.Context) error {
 	}
 	all := make([]change, 0, len(byID))
 	e.held, e.damaged = map[string]bool{}, 0
+	served := make([]e2e.HeadEntry, 0, len(byID))
+	var hold []RemoteItem
 	for _, it := range byID {
 		c := change{it: it}
 		c.env, c.author, err = e.open(it)
@@ -356,9 +358,7 @@ func (e *Engine) pull(ctx context.Context) error {
 			return fmt.Errorf("item %s: %w: %w", it.ID, ErrServerData, err)
 		}
 		raw, _ := b64.DecodeString(it.Data) // decoded fine in open
-		if err := e.State.putRemote(v.ID, entryOf(it.ID, it.Version, it.KeyGen, raw)); err != nil {
-			return err
-		}
+		served = append(served, entryOf(it.ID, it.Version, it.KeyGen, raw))
 		if notWriter || damaged {
 			// Left by someone who was removed, or by someone this computer's log doesn't know yet, or a forgery.
 			if v, ok := e.links().versionOf(it.ID); !ok || v < it.Version {
@@ -366,9 +366,7 @@ func (e *Engine) pull(ctx context.Context) error {
 				if damaged {
 					e.damaged++
 				}
-				if err := e.links().setPending(it); err != nil {
-					return err
-				}
+				hold = append(hold, it)
 			}
 			continue
 		}
@@ -377,6 +375,22 @@ func (e *Engine) pull(ctx context.Context) error {
 			c.order = len(kinds) + 1 // deletions last
 		}
 		all = append(all, c)
+	}
+	err = e.State.together(func(tx execer) error {
+		for _, r := range served {
+			if err := putRemote(tx, v.ID, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, it := range hold {
+		if err := e.links().setPending(it); err != nil {
+			return err
+		}
 	}
 	sort.SliceStable(all, func(i, j int) bool {
 		if all[i].order != all[j].order {
@@ -671,7 +685,7 @@ func (e *Engine) send(ctx context.Context, writes []pendingWrite) error {
 			if err != nil {
 				return err
 			}
-			if err := e.saved(w, ver); err != nil {
+			if err := e.saved(sentWrite{w, ver}); err != nil {
 				return err
 			}
 			writes = writes[1:]
@@ -694,13 +708,12 @@ func (e *Engine) send(ctx context.Context, writes []pendingWrite) error {
 		if err != nil {
 			return err
 		}
-		var failed error
+		var failed, unknown error
+		var in []sentWrite
 		for i, res := range results {
 			switch res.Error {
 			case "":
-				if err := e.saved(writes[i], res.Version); err != nil {
-					return err
-				}
+				in = append(in, sentWrite{writes[i], res.Version})
 			case "vault_full":
 				failed = &APIError{Status: 413, Code: res.Error}
 			case "version_conflict":
@@ -708,8 +721,11 @@ func (e *Engine) send(ctx context.Context, writes []pendingWrite) error {
 					failed = &APIError{Status: 409, Code: res.Error}
 				}
 			default:
-				return fmt.Errorf("%w: unknown write error %q", ErrServerData, res.Error)
+				unknown = fmt.Errorf("%w: unknown write error %q", ErrServerData, res.Error)
 			}
+		}
+		if err := errors.Join(e.saved(in...), unknown); err != nil {
+			return err
 		}
 		if failed != nil {
 			return failed
@@ -719,21 +735,37 @@ func (e *Engine) send(ctx context.Context, writes []pendingWrite) error {
 	return nil
 }
 
-// saved records a write that went in.
-func (e *Engine) saved(w pendingWrite, version uint64) error {
+// sentWrite is a write the server took, with the version it has there.
+type sentWrite struct {
+	pendingWrite
+	version uint64
+}
+
+// saved records writes that went in.
+func (e *Engine) saved(in ...sentWrite) error {
+	if len(in) == 0 {
+		return nil
+	}
 	e.wrote = true
-	e.Sent++
-	e.sent++
+	e.Sent += len(in)
+	e.sent += len(in)
 	e.toSend = max(e.toSend, e.sent)
 	e.progress(true, e.sent, e.toSend)
-	if err := e.State.putRemote(e.Vault.ID, entryOf(w.m.ItemID, version, e.Vault.KeyGen, w.sealed)); err != nil {
-		return err
-	}
-	if w.deleted {
-		return e.links().remove(w.m.ItemID)
-	}
-	w.m.Version, w.m.Hash = version, w.hash
-	return e.links().put(w.m)
+	return e.State.together(func(tx execer) error {
+		for _, w := range in {
+			err := putRemote(tx, e.Vault.ID, entryOf(w.m.ItemID, w.version, e.Vault.KeyGen, w.sealed))
+			if err == nil && w.deleted {
+				err = removeLink(tx, e.Vault.ID, w.m.ItemID)
+			} else if err == nil {
+				w.m.Version, w.m.Hash = w.version, w.hash
+				err = putLink(tx, e.Vault.ID, w.m)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (e *Engine) seal(kind, itemID string, version uint64, data []byte) ([]byte, error) {

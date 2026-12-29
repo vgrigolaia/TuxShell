@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -62,7 +63,7 @@ func TestTeamIDs(t *testing.T) {
 	if b := saveShared(t, s, testVault, 0, SharedHost{Name: "web", Hostname: "10.0.0.1"}); b == a {
 		t.Fatal("an id was used again: the new host would get the old one's saved password")
 	}
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v, %v", fi.Mode(), err)
 	}
 }

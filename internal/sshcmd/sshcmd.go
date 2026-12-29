@@ -10,11 +10,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 )
 
 // Args returns ssh's arguments (without the program name) for h.
@@ -98,6 +100,8 @@ type Resolver struct {
 	Teams *hosts.TeamStore
 	// ControlDir holds ControlMaster sockets; empty disables connection sharing.
 	ControlDir string
+	// Shells keeps the file panel's logins open where ssh can't share a connection (CanShare); else nil.
+	Shells *Shells
 	// RemoteCommand, when set, returns a command for interactive sessions to
 	// run on the server (from the host's terminal profile), or "".
 	RemoteCommand func(h hosts.Host) string
@@ -124,7 +128,7 @@ func (r Resolver) env(ssh string, args []string) []string {
 // whether the user's config sets IdentityAgent for this connection. If ssh
 // can't say, the config is left in charge.
 func configPicksAgent(ssh string, args []string) bool {
-	out, err := exec.Command(ssh, append([]string{"-G"}, args...)...).Output()
+	out, err := platform.NoWindow(exec.Command(ssh, append([]string{"-G"}, args...)...)).Output()
 	if err != nil {
 		return true
 	}
@@ -207,11 +211,22 @@ func (r Resolver) HostRemote(id int64, user string) (Remote, error) {
 	if user != "" {
 		override = &user
 	}
+	target := ""
+	if r.Shells != nil && r.Shells.Auth != nil {
+		target = r.Shells.Auth.Target(id)
+	}
 	h, err := r.host(id, override)
 	if err != nil {
 		return Remote{}, err
 	}
-	return r.remote(h)
+	remote, err := r.remote(h)
+	if err == nil && r.Shells != nil {
+		remote.shells = r.Shells
+		if user == "" { // a saved password is for the host's own user
+			remote.hostID, remote.target = id, target
+		}
+	}
+	return remote, err
 }
 
 // DraftRemote returns a batch runner for host values that may not be saved
@@ -256,13 +271,30 @@ func (r Resolver) KeyTestRemote(id int64, user, target, keyFile string) (Remote,
 	if err != nil {
 		return Remote{}, err
 	}
-	var proxy []string
 	env := r.env(ssh, Args(h))
-	if h.ProxyJump != "" {
-		// A new login to the jump host may need a passphrase nobody can type
-		// here. Reach the server through the connection its terminal has
-		// open instead: the server connects to its own address.
-		p, err := r.throughMaster(ssh, h)
+	// A jump host may be named only by ~/.ssh/config. Left to ssh (or with
+	// -J) it gets -v too, and its answers would be read as the server's.
+	jump, saved := h.ProxyJump, h.ProxyJump != ""
+	if !saved {
+		jump = setting(ssh, "proxyjump", Args(h))
+	}
+	var proxy []string
+	if jump != "" {
+		p, err := "", error(nil)
+		if CanShare {
+			// A new login to the jump host may need a passphrase nobody can
+			// type here. Reach the server through the connection its terminal
+			// has open instead: the server connects to its own address.
+			p, err = r.throughMaster(ssh, h)
+		}
+		if !CanShare || (err != nil && !saved) {
+			// Log in to the jump host too, with its own key or the agent.
+			var ok bool
+			if p, ok = directProxyCommand(ssh, jump, "BatchMode=yes", "ConnectTimeout=10"); !ok {
+				return Remote{}, errors.New("can't test through this jump host: check how it is written")
+			}
+			err = nil
+		}
 		if err != nil {
 			return Remote{}, err
 		}
@@ -342,7 +374,7 @@ func (r Resolver) TunnelCommand(id int64, f Forward) (*exec.Cmd, error) {
 		return nil, err
 	}
 	args := append(tunnelOptions(), f[0], f[1])
-	return r.command(ssh, append(args, Args(h)...)...), nil
+	return platform.NoWindow(r.command(ssh, append(args, Args(h)...)...)), nil
 }
 
 // JumpTunnelCommand returns a forward-only ssh through jump, a ProxyJump
@@ -367,7 +399,7 @@ func (r Resolver) JumpTunnelCommand(jump string, f Forward) (*exec.Cmd, error) {
 		return nil, err
 	}
 	args := append(tunnelOptions(), f[0], f[1])
-	return r.command(ssh, append(args, Args(h)...)...), nil
+	return platform.NoWindow(r.command(ssh, append(args, Args(h)...)...)), nil
 }
 
 // ControlCommand asks the host's shared connection (an open terminal) to
@@ -399,7 +431,14 @@ func (r Resolver) ControlCommand(id int64, op string, f Forward) (*exec.Cmd, err
 // SharedPath returns the socket of the shared connection an ssh command from
 // this package makes or uses, or "" if it has none. Two saved hosts with the
 // same address share one, so this, not the host, tells connections apart.
+//
+// Where ssh can't share, it is the key of the host's Shells logins.
 func SharedPath(cmd *exec.Cmd) string {
+	for _, kv := range cmd.Env {
+		if key, ok := strings.CutPrefix(kv, EnvShared+"="); ok {
+			return key
+		}
+	}
 	path := ""
 	for _, a := range cmd.Args {
 		if v, ok := strings.CutPrefix(a, "ControlPath="); ok {
@@ -447,7 +486,7 @@ func (r Resolver) Endpoint(ctx context.Context, id int64) (Endpoint, error) {
 	if err != nil {
 		return Endpoint{}, err
 	}
-	out, err := exec.CommandContext(ctx, ssh, append([]string{"-G"}, Args(h)...)...).Output()
+	out, err := platform.NoWindow(exec.CommandContext(ctx, ssh, append([]string{"-G"}, Args(h)...)...)).Output()
 	if err != nil {
 		return Endpoint{}, fmt.Errorf("ssh -G: %w", err)
 	}
@@ -478,7 +517,9 @@ func (r Resolver) TargetRemote(target string) (Remote, error) {
 	if err != nil {
 		return Remote{}, err
 	}
-	return r.remote(h)
+	remote, err := r.remote(h)
+	remote.shells = r.Shells
+	return remote, err
 }
 
 func (r Resolver) session(h hosts.Host) (*exec.Cmd, error) {
@@ -524,6 +565,12 @@ func (r Resolver) session(h hosts.Host) (*exec.Cmd, error) {
 	} else if log != "" {
 		_ = os.Remove(log)
 	}
+	if r.Shells != nil {
+		if cmd.Env == nil {
+			cmd.Env = os.Environ()
+		}
+		cmd.Env = append(cmd.Env, EnvShared+"="+connectionKey(Args(h)))
+	}
 	return cmd, nil
 }
 
@@ -544,19 +591,26 @@ func (r Resolver) remote(h hosts.Host) (Remote, error) {
 		return Remote{}, err
 	}
 	args := append(batchOptions(r.ControlDir), Args(h)...)
-	return Remote{ssh: ssh, args: args, env: r.env(ssh, args)}, nil
+	return Remote{ssh: ssh, args: args, env: r.env(ssh, args), key: connectionKey(Args(h))}, nil
 }
 
 func sshPath() (string, error) {
-	ssh, err := exec.LookPath("ssh")
+	ssh, err := exec.LookPath(platform.SSHTool("ssh"))
 	if err != nil {
+		if runtime.GOOS == "windows" {
+			return "", fmt.Errorf("ssh not found; add OpenSSH Client in Windows Settings → System → Optional features: %w", err)
+		}
 		return "", fmt.Errorf("ssh not found; install openssh-clients: %w", err)
 	}
 	return ssh, nil
 }
 
 func expandHome(path string) string {
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+	rest, ok := strings.CutPrefix(path, "~/")
+	if !ok && runtime.GOOS == "windows" {
+		rest, ok = strings.CutPrefix(path, `~\`)
+	}
+	if ok {
 		if home, err := os.UserHomeDir(); err == nil {
 			return filepath.Join(home, rest)
 		}

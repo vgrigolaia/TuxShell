@@ -5,6 +5,7 @@ package secrets
 
 import (
 	"errors"
+	"runtime"
 	"strconv"
 
 	"github.com/zalando/go-keyring"
@@ -14,7 +15,17 @@ import (
 const keyringService = "TuxShell"
 
 // ErrUnavailable means there's no usable system keyring.
-var ErrUnavailable = errors.New("no system keyring found (GNOME Keyring or KWallet is needed to save passwords)")
+var ErrUnavailable = errors.New(unavailable())
+
+func unavailable() string {
+	switch runtime.GOOS {
+	case "windows":
+		return "Windows Credential Manager can't be used now, so passwords can't be saved"
+	case "darwin":
+		return "the Keychain can't be used now, so passwords can't be saved"
+	}
+	return "no system keyring found (GNOME Keyring or KWallet is needed to save passwords)"
+}
 
 // Keyring is the subset of go-keyring used, so tests can swap it.
 type Keyring interface {

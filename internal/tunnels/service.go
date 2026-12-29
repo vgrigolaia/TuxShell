@@ -5,16 +5,20 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"os/exec"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 	"github.com/vgrigolaia/tuxshell/internal/sshcmd"
 )
 
@@ -65,6 +69,7 @@ type Service struct {
 	store Store
 	cmds  Commands
 	emit  func()
+	auth  sshcmd.ShellAuth // see UseSavedPasswords
 
 	mu      sync.Mutex
 	running map[int64]*live
@@ -75,6 +80,10 @@ type Service struct {
 func NewService(store Store, cmds Commands, emit func()) *Service {
 	return &Service{store: store, cmds: cmds, emit: emit, running: map[int64]*live{}, failed: map[int64]string{}}
 }
+
+// UseSavedPasswords lets auth answer the tunnels' password prompts. For systems whose ssh can't share a terminal's
+// connection (Windows), where a host without a key couldn't tunnel otherwise. A function, so it isn't bound.
+func UseSavedPasswords(s *Service, auth sshcmd.ShellAuth) { s.auth = auth }
 
 // ServiceStartup watches shared forwards; Wails cancels ctx at shutdown.
 func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -158,7 +167,14 @@ func (s *Service) Start(id int64) error {
 	if s.isRunning(id) {
 		return nil
 	}
+	if err := checkPort(t.BindPort); err != nil {
+		return s.fail(id, explain(err.Error(), err))
+	}
 	f := forwardOf(t)
+	target := ""
+	if s.auth != nil {
+		target = s.auth.Target(t.HostID) // before the command is built
+	}
 	cmd, err := s.cmds.TunnelCommand(t.HostID, f)
 	var changed *hosts.TargetChangedError
 	if errors.As(err, &changed) {
@@ -170,16 +186,29 @@ func (s *Service) Start(id int64) error {
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
+	started, end := func(int) {}, func() {}
+	if s.auth != nil {
+		started, end = sshcmd.Quiet(cmd, s.auth, t.HostID, target)
+	}
 	if err := cmd.Start(); err != nil {
+		end()
 		return s.fail(id, err.Error())
 	}
+	started(cmd.Process.Pid)
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	go func() {
+		err := cmd.Wait()
+		end()
+		done <- err
+	}()
 
 	select {
 	case err := <-done:
 		msg := explain(stderr.String(), err)
-		if strings.Contains(stderr.String(), "Permission denied") {
+		if refused(stderr.String()) {
+			if s.auth != nil {
+				return s.fail(id, "The login was refused. Save the host's password in TuxShell, or use a key")
+			}
 			cancel, ok := s.shared(t.HostID, f)
 			if !ok {
 				return s.fail(id, msg)
@@ -262,7 +291,7 @@ func (s *Service) Stop(id int64) {
 		return
 	}
 	if l.cmd != nil {
-		_ = l.cmd.Process.Signal(syscall.SIGTERM)
+		_ = platform.Terminate(l.cmd.Process)
 	} else {
 		_ = l.cancel.Run()
 	}
@@ -367,9 +396,29 @@ func (s *Service) watchShared(ctx context.Context) {
 	}
 }
 
+// checkPort finds a local port in use. Only Windows needs it: its ssh would listen there anyway, and connections would
+// go to either program. Elsewhere ssh reports it.
+func checkPort(port int) error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return fmt.Errorf("cannot listen to port: %w", err)
+	}
+	return ln.Close()
+}
+
+// refused reports whether the server refused the login. A local port ssh may not listen on is "Permission denied" too.
+func refused(stderr string) bool {
+	return strings.Contains(stderr, "Permission denied") && !strings.Contains(stderr, "cannot listen to port")
+}
+
 // explain turns ssh's stderr into one readable line.
 func explain(stderr string, err error) string {
 	switch {
+	case strings.Contains(stderr, "Permission denied") && !refused(stderr):
+		return "This computer doesn't allow listening on that local port: choose another one"
 	case strings.Contains(stderr, "Address already in use"), strings.Contains(stderr, "cannot listen to port"):
 		return "That local port is already in use"
 	case strings.Contains(stderr, "Permission denied"):

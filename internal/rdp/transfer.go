@@ -291,6 +291,7 @@ func saveUnder(dir, path, name string, body io.Reader) (string, error) {
 			_ = root.Remove(rel)
 			return "", err
 		}
+		platform.MarkDownloaded(filepath.Join(dir, rel))
 		return filepath.Join(dir, rel), nil
 	}
 	return "", errors.New("too many files with this name")

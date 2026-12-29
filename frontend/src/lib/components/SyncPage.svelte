@@ -5,6 +5,7 @@
   import { hostStore } from '../hosts.svelte'
   import { snippets } from '../snippets.svelte'
   import ForgotPassword from './ForgotPassword.svelte'
+  import { prefs } from '../settings.svelte'
   import Icon from './Icon.svelte'
   import TeamsSection from './TeamsSection.svelte'
   import WorkEmails from './WorkEmails.svelte'
@@ -534,8 +535,18 @@
         <ul class="mt-2 grid gap-1.5 text-sm">
           <li class="flex gap-2"><span class="text-success"><Icon name="check" size={16} /></span>Hosts, groups, jump hosts, 1Password and KeePassXC references</li>
           <li class="flex gap-2"><span class="text-success"><Icon name="check" size={16} /></span>Snippets, tunnels, saved layouts and the order of host groups</li>
-          <li class="flex gap-2 text-muted"><span class="text-subtle"><Icon name="x" size={16} /></span>Saved passwords, SSH keys, clipboard, recordings, history, and preferences such as theme and shortcuts</li>
+          {#if prefs.value.syncPreferences}
+            <li class="flex gap-2"><span class="text-success"><Icon name="check" size={16} /></span>Themes, fonts, terminal profiles and shortcuts (macOS keeps its own)</li>
+          {/if}
+          <li class="flex gap-2 text-muted"><span class="text-subtle"><Icon name="x" size={16} /></span>Saved passwords, SSH keys, clipboard, recordings, history, background images and settings of this computer, such as the window and app lock</li>
         </ul>
+        <label class="mt-3.5 flex items-start gap-2.5 border-t border-line pt-3.5 text-sm">
+          <input type="checkbox" class="mt-0.5 size-4 accent-accent" checked={prefs.value.syncPreferences} onchange={(e) => prefs.setSyncPreferences(e.currentTarget.checked)} />
+          <span>
+            <span class="block font-semibold">Sync preferences</span>
+            <span class="mt-0.5 block text-xs leading-relaxed text-muted">Turn it off to keep this computer's own look and shortcuts.</span>
+          </span>
+        </label>
       </section>
     </div>
   {/if}

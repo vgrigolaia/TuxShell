@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -59,7 +60,7 @@ func TestRemoveKeyWithSSHKeygen(t *testing.T) {
 		t.Fatalf("removeKey = %v, %v", found, err)
 	}
 	data, _ := os.ReadFile(kh)
-	if string(data) != other {
+	if strings.ReplaceAll(string(data), "\r\n", "\n") != other { // Windows' ssh-keygen ends lines with \r\n
 		t.Fatalf("known_hosts now %q", data)
 	}
 	if found, err := removeKey(context.Background(), "10.0.0.9", kh); err != nil || found {

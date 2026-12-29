@@ -64,7 +64,7 @@ type editor struct {
 }
 
 func newEditor() *editor {
-	return &editor{edits: map[string]*editSession{}, open: platform.Open, poll: time.Second}
+	return &editor{edits: map[string]*editSession{}, open: openToEdit, poll: time.Second}
 }
 
 // UseEvents makes s report saved edits through emit. It's a function rather
@@ -86,6 +86,14 @@ func editDir() (string, error) {
 		return "", err
 	}
 	return dir, os.Chmod(dir, 0o700)
+}
+
+// openToEdit opens a file in the default app for its type, or as text when that would run it (a .bat or .js on Windows).
+func openToEdit(path string) error {
+	if platform.Runs(path) {
+		return platform.OpenText(path)
+	}
+	return platform.Open(path)
 }
 
 // Edit copies a file to this computer and opens it in the default app for
@@ -123,6 +131,9 @@ func (s *Service) Edit(ctx context.Context, loc Location, file string) (Edit, er
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return Edit{}, err
+	}
+	if loc.Kind != "local" {
+		platform.MarkDownloaded(local)
 	}
 	info, err := os.Stat(local)
 	if err != nil {

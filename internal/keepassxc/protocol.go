@@ -7,10 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
-	"os"
-	"path/filepath"
-	"runtime"
+	"io"
 	"time"
 
 	"golang.org/x/crypto/nacl/box"
@@ -31,24 +28,15 @@ var (
 	ErrNoLogins      = errors.New("no KeePassXC entry has this URL")
 )
 
-// socketPaths lists where KeePassXC listens: since 2.7 under app/ in the
-// runtime folder (also for its Flatpak), before that in the runtime folder,
-// and in the temp folder without one (and on macOS).
-func socketPaths() []string {
-	var paths []string
-	if runtime.GOOS == "linux" {
-		if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
-			paths = append(paths,
-				filepath.Join(dir, "app", "org.keepassxc.KeePassXC", socketName),
-				filepath.Join(dir, socketName))
-		}
-	}
-	return append(paths, filepath.Join(os.TempDir(), socketName))
+// stream is the connection to KeePassXC: a Unix socket, or a named pipe on Windows.
+type stream interface {
+	io.ReadWriteCloser
+	SetDeadline(t time.Time) error
 }
 
 // conn is one conversation with KeePassXC.
 type conn struct {
-	c        net.Conn
+	c        stream
 	dec      *json.Decoder
 	pub, sec *[32]byte
 	host     *[32]byte
@@ -69,14 +57,7 @@ type reply struct {
 
 // dial connects and exchanges keys. ctx bounds the whole conversation.
 func dial(ctx context.Context) (*conn, error) {
-	var c net.Conn
-	var d net.Dialer
-	for _, p := range socketPaths() {
-		if cc, err := d.DialContext(ctx, "unix", p); err == nil {
-			c = cc
-			break
-		}
-	}
+	c := connect(ctx)
 	if c == nil {
 		return nil, ErrNotRunning
 	}
