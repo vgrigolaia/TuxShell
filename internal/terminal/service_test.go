@@ -365,7 +365,8 @@ func TestKeepsEnvironmentFromResolver(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec.waitExit(t)
-	if got := rec.output.String(); got != "/tmp/agent.sock xterm-256color" {
+	// Windows' console adds control codes around it.
+	if got := rec.output.String(); got != "/tmp/agent.sock xterm-256color" && (runtime.GOOS != "windows" || !strings.Contains(got, "/tmp/agent.sock xterm-256color")) {
 		t.Fatalf("output = %q", got)
 	}
 }
