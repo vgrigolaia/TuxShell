@@ -38,6 +38,9 @@ func OpenState(path string) (*State, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	// Each change waits for the disk once instead of several times. It stays on in the file; without it (another TuxShell
+	// has the file open right now) everything works, only slower.
+	_, _ = db.Exec(`PRAGMA journal_mode = WAL`)
 	_, err = db.Exec(`
 		CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 		-- Which local record is which item, per vault: the server picks what it serves, so an item id from one vault
@@ -266,15 +269,38 @@ func (s vaultState) all(kind string) ([]mapping, error) {
 	return out, rows.Err()
 }
 
-func (s vaultState) put(m mapping) error {
-	_, err := s.db.Exec(`INSERT INTO links (vault_id, item_id, kind, local_id, version, hash) VALUES (?, ?, ?, ?, ?, ?)
+func (s vaultState) put(m mapping) error { return putLink(s.db, s.id, m) }
+
+func (s vaultState) remove(itemID string) error { return removeLink(s.db, s.id, itemID) }
+
+// execer is the database, or a transaction in it.
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+// together makes f's changes in one transaction: every one alone waits for the disk, which is slow on Windows. f must
+// use only tx, the database has one connection.
+func (s *State) together(f func(tx execer) error) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	if err := f(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+func putLink(db execer, vaultID string, m mapping) error {
+	_, err := db.Exec(`INSERT INTO links (vault_id, item_id, kind, local_id, version, hash) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (vault_id, item_id) DO UPDATE SET kind = excluded.kind, local_id = excluded.local_id,
-		version = excluded.version, hash = excluded.hash`, s.id, m.ItemID, m.Kind, m.LocalID, m.Version, m.Hash)
+		version = excluded.version, hash = excluded.hash`, vaultID, m.ItemID, m.Kind, m.LocalID, m.Version, m.Hash)
 	return err
 }
 
-func (s vaultState) remove(itemID string) error {
-	_, err := s.db.Exec(`DELETE FROM links WHERE vault_id = ? AND item_id = ?`, s.id, itemID)
+func removeLink(db execer, vaultID, itemID string) error {
+	_, err := db.Exec(`DELETE FROM links WHERE vault_id = ? AND item_id = ?`, vaultID, itemID)
 	return err
 }
 
@@ -370,8 +396,8 @@ func (s *State) remoteReady(vaultID string) (bool, error) {
 func (s *State) setRemoteReady(vaultID string) error { return s.setMetaUint("remote:"+vaultID, 1) }
 
 // putRemote records an item as the server holds it, unless a newer version is already recorded.
-func (s *State) putRemote(vaultID string, e e2e.HeadEntry) error {
-	_, err := s.db.Exec(`INSERT INTO remote (vault_id, item_id, version, key_gen, data_hash) VALUES (?, ?, ?, ?, ?)
+func putRemote(db execer, vaultID string, e e2e.HeadEntry) error {
+	_, err := db.Exec(`INSERT INTO remote (vault_id, item_id, version, key_gen, data_hash) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (vault_id, item_id) DO UPDATE SET version = excluded.version, key_gen = excluded.key_gen,
 		data_hash = excluded.data_hash WHERE excluded.version >= remote.version`,
 		vaultID, e.ID, e.Version, e.KeyGen, e.DataHash[:])
