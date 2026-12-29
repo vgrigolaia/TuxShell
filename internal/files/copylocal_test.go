@@ -84,7 +84,7 @@ func TestNativeCopy(t *testing.T) {
 	}
 	for sn, src := range ends {
 		for dn, dst := range ends {
-			if sn == "script" && dn == "script" {
+			if dn == "script" && (sn == "script" || !gnuHost()) {
 				continue
 			}
 			t.Run(sn+" to "+dn, func(t *testing.T) {

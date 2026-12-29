@@ -34,8 +34,14 @@ var gnuTar = sync.OnceValue(func() bool {
 })
 
 // receivers are the ends a copy can arrive at: a server, and this computer as Windows does it.
+// receivers are the ends a copy can arrive at. The script needs a real chmod, which Git's shell
+// on Windows doesn't have; a server TuxShell copies to does.
 func receivers() map[string]side {
-	return map[string]side{"script": remote{shell{}}, "native": &native{}}
+	r := map[string]side{"native": &native{}}
+	if gnuHost() {
+		r["script"] = remote{shell{}}
+	}
+	return r
 }
 
 func TestCopyFilesAndFolders(t *testing.T) {
