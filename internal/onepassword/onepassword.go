@@ -69,20 +69,12 @@ type Client struct {
 	Path string
 }
 
-// candidates are checked when op isn't on PATH, as happens for apps started
-// from a desktop launcher or an AppImage.
-var candidates = []string{"/usr/bin/op", "/usr/local/bin/op", "/opt/homebrew/bin/op", "/opt/1Password/op"}
-
 // path finds op, on the host when TuxShell runs in a Flatpak.
 func (c Client) path() (string, error) {
 	if c.Path != "" {
 		return c.Path, nil
 	}
-	list := candidates
-	if home, err := os.UserHomeDir(); err == nil {
-		list = append(list, filepath.Join(home, ".local", "bin", "op"), filepath.Join(home, "bin", "op"))
-	}
-	p, err := platform.LookHostPath("op", list...)
+	p, err := platform.LookHostPath("op", candidates()...)
 	if err != nil {
 		return "", ErrNotInstalled
 	}

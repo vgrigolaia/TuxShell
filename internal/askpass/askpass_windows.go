@@ -7,6 +7,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 )
 
 // hideOrFail: never show a password being typed.
@@ -42,25 +44,7 @@ func peer(conn *net.UnixConn) (int, bool) {
 	}); err != nil || ctlErr != nil || pid == 0 {
 		return 0, false
 	}
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-	if err != nil {
-		return 0, false
-	}
-	defer func() { _ = windows.CloseHandle(h) }()
-	var token windows.Token
-	if windows.OpenProcessToken(h, windows.TOKEN_QUERY, &token) != nil {
-		return 0, false
-	}
-	defer func() { _ = token.Close() }()
-	theirs, err := token.GetTokenUser()
-	if err != nil {
-		return 0, false
-	}
-	ours, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return 0, false
-	}
-	return int(pid), theirs.User.Sid.Equals(ours.User.Sid)
+	return int(pid), platform.OurProcess(pid)
 }
 
 // parentPID returns a process's parent, or 0 if it can't. Windows keeps the number after the parent ended and may give

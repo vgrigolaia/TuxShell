@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isMac, keys } from '../platform'
+  import { isMac, isWindows, keys } from '../platform'
   import { onMount } from 'svelte'
   import { BUNDLED_FONT, DEFAULT_PROFILE, defaultPalette, limits, loginShells, prefs, systemFonts, type Palette, type Profile } from '../settings.svelte'
   import { ansiNames, paletteTheme, profileTheme, schemes, schemeTheme } from '../schemes'
@@ -940,7 +940,7 @@
             </p>
             {#if !op.version}
               <ol class="mt-2 list-decimal pl-5 text-xs leading-relaxed text-muted">
-                <li>Install the 1Password app and the 1Password CLI from 1Password's own repository
+                <li>Install the 1Password app and the 1Password CLI {isWindows ? '' : "from 1Password's own repository"}
                   (<button class="text-accent-text hover:underline" onclick={() => void Browser.OpenURL('https://developer.1password.com/docs/cli/get-started/')}>how to install</button>).</li>
                 <li>In the 1Password app, turn on Settings → Developer → <span class="font-medium">Integrate with 1Password CLI</span>.</li>
                 <li>Come back here; the status updates when you open this page.</li>
@@ -951,6 +951,12 @@
               </p>
             {/if}
           {/if}
+          {#if isWindows}
+            <p class="mt-3 text-xs text-subtle">
+              For SSH keys kept in 1Password, turn on Settings → Developer → <span class="font-medium">Use the SSH agent</span> in the 1Password app. Windows' ssh, which
+              TuxShell runs, then finds them by itself.
+            </p>
+          {:else}
           <label class="{check} mt-4">
             <input
               type="checkbox"
@@ -974,6 +980,7 @@
             {:else if op.configUsesAgent}
               <p class="mt-2 text-xs text-subtle">Your ~/.ssh/config already uses the 1Password agent for some hosts; that keeps working either way.</p>
             {/if}
+          {/if}
           {/if}
         </section>
 

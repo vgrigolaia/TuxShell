@@ -37,3 +37,23 @@ func onlyUs(dir string) error {
 	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
 }
+
+// OurProcess reports whether a running process belongs to this user.
+func OurProcess(pid uint32) bool {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	var token windows.Token
+	if windows.OpenProcessToken(h, windows.TOKEN_QUERY, &token) != nil {
+		return false
+	}
+	defer func() { _ = token.Close() }()
+	theirs, err := token.GetTokenUser()
+	if err != nil {
+		return false
+	}
+	ours, err := windows.GetCurrentProcessToken().GetTokenUser()
+	return err == nil && theirs.User.Sid.Equals(ours.User.Sid)
+}
