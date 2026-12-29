@@ -264,6 +264,13 @@ func TestOutputIsBatched(t *testing.T) {
 	defer mu.Unlock()
 	// "\n" becomes "\r\n" on a PTY. macOS adds some bytes of its own at exit
 	// (64 was too few once); what matters here is that nothing is lost.
+	if runtime.GOOS == "windows" {
+		// The pseudo console draws the output anew: other bytes, over a longer time.
+		if size < 588895 || events > 2000 {
+			t.Fatalf("%d bytes in %d events", size, events)
+		}
+		return
+	}
 	if want := 588895 + 100000; size < want || size > want+1024 {
 		t.Fatalf("got %d bytes, want %d", size, want)
 	}

@@ -100,6 +100,8 @@ type Resolver struct {
 	Teams *hosts.TeamStore
 	// ControlDir holds ControlMaster sockets; empty disables connection sharing.
 	ControlDir string
+	// Shells keeps the file panel's logins open where ssh can't share a connection (CanShare); else nil.
+	Shells *Shells
 	// RemoteCommand, when set, returns a command for interactive sessions to
 	// run on the server (from the host's terminal profile), or "".
 	RemoteCommand func(h hosts.Host) string
@@ -209,11 +211,22 @@ func (r Resolver) HostRemote(id int64, user string) (Remote, error) {
 	if user != "" {
 		override = &user
 	}
+	target := ""
+	if r.Shells != nil && r.Shells.Auth != nil {
+		target = r.Shells.Auth.Target(id)
+	}
 	h, err := r.host(id, override)
 	if err != nil {
 		return Remote{}, err
 	}
-	return r.remote(h)
+	remote, err := r.remote(h)
+	if err == nil && r.Shells != nil {
+		remote.shells = r.Shells
+		if user == "" { // a saved password is for the host's own user
+			remote.hostID, remote.target = id, target
+		}
+	}
+	return remote, err
 }
 
 // DraftRemote returns a batch runner for host values that may not be saved
@@ -401,7 +414,14 @@ func (r Resolver) ControlCommand(id int64, op string, f Forward) (*exec.Cmd, err
 // SharedPath returns the socket of the shared connection an ssh command from
 // this package makes or uses, or "" if it has none. Two saved hosts with the
 // same address share one, so this, not the host, tells connections apart.
+//
+// Where ssh can't share, it is the key of the host's Shells logins.
 func SharedPath(cmd *exec.Cmd) string {
+	for _, kv := range cmd.Env {
+		if key, ok := strings.CutPrefix(kv, EnvShared+"="); ok {
+			return key
+		}
+	}
 	path := ""
 	for _, a := range cmd.Args {
 		if v, ok := strings.CutPrefix(a, "ControlPath="); ok {
@@ -480,7 +500,9 @@ func (r Resolver) TargetRemote(target string) (Remote, error) {
 	if err != nil {
 		return Remote{}, err
 	}
-	return r.remote(h)
+	remote, err := r.remote(h)
+	remote.shells = r.Shells
+	return remote, err
 }
 
 func (r Resolver) session(h hosts.Host) (*exec.Cmd, error) {
@@ -526,6 +548,12 @@ func (r Resolver) session(h hosts.Host) (*exec.Cmd, error) {
 	} else if log != "" {
 		_ = os.Remove(log)
 	}
+	if r.Shells != nil {
+		if cmd.Env == nil {
+			cmd.Env = os.Environ()
+		}
+		cmd.Env = append(cmd.Env, EnvShared+"="+connectionKey(Args(h)))
+	}
 	return cmd, nil
 }
 
@@ -546,7 +574,7 @@ func (r Resolver) remote(h hosts.Host) (Remote, error) {
 		return Remote{}, err
 	}
 	args := append(batchOptions(r.ControlDir), Args(h)...)
-	return Remote{ssh: ssh, args: args, env: r.env(ssh, args)}, nil
+	return Remote{ssh: ssh, args: args, env: r.env(ssh, args), key: connectionKey(Args(h))}, nil
 }
 
 func sshPath() (string, error) {

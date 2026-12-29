@@ -82,6 +82,7 @@ type session struct {
 	id     string
 	hostID int64
 	target string // see Manager.Target
+	quiet  bool   // see Manager.BeginQuiet
 	pid    atomic.Int64
 	done   chan struct{}
 
@@ -173,12 +174,22 @@ func (s *Manager) Target(hostID int64) string {
 // with ssh's PID once it runs, and one to call when the session ends. target is
 // Target's answer from before ssh's command was built.
 func (s *Manager) Begin(sessionID string, hostID int64, target string) (env []string, started func(pid int), end func()) {
+	return s.begin(&session{id: sessionID, hostID: hostID, target: target})
+}
+
+// BeginQuiet is Begin for a connection in the background (the file panel's, where it has its own): a saved password or a
+// password manager may answer, but nobody is asked, and any other prompt is cancelled.
+func (s *Manager) BeginQuiet(hostID int64, target string) (env []string, started func(pid int), end func()) {
+	return s.begin(&session{hostID: hostID, target: target, quiet: true})
+}
+
+func (s *Manager) begin(sess *session) (env []string, started func(pid int), end func()) {
 	noop := func() {}
-	if s.server == nil || !s.takesPart(hostID) {
+	if s.server == nil || !s.takesPart(sess.hostID) {
 		return nil, func(int) {}, noop
 	}
 	token := randomID()
-	sess := &session{id: sessionID, hostID: hostID, target: target, done: make(chan struct{})}
+	sess.done = make(chan struct{})
 	s.mu.Lock()
 	s.sessions[token] = sess
 	s.mu.Unlock()
@@ -218,6 +229,9 @@ func (s *Manager) handle(req askpass.Request) askpass.Reply {
 	s.mu.Lock()
 	sess := s.sessions[req.Token]
 	s.mu.Unlock()
+	if sess != nil && sess.quiet {
+		tty = askpass.Reply{Action: askpass.ActionCancel} // it has no terminal
+	}
 	if sess == nil || !isPassword(req.Prompt) {
 		return tty
 	}
@@ -257,6 +271,9 @@ func (s *Manager) handle(req askpass.Request) askpass.Reply {
 			sess.setLast("saved")
 			return askpass.Reply{Action: askpass.ActionAnswer, Answer: pw}
 		}
+	}
+	if sess.quiet {
+		return tty
 	}
 	// A password remembered on the previous try was wrong: don't keep it.
 	if last == "typed+saved" {

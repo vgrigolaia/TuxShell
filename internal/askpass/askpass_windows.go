@@ -121,14 +121,18 @@ func openTTY() (in, out *os.File, err error) {
 	return in, out, nil
 }
 
-// noEcho hides typed text and returns a function that shows it again.
-func noEcho(fd int) (func(), error) {
+// lineInput prepares the console for typing a line, hidden unless echo is set, and returns a function that restores it.
+// ssh may have set the console to pass on single keys, where a line would never end.
+func lineInput(fd int, echo bool) (func(), error) {
 	h := windows.Handle(fd)
 	var old uint32
 	if err := windows.GetConsoleMode(h, &old); err != nil {
 		return nil, err
 	}
-	mode := old&^windows.ENABLE_ECHO_INPUT | windows.ENABLE_LINE_INPUT | windows.ENABLE_PROCESSED_INPUT
+	mode := old&^(windows.ENABLE_ECHO_INPUT|windows.ENABLE_VIRTUAL_TERMINAL_INPUT) | windows.ENABLE_LINE_INPUT | windows.ENABLE_PROCESSED_INPUT
+	if echo {
+		mode |= windows.ENABLE_ECHO_INPUT
+	}
 	if err := windows.SetConsoleMode(h, mode); err != nil {
 		return nil, err
 	}

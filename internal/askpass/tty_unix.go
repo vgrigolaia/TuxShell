@@ -31,8 +31,11 @@ func openTTY() (in, out *os.File, err error) {
 // gone reports whether no process has this id.
 func gone(pid int) bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }
 
-// noEcho turns off terminal echo and returns a function that restores it.
-func noEcho(fd int) (func(), error) {
+// lineInput prepares the terminal for typing a line, hidden unless echo is set, and returns a function that restores it.
+func lineInput(fd int, echo bool) (func(), error) {
+	if echo {
+		return func() {}, nil
+	}
 	old, err := unix.IoctlGetTermios(fd, ioctlGetTermios)
 	if err != nil {
 		return nil, err

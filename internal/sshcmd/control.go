@@ -30,7 +30,7 @@ const controlPersist = "60"
 // $XDG_RUNTIME_DIR/tuxshell, or /tmp/tuxshell-<uid> when that path is too
 // long for a socket. Fallback directories are verified to be ours.
 func ControlDir() (string, error) {
-	if !canShare {
+	if !CanShare {
 		return "", errors.New("this system's ssh can't share connections")
 	}
 	if rt := platform.RuntimeDir(); rt != "" {
@@ -169,6 +169,13 @@ type Remote struct {
 	ssh  string
 	args []string
 	env  []string
+
+	// shells keeps logins open for Run; nil where ssh shares connections itself.
+	shells *Shells
+	key    string // see connectionKey
+	// hostID and target are for Shells.Auth; 0 when no saved password may be used.
+	hostID int64
+	target string
 }
 
 // Command returns an ssh command that runs script on the remote host.

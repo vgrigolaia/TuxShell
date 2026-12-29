@@ -63,6 +63,8 @@ func TestWriteListLoadDelete(t *testing.T) {
 		t.Errorf("events = %v", kinds)
 	}
 
+	f.Close() // Windows doesn't delete open files
+
 	s := NewService(dir)
 	list, err := s.List()
 	if err != nil || len(list) != 1 || list[0].Name != name || list[0].Title != "pg-primary / prod" || list[0].Started == 0 {

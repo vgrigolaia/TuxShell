@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,7 +106,11 @@ func TestCopyDropsSetID(t *testing.T) {
 // marker line, so the output is still taken).
 type scriptRunner struct{ script string }
 
-func (r scriptRunner) Command(ctx context.Context, script string) *exec.Cmd {
+func (r scriptRunner) Run(ctx context.Context, script string, stdin io.Reader, stdout, stderr io.Writer) error {
+	return runCmd(r.command(ctx, script), stdin, stdout, stderr)
+}
+
+func (r scriptRunner) command(ctx context.Context, script string) *exec.Cmd {
 	first, _, _ := strings.Cut(script, "\n")
 	return exec.CommandContext(ctx, "sh", "-c", first+"\n"+r.script)
 }

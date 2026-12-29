@@ -234,8 +234,10 @@
   }
 
   const reload = () => open(listing?.path ?? '')
-  const join = (dir: string, name: string) => (dir === '/' ? `/${name}` : `${dir}/${name}`)
-  const parent = (dir: string) => dir.replace(/\/[^/]+\/?$/, '') || '/'
+  const join = (dir: string, name: string) => (dir.endsWith('/') ? dir + name : `${dir}/${name}`)
+  /** "/", or a drive on Windows ("C:/"). */
+  const isRoot = (dir: string) => /^([A-Za-z]:)?\/$/.test(dir)
+  const parent = (dir: string) => dir.replace(/\/[^/]+\/?$/, '').replace(/^([A-Za-z]:)$/, '$1/') || '/'
   const isDir = (e: Entry) => e.type === 'dir' || e.linkDir
 
   /** Runs a change, then shows its result and reloads the folder. */
@@ -531,7 +533,7 @@
       void open(pathInput.trim())
     }}
   >
-    <button type="button" class={iconBtn} aria-label="Parent folder" title="Parent folder" disabled={!listing || listing.path === '/'} onclick={() => listing && open(parent(listing.path))}>
+    <button type="button" class={iconBtn} aria-label="Parent folder" title="Parent folder" disabled={!listing || isRoot(listing.path)} onclick={() => listing && open(parent(listing.path))}>
       <Icon name="up" size={15} />
     </button>
     <label class="min-w-0 flex-1">

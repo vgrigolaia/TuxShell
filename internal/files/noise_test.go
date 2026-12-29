@@ -3,6 +3,7 @@ package files
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +14,11 @@ import (
 // noisyRunner is a server whose login files print text before every command.
 type noisyRunner struct{}
 
-func (noisyRunner) Command(ctx context.Context, script string) *exec.Cmd {
+func (r noisyRunner) Run(ctx context.Context, script string, stdin io.Reader, stdout, stderr io.Writer) error {
+	return runCmd(r.command(ctx, script), stdin, stdout, stderr)
+}
+
+func (noisyRunner) command(ctx context.Context, script string) *exec.Cmd {
 	return exec.CommandContext(ctx, "sh", "-c", "echo ok; printf 'Welcome\\n\\n'; "+script)
 }
 

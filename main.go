@@ -133,6 +133,9 @@ func main() {
 		}
 		return ""
 	}}
+	if !sshcmd.CanShare {
+		resolver.Shells = &sshcmd.Shells{}
+	}
 
 	var app *application.App
 	fileBrowser, recordDrop := files.NewService(resolver, func() ([]string, error) {
@@ -253,6 +256,10 @@ func main() {
 		log.Printf("saved passwords unavailable: %v", err)
 	}
 
+	if resolver.Shells != nil {
+		resolver.Shells.Auth = logins
+	}
+
 	// Remote desktops open in FreeRDP's own window; saved passwords come from
 	// the keyring like ssh's.
 	remoteDesktops := rdp.NewService(allHosts, resolver, rdpPasswords{hosts: allHosts, keyring: keyring, logins: logins, vault: vault,
@@ -302,6 +309,10 @@ func main() {
 	// unless a tunnel still rides on it.
 	terminal.SetRelease(terminals, sshcmd.SharedPath, func(path string) {
 		if tunnels.SharesConnection(forwards, path) {
+			return
+		}
+		if resolver.Shells != nil {
+			resolver.Shells.Close(path)
 			return
 		}
 		if cmd, err := sshcmd.CloseShared(path); err == nil {

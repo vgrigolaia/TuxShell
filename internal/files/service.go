@@ -169,7 +169,11 @@ func (s *Service) Chmod(ctx context.Context, loc Location, dir, name, mode strin
 func (s *Service) do(ctx context.Context, loc Location, dir string, fn func(context.Context, backend) error) error {
 	// Changes happen in a folder the panel listed, never relative to
 	// wherever the app or the ssh login happens to start.
-	if !strings.HasPrefix(dir, "/") || strings.ContainsRune(dir, 0) {
+	full := strings.HasPrefix(dir, "/")
+	if loc.Kind == "local" {
+		full = filepath.IsAbs(dir)
+	}
+	if !full || strings.ContainsRune(dir, 0) {
 		return errors.New("not a folder path")
 	}
 	b, err := s.backend(loc)
@@ -221,6 +225,9 @@ func (s *Service) OpenDownload(path string) error {
 	}
 	if err := s.downloaded(path); err != nil {
 		return err
+	}
+	if platform.Runs(path) {
+		return errors.New("this file is a program, so it isn't opened from here; use Show in folder")
 	}
 	return platform.Open(path)
 }

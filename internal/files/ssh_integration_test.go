@@ -3,6 +3,7 @@ package files
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +14,11 @@ import (
 // argsRunner runs scripts over a real ssh with fixed arguments.
 type argsRunner struct{ args []string }
 
-func (r argsRunner) Command(ctx context.Context, script string) *exec.Cmd {
+func (r argsRunner) Run(ctx context.Context, script string, stdin io.Reader, stdout, stderr io.Writer) error {
+	return runCmd(r.command(ctx, script), stdin, stdout, stderr)
+}
+
+func (r argsRunner) command(ctx context.Context, script string) *exec.Cmd {
 	return exec.CommandContext(ctx, "ssh", append(append([]string{}, r.args...), script)...)
 }
 

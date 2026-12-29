@@ -188,6 +188,7 @@ func TestListHomeRelative(t *testing.T) {
 	for kind, b := range backends() {
 		l, err := b.list(context.Background(), "~/my dir/it's")
 		want, _ := filepath.EvalSymlinks(filepath.Join(home, "my dir", "it's"))
+		want = filepath.ToSlash(want)
 		if err != nil || l.Path != want {
 			t.Errorf("%s: list ~/… = %q, %v; want %q", kind, l.Path, err, want)
 		}

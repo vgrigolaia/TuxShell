@@ -59,7 +59,8 @@ jobs:
           go test -v ./internal/... > test.log 2>&1
           status=$?
           grep -vE '^(=== |--- PASS|    --- PASS|PASS)' test.log
-          grep -E -- '--- FAIL|^FAIL|^panic:' test.log | head -40 |
+          # The lines a failed test printed, too: they come right before its result.
+          grep -E -B6 -- '^ *--- FAIL' test.log | grep -vE '=== |--- PASS|^--$' | cut -c1-1500 | head -40 |
             while IFS= read -r line; do echo "::error title=test::${line}"; done
           exit "$status"
 

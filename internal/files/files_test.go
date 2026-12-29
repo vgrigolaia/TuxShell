@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +20,11 @@ import (
 // remote login shell, so the real scripts and quoting are exercised.
 type shRunner struct{}
 
-func (shRunner) Command(ctx context.Context, script string) *exec.Cmd {
+func (r shRunner) Run(ctx context.Context, script string, stdin io.Reader, stdout, stderr io.Writer) error {
+	return runCmd(r.command(ctx, script), stdin, stdout, stderr)
+}
+
+func (shRunner) command(ctx context.Context, script string) *exec.Cmd {
 	return exec.CommandContext(ctx, "sh", "-c", script)
 }
 
@@ -211,7 +216,11 @@ type exitRunner struct {
 	stderr string
 }
 
-func (r exitRunner) Command(ctx context.Context, _ string) *exec.Cmd {
+func (r exitRunner) Run(ctx context.Context, script string, stdin io.Reader, stdout, stderr io.Writer) error {
+	return runCmd(r.command(ctx, script), stdin, stdout, stderr)
+}
+
+func (r exitRunner) command(ctx context.Context, _ string) *exec.Cmd {
 	return exec.CommandContext(ctx, "sh", "-c", `printf '%s\n' "$1" >&2; exit `+strconv.Itoa(r.code), "sh", r.stderr)
 }
 
@@ -229,6 +238,9 @@ func TestErrorMessagesAreClean(t *testing.T) {
 }
 
 func TestDownloadsDirNeverHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows says where Downloads is")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home) // Windows
@@ -240,5 +252,22 @@ func TestDownloadsDirNeverHome(t *testing.T) {
 	}
 	if dir != filepath.Join(home, "Downloads") {
 		t.Fatalf("downloads dir = %q, want %q", dir, filepath.Join(home, "Downloads"))
+	}
+}
+
+// runCmd runs a test runner's command like sshcmd.Remote.Run.
+func runCmd(cmd *exec.Cmd, stdin io.Reader, stdout, stderr io.Writer) error {
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	return cmd.Run()
+}
+
+func TestWindowsName(t *testing.T) {
+	for in, want := range map[string]string{
+		"app.log": "app.log", "a:b.txt": "a_b.txt", "nul": "_nul", "COM1.txt": "_COM1.txt", "console.log": "console.log",
+		"what?.txt": "what_.txt", "dots...": "dots", "..": "", "ქართული.txt": "ქართული.txt",
+	} {
+		if got := windowsName(in); got != want {
+			t.Errorf("windowsName(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

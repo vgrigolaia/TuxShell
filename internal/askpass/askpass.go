@@ -238,15 +238,15 @@ func readTTY(prompt string, echo bool) (string, error) {
 	if _, err := out.WriteString(prompt); err != nil {
 		return "", err
 	}
-	if !echo {
-		if restore, err := noEcho(int(in.Fd())); err == nil {
-			defer func() {
-				restore()
+	if restore, err := lineInput(int(in.Fd()), echo); err == nil {
+		defer func() {
+			restore()
+			if !echo {
 				_, _ = out.WriteString("\r\n")
-			}()
-		} else if hideOrFail {
-			return "", err
-		}
+			}
+		}()
+	} else if hideOrFail {
+		return "", err
 	}
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && line == "" {

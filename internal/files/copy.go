@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -52,13 +53,18 @@ const progressEvery = 250 * time.Millisecond
 // shell runs scripts on this computer, for copies to or from it.
 type shell struct{}
 
-func (shell) Command(ctx context.Context, script string) *exec.Cmd {
-	return exec.CommandContext(ctx, "sh", "-c", script)
+func (shell) Run(ctx context.Context, script string, stdin io.Reader, stdout, stderr io.Writer) error {
+	cmd := exec.CommandContext(ctx, "sh", "-c", script)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	return cmd.Run()
 }
 
 // scripts returns something that runs the copy scripts at loc.
 func (s *Service) scripts(loc Location) (remote, error) {
 	if loc.Kind == "local" {
+		if runtime.GOOS == "windows" {
+			return remote{}, errors.New("copying folders to or from this computer isn't ready on Windows yet; use Upload and Download")
+		}
 		return remote{shell{}}, nil
 	}
 	b, err := s.backend(loc)
@@ -83,6 +89,14 @@ func (s *Service) Copy(ctx context.Context, id string, from Location, fromDir st
 	res := CopyResult{Copied: []string{}, Existing: []string{}, Failed: []string{}}
 	if id == "" || len(id) > 64 {
 		return res, errors.New("bad copy id")
+	}
+	if runtime.GOOS == "windows" { // before the path check, which is for servers
+		for _, loc := range []Location{from, to} {
+			if loc.Kind == "local" {
+				_, err := s.scripts(loc)
+				return res, err
+			}
+		}
 	}
 	for _, d := range []string{fromDir, toDir} {
 		if !strings.HasPrefix(d, "/") || strings.ContainsRune(d, 0) {
