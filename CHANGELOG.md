@@ -5,6 +5,21 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- Windows (beta): TuxShell runs on 64-bit Windows 10 (1809 or newer) and Windows 11, with an installer that needs no
+  administrator. It uses the ssh that comes with Windows. What differs from Linux and macOS is in the README, under
+  *TuxShell on Windows*.
+
+### Changed
+
+- A link whose text hides its address shows the address first and opens in your browser when you agree.
+- Sync saves its bookkeeping in batches, so syncing many hosts is faster.
+
+### Fixed
+
+- The two lists in the app lock's options no longer overlap.
+
 ## [1.12.1] - 2026-12-28
 
 ### Added

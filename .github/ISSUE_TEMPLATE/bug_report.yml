@@ -26,6 +26,7 @@ body:
         - AppImage
         - Flatpak
         - macOS .dmg
+        - Windows installer
         - Built from source
     validations:
       required: true
@@ -33,7 +34,7 @@ body:
     id: system
     attributes:
       label: System
-      description: Distribution and version, desktop, Wayland or X11. On macOS, the macOS version and Apple silicon or Intel.
+      description: Distribution and version, desktop, Wayland or X11. On macOS, the macOS version and Apple silicon or Intel. On Windows, its version.
       placeholder: "Fedora 43, GNOME, Wayland"
     validations:
       required: true

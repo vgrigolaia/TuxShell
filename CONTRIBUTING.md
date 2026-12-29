@@ -6,7 +6,7 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
 Open an [issue](https://github.com/vgrigolaia/TuxShell/issues) with:
 
-- your TuxShell version (Preferences → About) and your Linux distribution or macOS version,
+- your TuxShell version (Preferences → About) and your Linux distribution, macOS or Windows version,
 - what you did, what you expected and what happened,
 - a screenshot if it's about the UI.
 
@@ -42,8 +42,8 @@ task test    # Go and frontend (Vitest) tests
 
 Both `task lint` and `task test` must pass. If gitleaks flags a fake secret in a test, end
 that line with a `// gitleaks:allow` comment. The [macOS workflow](.github/workflows/macos.yml)
-runs the tests on macOS and builds the `.dmg`; check it on your branch if you touch anything
-platform-specific.
+runs the tests on macOS and builds the `.dmg`, and the [Windows workflow](.github/workflows/windows.yml)
+runs them on Windows and builds the installer; check them if you touch anything platform-specific.
 
 Some ground rules for the code:
 
@@ -53,9 +53,10 @@ Some ground rules for the code:
 - **Secrets**: never log them, never send them to the frontend, and never write them anywhere
   except the system keyring. 1Password values are read with `op` when ssh asks for them and are
   never stored.
-- **Linux and macOS**: put what differs between them in `internal/platform` or in `_linux.go` /
-  `_darwin.go` files, and keep Linux's behaviour and file locations unchanged. In the frontend,
-  use `isMac`, `modKey` and `keys()` from `lib/platform.ts` for shortcuts and their labels.
+- **Linux, macOS and Windows**: a new feature should work on all three; say so in the pull request if
+  something can't. Put what differs between them in `internal/platform` or in `_linux.go`, `_darwin.go`,
+  `_unix.go` and `_windows.go` files, and keep Linux's behaviour and file locations unchanged. Windows' ssh
+  has no shared connections (`sshcmd.CanShare`). In the frontend, use `isMac`, `isWindows`, `modKey` and `keys()` from `lib/platform.ts` for shortcuts and their labels.
 - **UI**: use the theme tokens (no hard-coded colours), real buttons and labels, and an
   `aria-label` on icon-only buttons. Check both the dark and the light theme.
 - **Dependencies**: ask in the issue before adding one, and say why it's needed.
