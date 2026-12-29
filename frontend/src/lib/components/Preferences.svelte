@@ -1074,7 +1074,7 @@
             <p class="text-[13px] text-muted">Version <span class="font-mono text-fg">{VERSION}</span></p>
           </div>
         </div>
-        <p class="mt-4 text-[13px] text-muted">A free, open-source SSH connection manager for Linux.</p>
+        <p class="mt-4 text-[13px] text-muted">A free, open-source SSH connection manager for Linux, macOS and Windows.{isMac ? ' The macOS version is a beta.' : isWindows ? ' The Windows version is a beta.' : ''}</p>
         <p class="mt-1 text-xs text-subtle">© vgrigolaia · GPL-3.0-or-later</p>
 
         <div class="mt-5 flex flex-wrap gap-2">
@@ -1110,13 +1110,14 @@
                     Update with <span class="font-mono select-all">{updates.command}</span>.
                     <button class="ml-1 text-accent underline-offset-2 hover:underline" onclick={() => void Browser.OpenURL(updates.result!.url)}>What's new</button>
                   {:else}
-                    <button class="ml-1 text-accent underline-offset-2 hover:underline" onclick={() => void Browser.OpenURL(updates.result!.url)}>Download</button>
+                    <button class="ml-1 text-accent underline-offset-2 hover:underline" onclick={() => void Browser.OpenURL(updates.result!.url)}>{updates.steps ? 'Open the release page' : 'Download'}</button>
                   {/if}
                 {:else if updates.result}
                   <span class="text-success">You're up to date.</span>
                 {/if}
               </span>
             </div>
+            {#if updates.result?.newer && updates.steps}<p class="mt-2 max-w-prose text-xs leading-relaxed text-subtle">{updates.steps}</p>{/if}
             <label class="{check} mt-4">
               <input type="checkbox" class="mt-0.5 accent-accent" checked={prefs.value.updateCheck} onchange={(e) => prefs.setUpdateCheck(e.currentTarget.checked)} />
               <span>Check for updates at startup<span class={hint}>Asks GitHub for the latest release once when TuxShell starts. Nothing is downloaded or installed.{#if updates.tool} TuxShell came from its package repository, so <span class="font-mono">{updates.tool} upgrade</span> installs new releases.{/if}</span></span>

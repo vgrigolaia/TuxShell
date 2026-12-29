@@ -12,7 +12,7 @@
   const plain = 'h-8 rounded-[9px] border border-line px-3.5 text-[12.5px] font-medium hover:bg-raised disabled:opacity-50'
 
   const startups: { value: string; label: string }[] = [
-    { value: 'session', label: isMac ? 'The first time after the computer starts' : 'The first time after you log in to the computer' },
+    { value: 'session', label: isMac ? 'The first time after the computer starts' : 'Once after each computer login' },
     { value: 'always', label: 'Every time TuxShell opens' },
     { value: 'never', label: 'Never (only after it was locked)' },
   ]
@@ -95,13 +95,13 @@
 
 {#snippet optionFields()}
   <div class="grid gap-3 sm:grid-cols-2">
-    <label class="grid">
+    <label class="grid min-w-0 grid-cols-1">
       <span class={label}>Ask for the password when TuxShell opens</span>
       <select class={field} bind:value={opts.startup} onchange={() => (edited = true)}>
         {#each startups as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
       </select>
     </label>
-    <label class="grid">
+    <label class="grid min-w-0 grid-cols-1">
       <span class={label}>Lock when TuxShell isn't used</span>
       <select class={field} bind:value={opts.idleMinutes} onchange={() => (edited = true)}>
         {#each idles as i (i.value)}<option value={i.value}>{i.label}</option>{/each}
