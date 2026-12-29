@@ -5,7 +5,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"os/exec"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -162,6 +166,9 @@ func (s *Service) Start(id int64) error {
 	}
 	if s.isRunning(id) {
 		return nil
+	}
+	if err := checkPort(t.BindPort); err != nil {
+		return s.fail(id, explain(err.Error(), err))
 	}
 	f := forwardOf(t)
 	target := ""
@@ -387,6 +394,19 @@ func (s *Service) watchShared(ctx context.Context) {
 			s.emit()
 		}
 	}
+}
+
+// checkPort finds a local port in use. Only Windows needs it: its ssh would listen there anyway, and connections would
+// go to either program. Elsewhere ssh reports it.
+func checkPort(port int) error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return fmt.Errorf("cannot listen to port: %w", err)
+	}
+	return ln.Close()
 }
 
 // refused reports whether the server refused the login. A local port ssh may not listen on is "Permission denied" too.

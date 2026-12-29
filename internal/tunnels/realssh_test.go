@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -110,11 +111,19 @@ func TestRealSSHSavedPasswordTunnel(t *testing.T) {
 		"-o", "StrictHostKeyChecking=no", "--", "root@127.0.0.1"}}, func() {})
 
 	ended := make(chan struct{}, 1)
+	waitEnded := func() {
+		t.Helper()
+		select {
+		case <-ended:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the password session didn't end")
+		}
+	}
 	UseSavedPasswords(s, savedPassword{ended: ended})
 	if err := s.Start(1); err == nil || !strings.Contains(err.Error(), "Save the host's password") {
 		t.Fatalf("without a password: %v", err)
 	}
-	<-ended
+	waitEnded()
 
 	UseSavedPasswords(s, savedPassword{env: askpass.Env(exe, srv.Path(), "t"), ended: ended})
 	if err := s.Start(1); err != nil {
@@ -137,7 +146,9 @@ func TestRealSSHSavedPasswordTunnel(t *testing.T) {
 	if err := s.Start(2); err == nil || !strings.Contains(err.Error(), "local port") {
 		t.Errorf("port in use: %v", err)
 	}
-	<-ended
+	if runtime.GOOS != "windows" { // there ssh isn't started for it
+		waitEnded()
+	}
 
 	s.Stop(1)
 	select {
