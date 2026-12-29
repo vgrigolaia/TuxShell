@@ -78,12 +78,30 @@ jobs:
           if ($app.HasExited) { Write-Output "::error::TuxShell ended by itself with exit code $($app.ExitCode)"; exit 1 }
           Stop-Process $app
 
+      # Inno Setup is part of the runner's image.
+      - name: Build and check the installer
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          try {
+            $version = (Get-Content build\windows\info.json -Raw | ConvertFrom-Json).info.'0000'.ProductVersion
+            & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$version" build\windows\installer\tuxshell.iss
+            if ($LASTEXITCODE) { throw "ISCC failed with $LASTEXITCODE" }
+            build\windows\installer\test.ps1 -Setup "bin\TuxShell-$version-windows-x64-setup.exe" -Version $version
+          } catch {
+            Write-Output "::error title=installer::Installer failure: $_"
+            exit 1
+          }
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: TuxShell-windows-prototype
           path: |
             bin/TuxShell.exe
+            bin/TuxShell-*-setup.exe
             screenshot.png
             test.log
+            install.log
+            update.log
           if-no-files-found: warn
