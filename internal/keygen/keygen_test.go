@@ -29,9 +29,6 @@ func testService(t *testing.T) (*Service, string) {
 }
 
 func TestGenerateWithPassphrase(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("ssh-keygen needs a terminal; not ported yet")
-	}
 	s, dir := testService(t)
 	const pass = "correct horse battery" // gitleaks:allow
 	k, err := s.Generate(Request{Type: "ed25519", Name: "id_test", Comment: "me@test", Passphrase: pass})
@@ -61,9 +58,6 @@ func TestGenerateWithPassphrase(t *testing.T) {
 }
 
 func TestGenerateNoPassphrase(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("ssh-keygen needs a terminal; not ported yet")
-	}
 	s, dir := testService(t)
 	if _, err := s.Generate(Request{Type: "ed25519", Name: "plain"}); err != nil {
 		t.Fatal(err)
@@ -74,9 +68,6 @@ func TestGenerateNoPassphrase(t *testing.T) {
 }
 
 func TestGeneratePostQuantum(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("ssh-keygen needs a terminal; not ported yet")
-	}
 	s, _ := testService(t)
 	types, err := s.Types()
 	if err != nil {
@@ -143,9 +134,6 @@ func TestGenerateChecks(t *testing.T) {
 }
 
 func TestList(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("ssh-keygen needs a terminal; not ported yet")
-	}
 	s, dir := testService(t)
 	if keys, err := s.List(); err != nil || len(keys) != 0 {
 		t.Fatalf("missing folder: %v %v", keys, err)
@@ -202,9 +190,6 @@ func (r fakeRunner) Command(ctx context.Context, _ string) *exec.Cmd {
 }
 
 func TestAddToServer(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("ssh-keygen needs a terminal; not ported yet")
-	}
 	s, dir := testService(t)
 	fs := &fakeServers{}
 	s.servers = fs

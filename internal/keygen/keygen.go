@@ -15,14 +15,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/creack/pty"
-
 	"github.com/vgrigolaia/tuxshell/internal/applock"
+	"github.com/vgrigolaia/tuxshell/internal/console"
 	"github.com/vgrigolaia/tuxshell/internal/files"
 	"github.com/vgrigolaia/tuxshell/internal/platform"
 )
@@ -227,58 +227,67 @@ func (s *Service) Generate(r Request) (Key, error) {
 	return s.read(path)
 }
 
-// run starts ssh-keygen in a PTY, so it asks for the passphrase there (it
+// run starts ssh-keygen in a terminal of its own, so it asks for the passphrase there (it
 // reads it only from a terminal), and answers its prompts.
 func (s *Service) run(ctx context.Context, args []string, r Request) error {
-	cmd := exec.CommandContext(ctx, s.keygen, args...)
+	cmd := exec.Command(s.keygen, args...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	ptmx, err := pty.Start(cmd)
+	con, err := console.Start(cmd, 200, 24) // wide, so prompts don't wrap
 	if err != nil {
 		return fmt.Errorf("couldn't start ssh-keygen: %w", err)
 	}
-	defer func() { _ = ptmx.Close() }()
+	defer func() { _ = con.Close() }()
+	defer context.AfterFunc(ctx, func() { _ = con.HangUp() })()
 
 	var out bytes.Buffer
 	pass, pins, refused := 0, 0, false
 	buf := make([]byte, 4096)
 	for {
-		n, rerr := ptmx.Read(buf)
+		n, rerr := con.Read(buf)
 		out.Write(buf[:n])
-		text := out.String()
+		text := plain(out.String())
 		// Answer each prompt once; scanning all output handles prompts split
 		// across reads.
 		for c := len(passPrompt.FindAllStringIndex(text, -1)); pass < c; pass++ {
-			_, _ = io.WriteString(ptmx, r.Passphrase+"\n")
+			_, _ = io.WriteString(con, r.Passphrase+enter)
 		}
 		for c := len(pinPrompt.FindAllStringIndex(text, -1)); pins < c; pins++ {
 			if r.PIN == "" {
-				_ = cmd.Process.Kill()
+				_ = con.HangUp()
 				refused = true
 				break
 			}
-			_, _ = io.WriteString(ptmx, r.PIN+"\n")
+			_, _ = io.WriteString(con, r.PIN+enter)
 		}
 		if overwriteAsk.MatchString(text) && !refused {
-			_, _ = io.WriteString(ptmx, "n\n")
+			_, _ = io.WriteString(con, "n"+enter)
 			refused = true
 		}
 		if rerr != nil {
 			break // EIO once ssh-keygen exits
 		}
 	}
-	werr := cmd.Wait()
-	switch {
+	code := con.Wait()
+	switch text := plain(out.String()); {
 	case ctx.Err() != nil:
 		return errors.New("ssh-keygen took too long (for a security key: plug it in and touch it when it blinks)")
 	case pins > 0 && r.PIN == "":
 		return errors.New("your security key needs its PIN: enter it and try again")
-	case overwriteAsk.MatchString(out.String()):
+	case overwriteAsk.MatchString(text):
 		return ErrExists
-	case werr != nil:
-		return fmt.Errorf("ssh-keygen failed: %s", lastLine(out.String(), r))
+	case code != 0:
+		return fmt.Errorf("ssh-keygen failed: %s", lastLine(text, r))
 	}
 	return nil
 }
+
+// enter is what the Enter key sends; Windows programs don't take a line feed for it.
+var enter = map[bool]string{true: "\r", false: "\n"}[runtime.GOOS == "windows"]
+
+// escapes are terminal control sequences: Windows' pseudo console adds its own to every program's output.
+var escapes = regexp.MustCompile("\x1b(\\[[0-9;?]*[ -/]*[@-~]|\\][^\x07\x1b]*(\x07|\x1b\\\\))")
+
+func plain(s string) string { return escapes.ReplaceAllString(s, "") }
 
 // lastLine returns ssh-keygen's last meaningful output line, for errors. It
 // can't contain the passphrase (ssh-keygen turns echo off) but is checked anyway.

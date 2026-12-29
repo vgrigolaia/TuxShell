@@ -38,9 +38,6 @@ type fixture struct {
 }
 
 func setup(t *testing.T) *fixture {
-	if runtime.GOOS == "windows" {
-		t.Skip("the password helper is not ported yet")
-	}
 	t.Helper()
 	store, err := hosts.Open(filepath.Join(t.TempDir(), "hosts.db"))
 	if err != nil {
@@ -316,7 +313,11 @@ func TestNoRefNoSavingStaysInTerminal(t *testing.T) {
 // t.TempDir() is longer than its 104-byte socket path limit.
 func socketDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "ts-")
+	base := "/tmp"
+	if runtime.GOOS == "windows" {
+		base = ""
+	}
+	dir, err := os.MkdirTemp(base, "ts-")
 	if err != nil {
 		t.Fatal(err)
 	}

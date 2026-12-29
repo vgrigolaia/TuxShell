@@ -240,9 +240,16 @@ func main() {
 	store.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
 	prefs.OnChange = func() { cloudsync.LocalChanged(cloudSync) }
 	hostio.UsePasswords(hostFiles, func() bool { return prefs.Get().Settings.SavePasswords }, func(id int64, password string) error { return logins.SavePassword(id, password, "") })
-	if exe, err := os.Executable(); err != nil || controlDir == "" {
+	socketDir := controlDir
+	if runtime.GOOS == "windows" { // no shared connections, so no folder for them
+		if socketDir, err = platform.PrivateDir(); err != nil {
+			log.Printf("private folder: %v", err)
+			socketDir = ""
+		}
+	}
+	if exe, err := os.Executable(); err != nil || socketDir == "" {
 		log.Printf("saved passwords unavailable: no executable path or private socket directory")
-	} else if err := logins.Start(controlDir, exe); err != nil {
+	} else if err := logins.Start(socketDir, exe); err != nil {
 		log.Printf("saved passwords unavailable: %v", err)
 	}
 

@@ -1,4 +1,4 @@
-package terminal
+package console
 
 import (
 	"errors"
@@ -31,7 +31,8 @@ type winConsole struct {
 	code   int
 }
 
-func startConsole(cmd *exec.Cmd, cols, rows int) (_ console, err error) {
+// Start runs cmd in a new terminal. cmd itself is only read: cmd.Process stays nil, and its context is ignored.
+func Start(cmd *exec.Cmd, cols, rows int) (_ Console, err error) {
 	if cmd.Err != nil {
 		return nil, cmd.Err
 	}
@@ -42,7 +43,7 @@ func startConsole(cmd *exec.Cmd, cols, rows int) (_ console, err error) {
 
 	// The console reads inRead and writes outWrite; the others are ours.
 	var inRead, inWrite, outRead, outWrite, pc windows.Handle
-	fail := func(what string, err error) (console, error) {
+	fail := func(what string, err error) (Console, error) {
 		if pc != 0 {
 			windows.ClosePseudoConsole(pc)
 		}
@@ -144,7 +145,7 @@ func (c *winConsole) closeConsole() {
 func (c *winConsole) Read(p []byte) (int, error)  { return c.out.Read(p) }
 func (c *winConsole) Write(p []byte) (int, error) { return c.in.Write(p) }
 
-func (c *winConsole) resize(cols, rows int) error {
+func (c *winConsole) Resize(cols, rows int) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -153,14 +154,14 @@ func (c *winConsole) resize(cols, rows int) error {
 	return windows.ResizePseudoConsole(c.pc, coord(cols, rows))
 }
 
-func (c *winConsole) pid() int { return c.id }
+func (c *winConsole) PID() int { return c.id }
 
-func (c *winConsole) wait() int {
+func (c *winConsole) Wait() int {
 	<-c.exited
 	return c.code
 }
 
-func (c *winConsole) hangUp() error {
+func (c *winConsole) HangUp() error {
 	go func() {
 		c.closeConsole() // tells the programs in it that their window closed
 		select {
@@ -177,7 +178,7 @@ func (c *winConsole) hangUp() error {
 }
 
 // foreground isn't known on Windows.
-func (c *winConsole) foreground() []string { return nil }
+func (c *winConsole) Foreground() []string { return nil }
 
 // Close frees what is left, after wait.
 func (c *winConsole) Close() error {

@@ -4,13 +4,29 @@ package askpass
 
 import (
 	"errors"
+	"os"
 	"syscall"
 
 	"golang.org/x/sys/unix"
 )
 
-// supported: ssh's prompts can be answered through the helper here.
-const supported = true
+// hideOrFail: without a way to hide it, a password is still asked for, as before.
+const hideOrFail = false
+
+// restrict makes the socket usable by this user only.
+func restrict(path string) error { return os.Chmod(path, 0o600) }
+
+// openTTY opens the controlling terminal for reading and writing.
+func openTTY() (in, out *os.File, err error) {
+	if out, err = os.OpenFile("/dev/tty", os.O_WRONLY, 0); err != nil {
+		return nil, nil, err
+	}
+	if in, err = os.OpenFile("/dev/tty", os.O_RDWR, 0); err != nil {
+		out.Close()
+		return nil, nil, err
+	}
+	return in, out, nil
+}
 
 // gone reports whether no process has this id.
 func gone(pid int) bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }

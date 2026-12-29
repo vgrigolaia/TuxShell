@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/vgrigolaia/tuxshell/internal/applock"
+	"github.com/vgrigolaia/tuxshell/internal/console"
 	"github.com/vgrigolaia/tuxshell/internal/platform"
 	"github.com/vgrigolaia/tuxshell/internal/recordings"
 	"github.com/vgrigolaia/tuxshell/internal/sshcmd"
@@ -101,7 +102,7 @@ type visit struct {
 func (v visit) remote() bool { return v.hostID != 0 || v.target != "" }
 
 type session struct {
-	con console
+	con console.Console
 	// hungUp is set once the session was asked to close.
 	hungUp bool
 	end    func()
@@ -301,7 +302,7 @@ func (s *Service) start(cmd *exec.Cmd, cols, rows int, v visit, loginTarget stri
 		env, started, end = s.auth.Begin(id, hostID, loginTarget)
 		cmd.Env = append(cmd.Env, env...)
 	}
-	con, err := startConsole(cmd, cols, rows)
+	con, err := console.Start(cmd, cols, rows)
 	if err != nil {
 		end()
 		s.leaveConn(conn)
@@ -310,7 +311,7 @@ func (s *Service) start(cmd *exec.Cmd, cols, rows int, v visit, loginTarget stri
 		}
 		return "", fmt.Errorf("start %s: %w", cmd.Path, err)
 	}
-	started(con.pid())
+	started(con.PID())
 	var visited func(code int)
 	if s.history != nil && (v.hostID != 0 || v.target != "") {
 		visited = s.history.Begin(v.hostID, v.user, v.target)
@@ -326,7 +327,7 @@ func (s *Service) start(cmd *exec.Cmd, cols, rows int, v visit, loginTarget stri
 }
 
 // pump forwards PTY output until the process exits, then reports the exit code.
-func (s *Service) pump(id string, cmd *exec.Cmd, con console, echo *echoTimer, out *batcher) {
+func (s *Service) pump(id string, cmd *exec.Cmd, con console.Console, echo *echoTimer, out *batcher) {
 	sent := make(chan struct{})
 	go func() {
 		out.run(func(data []byte) {
@@ -348,7 +349,7 @@ func (s *Service) pump(id string, cmd *exec.Cmd, con console, echo *echoTimer, o
 			break
 		}
 	}
-	code := con.wait()
+	code := con.Wait()
 	if log := sshcmd.JumpLog(cmd); log != "" {
 		// 255 is ssh's own failure; other codes are the remote shell's.
 		if code == 255 {
@@ -447,7 +448,7 @@ func (s *Service) Resize(id string, cols, rows int) error {
 	if w != nil {
 		_ = w.Resize(cols, rows)
 	}
-	return sess.con.resize(cols, rows)
+	return sess.con.Resize(cols, rows)
 }
 
 // Close hangs up a session. The exit event follows once the process is gone.
@@ -489,7 +490,7 @@ func (s *Service) CloseAll() {
 // hangUp signals a session; callers hold s.mu.
 func (s *Service) hangUp(sess *session) error {
 	sess.hungUp = true
-	return sess.con.hangUp()
+	return sess.con.HangUp()
 }
 
 // ServiceShutdown hangs up every session when the app quits and closes their
