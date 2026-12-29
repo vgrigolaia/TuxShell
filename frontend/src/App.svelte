@@ -33,7 +33,7 @@
   import { tunnels } from './lib/tunnels.svelte'
   import { cloudSync } from './lib/cloudsync.svelte'
   import { snippets } from './lib/snippets.svelte'
-  import { asTeam, emptyHost, emptyTeamHost, errorMessage, hostStore, type Host } from './lib/hosts.svelte'
+  import { asksUser, asTeam, emptyHost, emptyTeamHost, errorMessage, hostStore, overSSH, sshHostId, type Host } from './lib/hosts.svelte'
   import { arrivals, changedHosts, sharing, teams } from './lib/teams.svelte'
   import { HOME, workspace, type Pane } from './lib/workspace.svelte'
   import Launchpad from './lib/components/Launchpad.svelte'
@@ -364,11 +364,11 @@
 
   function connect(host: Host) {
     if (host.protocol === 'rdp') void connectDesktop(host)
-    else open({ kind: 'host', hostId: host.id, askUser: !host.user }, host.name)
+    else open({ kind: 'host', hostId: host.id, askUser: asksUser(host) }, host.name)
   }
   function connectAs(host: Host) {
     if (host.protocol === 'rdp') void connectDesktop(host)
-    else open({ kind: 'host', hostId: host.id, askUser: true }, host.name)
+    else open({ kind: 'host', hostId: host.id, askUser: overSSH(host) }, host.name)
   }
 
   // Opens hosts as the panes of one new tab (quick connect's "Open all in split").
@@ -377,12 +377,12 @@
     const hosts = all.filter((h) => h.protocol !== 'rdp')
     if (!hosts.length) return
     const [first, ...rest] = hosts
-    workspace.openTab({ kind: 'host', hostId: first.id, askUser: !first.user }, first.name)
+    workspace.openTab({ kind: 'host', hostId: first.id, askUser: asksUser(first) }, first.name)
     const key = workspace.activeKey
     // Hosts from one group make a tab named after it, e.g. "PostgreSQL · prod".
     const groups = new Set(hosts.map((h) => h.group))
     if (groups.size === 1 && first.group) workspace.renameTab(key, first.group)
-    for (const h of rest) workspace.splitTab(key, { kind: 'host', hostId: h.id, askUser: !h.user }, h.name, 'row')
+    for (const h of rest) workspace.splitTab(key, { kind: 'host', hostId: h.id, askUser: asksUser(h) }, h.name, 'row')
     // Three or more tiles go in a grid: one wide on top over two, 2×2, or two rows.
     const tab = workspace.tabs.find((t) => t.key === key)
     if (tab && hosts.length > 2) workspace.setLayout(key, fromOrientation(tab.paneIds, 'grid'))
@@ -417,7 +417,8 @@
   // comes back, in the same folder, when you return. Local shells, remote desktops and Home browse this computer.
   function filesSource(pane: Pane | undefined): string {
     const s = pane?.source
-    if (s?.kind === 'host') return `host:${s.hostId}`
+    const ssh = sshHostId(s)
+    if (ssh) return `host:${ssh}`
     if (s?.kind === 'target') return `target:${s.target}`
     return 'local'
   }

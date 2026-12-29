@@ -104,3 +104,27 @@ func TestJSONRejectsOtherFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestSerialRoundTrip(t *testing.T) {
+	want := hosts.Serial{Port: "/dev/ttyUSB0", Baud: 115200, DataBits: 7, Parity: "even", StopBits: 2}
+	list := []hosts.Host{{Name: "switch", Protocol: hosts.ProtocolSerial, Serial: want}}
+	for format, src := range map[string]string{FormatJSON: SourceJSON, FormatCSV: SourceCSV} {
+		data, err := encode(format, list, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := newService(t)
+		p, err := s.load(src, writeFile(t, "hosts."+format, string(data)))
+		if err != nil || len(p.Rows) != 1 {
+			t.Fatalf("%s: %+v, %v", format, p, err)
+		}
+		if r := p.Rows[0]; r.Error != "" || r.Host.Protocol != hosts.ProtocolSerial || r.Host.Serial != want {
+			t.Errorf("%s: got %+v (%s)", format, r.Host, r.Error)
+		}
+	}
+	// ssh can't open one, so it stays out of an ssh_config.
+	data, err := encode(FormatSSHConfig, list, time.Now())
+	if err != nil || strings.Contains(string(data), "switch") {
+		t.Errorf("ssh_config has the serial console: %q, %v", data, err)
+	}
+}

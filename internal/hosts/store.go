@@ -83,6 +83,7 @@ var migrations = []string{
 	`ALTER TABLE hosts ADD COLUMN rdp_cert TEXT NOT NULL DEFAULT ''`,
 	// Order inside a group, set by dragging; ties (and never-moved hosts) sort by name.
 	`ALTER TABLE hosts ADD COLUMN position INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE hosts ADD COLUMN serial TEXT NOT NULL DEFAULT '{}'`,
 }
 
 // DefaultPath returns hosts.db in the data folder ($XDG_DATA_HOME/tuxshell on Linux).
@@ -166,20 +167,21 @@ func migrate(db *sql.DB, migrations []string) error {
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
-const columns = `id, name, grp, alias, hostname, user, port, proxy_jump, identity_file, password_ref, tags, os, password_saved, profile, protocol, rdp, rdp_cert`
+const columns = `id, name, grp, alias, hostname, user, port, proxy_jump, identity_file, password_ref, tags, os, password_saved, profile, protocol, rdp, rdp_cert, serial`
 
 type scanner interface{ Scan(...any) error }
 
 func scanHost(row scanner) (Host, error) {
 	var h Host
-	var tags, rdp string
+	var tags, rdp, serial string
 	err := row.Scan(&h.ID, &h.Name, &h.Group, &h.Alias, &h.Hostname, &h.User, &h.Port,
-		&h.ProxyJump, &h.IdentityFile, &h.PasswordRef, &tags, &h.OS, &h.PasswordSaved, &h.Profile, &h.Protocol, &rdp, &h.RDPCert)
+		&h.ProxyJump, &h.IdentityFile, &h.PasswordRef, &tags, &h.OS, &h.PasswordSaved, &h.Profile, &h.Protocol, &rdp, &h.RDPCert, &serial)
 	if err != nil {
 		return h, err
 	}
 	h.RDP = DefaultRDP()
 	_ = json.Unmarshal([]byte(rdp), &h.RDP)
+	_ = json.Unmarshal([]byte(serial), &h.Serial)
 	if h.RDP.Folders == nil {
 		h.RDP.Folders = []Folder{}
 	}
@@ -224,20 +226,21 @@ func (s *Store) Save(h Host) (Host, error) {
 	}
 	tags, _ := json.Marshal(h.Tags)
 	rdp, _ := json.Marshal(h.RDP)
+	serial, _ := json.Marshal(h.Serial)
 	var err error
 	if h.ID == 0 {
 		var res sql.Result
-		res, err = s.db.Exec(`INSERT INTO hosts (name, grp, alias, hostname, user, port, proxy_jump, identity_file, password_ref, tags, os, profile, protocol, rdp)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			h.Name, h.Group, h.Alias, h.Hostname, h.User, h.Port, h.ProxyJump, h.IdentityFile, h.PasswordRef, string(tags), h.OS, h.Profile, h.Protocol, string(rdp))
+		res, err = s.db.Exec(`INSERT INTO hosts (name, grp, alias, hostname, user, port, proxy_jump, identity_file, password_ref, tags, os, profile, protocol, rdp, serial)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			h.Name, h.Group, h.Alias, h.Hostname, h.User, h.Port, h.ProxyJump, h.IdentityFile, h.PasswordRef, string(tags), h.OS, h.Profile, h.Protocol, string(rdp), string(serial))
 		if err == nil {
 			h.ID, err = res.LastInsertId()
 		}
 	} else {
 		var res sql.Result
 		res, err = s.db.Exec(`UPDATE hosts SET name = ?, grp = ?, alias = ?, hostname = ?, user = ?, port = ?,
-			proxy_jump = ?, identity_file = ?, password_ref = ?, tags = ?, os = ?, profile = ?, protocol = ?, rdp = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-			h.Name, h.Group, h.Alias, h.Hostname, h.User, h.Port, h.ProxyJump, h.IdentityFile, h.PasswordRef, string(tags), h.OS, h.Profile, h.Protocol, string(rdp), h.ID)
+			proxy_jump = ?, identity_file = ?, password_ref = ?, tags = ?, os = ?, profile = ?, protocol = ?, rdp = ?, serial = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+			h.Name, h.Group, h.Alias, h.Hostname, h.User, h.Port, h.ProxyJump, h.IdentityFile, h.PasswordRef, string(tags), h.OS, h.Profile, h.Protocol, string(rdp), string(serial), h.ID)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n == 0 {
 				return h, ErrNotFound

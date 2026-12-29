@@ -19,6 +19,7 @@ export type {
     Own,
     RDP,
     RemoteApp,
+    Serial,
     ShareHost,
     ShareOptions,
     SharePlan,

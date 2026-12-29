@@ -60,7 +60,7 @@ export interface Host {
     "profile": string;
 
     /**
-     * Protocol is "ssh" or "rdp" (a remote desktop, opened with FreeRDP).
+     * Protocol is "ssh", "rdp" (a remote desktop, opened with FreeRDP) or "serial" (a console on a serial port).
      */
     "protocol": string;
 
@@ -74,6 +74,11 @@ export interface Host {
      * "" before the first connection. Only Store.SetRDPCert changes it.
      */
     "rdpCert": string;
+
+    /**
+     * Serial holds the port and its settings (only when Protocol is "serial").
+     */
+    "serial"?: Serial;
 }
 
 /**
@@ -186,6 +191,26 @@ export interface RemoteApp {
      * Args are the program's command-line arguments (optional).
      */
     "args": string;
+}
+
+/**
+ * Serial holds a serial console's options. The zero value (SSH and RDP hosts) isn't written to JSON, so what those
+ * sync stays the same as before.
+ */
+export interface Serial {
+    /**
+     * Port is a device ("/dev/ttyUSB0", "COM3"), or "" for the USB adapter that is plugged in. Port names differ
+     * between computers, so "" is what also works after a sync.
+     */
+    "port": string;
+    "baud": number;
+    "dataBits": number;
+
+    /**
+     * Parity is "none", "odd" or "even".
+     */
+    "parity": string;
+    "stopBits": number;
 }
 
 /**
@@ -351,7 +376,7 @@ export interface TeamHost {
     "profile": string;
 
     /**
-     * Protocol is "ssh" or "rdp" (a remote desktop, opened with FreeRDP).
+     * Protocol is "ssh", "rdp" (a remote desktop, opened with FreeRDP) or "serial" (a console on a serial port).
      */
     "protocol": string;
 
@@ -365,6 +390,11 @@ export interface TeamHost {
      * "" before the first connection. Only Store.SetRDPCert changes it.
      */
     "rdpCert": string;
+
+    /**
+     * Serial holds the port and its settings (only when Protocol is "serial").
+     */
+    "serial"?: Serial;
     "vaultId": string;
 
     /**

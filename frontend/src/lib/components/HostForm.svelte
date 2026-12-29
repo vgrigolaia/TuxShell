@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { asTeam, defaultRDP, errorMessage, hostStore, type Host, type SaveError, type TeamHost } from '../hosts.svelte'
+  import { asTeam, defaultRDP, defaultSerial, errorMessage, hostStore, overSSH, type Host, type SaveError, type TeamHost } from '../hosts.svelte'
   import * as RDP from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/rdp/service'
+  import * as Serial from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/serial/service'
   import * as Status from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/status/service'
   import * as OSDetect from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/osdetect/service'
   import HostBadge from './HostBadge.svelte'
@@ -40,6 +41,7 @@
     sharedUser: '',
     user: asTeam(host)?.id ? asTeam(host)!.sharedUser : host.user,
     protocol: host.protocol || 'ssh',
+    serial: { ...defaultSerial(), ...host.serial },
     tags: [...(host.tags ?? [])],
     rdp: {
       ...defaultRDP(),
@@ -51,6 +53,7 @@
     },
   })
   const isRDP = $derived(draft.protocol === 'rdp')
+  const isSerial = $derived(draft.protocol === 'serial')
   const vault = $derived(draft.vaultId ? hostStore.vault(draft.vaultId) : undefined)
   const isTeam = $derived(!!draft.vaultId)
   // In a read-only vault only the settings of this computer can be changed.
@@ -59,12 +62,32 @@
   const loginUser = $derived((isTeam && draft.ownUser.trim()) || draft.user.trim())
   let generatingKey = $state(false)
 
-  function setProtocol(p: 'ssh' | 'rdp') {
+  function setProtocol(p: 'ssh' | 'rdp' | 'serial') {
     if (p === draft.protocol) return
     draft.protocol = p
+    error = null
+    tested = null
+    if (p === 'serial') void listPorts()
     // Move the port along with the default for the protocol.
     if (p === 'rdp' && (!draft.port || Number(draft.port) === 22)) draft.port = 3389
     if (p === 'ssh' && Number(draft.port) === 3389) draft.port = 22
+  }
+
+  // Serial ports of this computer, listed when the form shows a serial console.
+  const OTHER_PORT = '\u0000other'
+  const SPEEDS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]
+  let ports = $state<{ path: string; name: string; usb: boolean }[]>([])
+  let typingPort = $state(false)
+  async function listPorts() {
+    try {
+      ports = (await Serial.Ports()) ?? []
+    } catch (e) {
+      error = { message: errorMessage(e) }
+    }
+  }
+  function pickPort(value: string) {
+    typingPort = value === OTHER_PORT
+    if (!typingPort) draft.serial!.port = value
   }
 
   async function addFolder() {
@@ -104,7 +127,7 @@
   const peers = $derived<Host[]>(isTeam ? hostStore.team.filter((h) => h.vaultId === draft.vaultId) : hostStore.list)
   const jumpHosts = $derived(
     peers
-      .filter((h) => h.id !== draft.id && h.protocol !== 'rdp')
+      .filter((h) => h.id !== draft.id && overSSH(h))
       .map((h) => ({ name: h.name, address: h.hostname || h.alias }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   )
@@ -115,7 +138,7 @@
   function jumpChoice(value: string): string {
     const v = value.trim()
     if (!v) return ''
-    return peers.find((h) => h.id !== draft.id && h.protocol !== 'rdp' && h.name.toLowerCase() === v.toLowerCase())?.name ?? OTHER_JUMP
+    return peers.find((h) => h.id !== draft.id && overSSH(h) && h.name.toLowerCase() === v.toLowerCase())?.name ?? OTHER_JUMP
   }
   // svelte-ignore state_referenced_locally
   let jumpPick = $state(jumpChoice(host.proxyJump ?? ''))
@@ -130,6 +153,7 @@
 
   // New hosts start typing in Name; picking an existing host shouldn't steal focus.
   onMount(() => {
+    if (isSerial) void listPorts()
     if (isNew) nameInput.focus()
   })
 
@@ -229,14 +253,16 @@
     error = null
     draft.tags = tagText.split(',').map((t) => t.trim()).filter(Boolean)
     draft.port = Number(draft.port) || 0
+    draft.serial!.baud = Number(draft.serial!.baud) || 0
+    const newPassword = isSerial ? '' : password
     try {
       const saved: Host = isTeam ? await hostStore.saveTeam($state.snapshot(draft)) : await hostStore.save(plain())
-      if (password) {
+      if (newPassword) {
         try {
           const team = asTeam(saved)
           // With the target just saved: if a teammate changes the host meanwhile, Go refuses the password.
-          if (team) await Login.SetTeamPassword(saved.id, password, team.target)
-          else await Login.SetPassword(saved.id, password)
+          if (team) await Login.SetTeamPassword(saved.id, newPassword, team.target)
+          else await Login.SetPassword(saved.id, newPassword)
           password = ''
           passwordSaved = true
           changingPassword = false
@@ -317,7 +343,7 @@
       <div class="min-w-0 flex-1">
         <h2 class="truncate font-display text-lg font-bold">{isNew ? 'New host' : host.name}</h2>
         <p class="truncate text-xs text-subtle">
-          {isTeam ? `${vault?.name ?? 'Team vault'} · ${vault?.teamName ?? 'team'}` : draft.alias ? `from ~/.ssh/config · ${draft.alias}` : draft.group || (isNew ? (isRDP ? `Opens in its own window with ${isWindows ? 'Remote Desktop Connection' : 'FreeRDP'}` : 'Saved hosts connect with your ssh') : isRDP ? 'Remote desktop' : 'Saved host')}
+          {isTeam ? `${vault?.name ?? 'Team vault'} · ${vault?.teamName ?? 'team'}` : draft.alias ? `from ~/.ssh/config · ${draft.alias}` : draft.group || (isNew ? (isRDP ? `Opens in its own window with ${isWindows ? 'Remote Desktop Connection' : 'FreeRDP'}` : isSerial ? 'Opens in a tab over a console cable' : 'Saved hosts connect with your ssh') : isRDP ? 'Remote desktop' : isSerial ? 'Serial console' : 'Saved host')}
         </p>
       </div>
       <button type="button" class="grid size-7 place-items-center rounded-lg bg-hop text-muted hover:text-fg" aria-label="Close" onclick={onClose}>
@@ -541,13 +567,61 @@
         </details>
       {/snippet}
 
-      {#snippet addressFields()}
+      {#snippet serialFields()}
+        {@const s = draft.serial!}
+        <div class="col-span-3">
+          <div class="flex items-center justify-between">
+            <label class={label} for="host-serial.port">Port</label>
+            <button type="button" class="mb-1.5 text-xs text-accent-text hover:underline" onclick={listPorts}>Refresh</button>
+          </div>
+          <select id={typingPort ? 'host-serial-pick' : 'host-serial.port'} class={input} value={typingPort ? OTHER_PORT : s.port} onchange={(e) => pickPort(e.currentTarget.value)}
+            aria-label="Port" aria-invalid={!!fieldError('serial.port')} aria-describedby="host-serial.port-error host-serial-port-hint">
+            <option value="">The USB adapter that's plugged in</option>
+            {#each ports as p (p.path)}<option value={p.path}>{p.name ? `${p.path} · ${p.name}` : p.path}</option>{/each}
+            {#if s.port && !typingPort && !ports.some((p) => p.path === s.port)}<option value={s.port}>{s.port} (not plugged in)</option>{/if}
+            <option value={OTHER_PORT}>Another port…</option>
+          </select>
+          {#if typingPort}
+            <input id="host-serial.port" class="{input} mt-2 font-mono text-xs" bind:value={s.port} placeholder={isWindows ? 'COM3' : '/dev/ttyUSB0'} aria-label="Port name"
+              aria-invalid={!!fieldError('serial.port')} aria-describedby="host-serial.port-error" autocomplete="off" spellcheck="false" />
+          {/if}
+          {@render field('serial.port')}
+          <span id="host-serial-port-hint" class="mt-1 block text-[11.5px] text-subtle">
+            {#if s.port || typingPort}Only this port is used.{:else if ports.some((p) => p.usb)}Works whatever name the adapter gets.{:else}No USB adapter is plugged in now. You can still save this host.{/if}
+          </span>
+        </div>
+        <div class="col-span-3">
+          <label class={label} for="host-serial.baud">Speed (baud)</label>
+          <input id="host-serial.baud" class={input} inputmode="numeric" bind:value={s.baud} list="host-speeds"
+            aria-invalid={!!fieldError('serial.baud')} aria-describedby="host-serial.baud-error host-serial-baud-hint" autocomplete="off" />
+          <datalist id="host-speeds">{#each SPEEDS as b (b)}<option value={b}></option>{/each}</datalist>
+          {@render field('serial.baud')}
+          <span id="host-serial-baud-hint" class="mt-1 block text-[11.5px] text-subtle">Most switches and routers use 9600, some 115200. Unreadable text means the speed is wrong.</span>
+        </div>
+        <div>
+          <label class={label} for="host-serial.dataBits">Data bits</label>
+          <select id="host-serial.dataBits" class={input} bind:value={s.dataBits}><option value={8}>8</option><option value={7}>7</option></select>
+        </div>
+        <div>
+          <label class={label} for="host-serial.parity">Parity</label>
+          <select id="host-serial.parity" class={input} bind:value={s.parity}><option value="none">None</option><option value="odd">Odd</option><option value="even">Even</option></select>
+        </div>
+        <div>
+          <label class={label} for="host-serial.stopBits">Stop bits</label>
+          <select id="host-serial.stopBits" class={input} bind:value={s.stopBits}><option value={1}>1</option><option value={2}>2</option></select>
+        </div>
+      {/snippet}
+
+      {#snippet nameField()}
         <div class="col-span-3">
           <label class={label} for="host-name">Name</label>
-          <input id="host-name" class={input} bind:this={nameInput} bind:value={draft.name} placeholder="pg-primary"
+          <input id="host-name" class={input} bind:this={nameInput} bind:value={draft.name} placeholder={isSerial ? 'core-switch console' : 'pg-primary'}
             aria-invalid={!!fieldError('name')} aria-describedby="host-name-error" autocomplete="off" spellcheck="false" />
           {@render field('name')}
         </div>
+      {/snippet}
+
+      {#snippet addressFields()}
         <div class="col-span-2">
           <label class={label} for="host-hostname">Host</label>
           <input id="host-hostname" class={input} bind:value={draft.hostname} placeholder={draft.alias || '10.0.0.11'}
@@ -675,7 +749,7 @@
               <option value="">Not set</option>
               {#each Object.entries(OSES) as [value, o] (value)}<option {value}>{o.label}</option>{/each}
             </select>
-            {#if !isRDP}
+            {#if !isRDP && !isSerial}
               <button
                 type="button"
                 class="h-10 shrink-0 rounded-[11px] border border-strong px-3 text-xs font-semibold hover:bg-raised disabled:opacity-50"
@@ -747,7 +821,7 @@
       </fieldset>
       {/snippet}
 
-      {#if isNew && hostStore.writable.length}
+      {#if isNew && hostStore.writable.length && !isSerial}
         <div>
           <label class={label} for="host-vault">Save in</label>
           <select id="host-vault" class={input} value={draft.vaultId} onchange={(e) => setVault(e.currentTarget.value)}>
@@ -758,8 +832,8 @@
       {/if}
 
       {#if !isTeam}
-        <div class="grid grid-cols-2 gap-1 rounded-[13px] bg-ground p-1" role="radiogroup" aria-label="Connection type">
-          {#each [['ssh', 'SSH terminal', 'terminal'], ['rdp', 'Remote desktop', 'monitor']] as const as [p, name, icon] (p)}
+        <div class="grid grid-cols-3 gap-1 rounded-[13px] bg-ground p-1" role="radiogroup" aria-label="Connection type">
+          {#each [['ssh', 'SSH', 'terminal'], ['rdp', 'Desktop', 'monitor'], ['serial', 'Serial', 'plug']] as const as [p, name, icon] (p)}
             <button
               type="button"
               role="radio"
@@ -773,13 +847,18 @@
         </div>
 
         <div class="grid grid-cols-3 gap-2.5">
-          {@render addressFields()}
-          {@render userField()}
-          {@render domainField()}
-          {@render passwordField()}
-          {@render jumpField()}
+          {@render nameField()}
+          {#if isSerial}
+            {@render serialFields()}
+          {:else}
+            {@render addressFields()}
+            {@render userField()}
+            {@render domainField()}
+            {@render passwordField()}
+            {@render jumpField()}
+          {/if}
           {@render groupField()}
-          {@render keyField()}
+          {#if !isSerial}{@render keyField()}{/if}
           {@render tagAndOSFields()}
           {@render profileField()}
         </div>
@@ -789,7 +868,7 @@
           {@render rdpGateway('all')}
           {@render rdpApp()}
         {/if}
-        {@render passwordManager()}
+        {#if !isSerial}{@render passwordManager()}{/if}
       {:else}
         <section class="flex flex-col gap-[18px]" aria-labelledby="host-shared-title">
           <div>
@@ -818,6 +897,7 @@
               {/each}
             </div>
             <div class="grid grid-cols-3 gap-2.5">
+              {@render nameField()}
               {@render addressFields()}
               {@render userField()}
               {@render domainField()}
@@ -878,7 +958,7 @@
         <button type="submit" disabled={saving} class="rounded-lg px-2.5 py-1 font-semibold text-accent-text hover:bg-raised disabled:opacity-60">Save</button>
       </div>
       <div class="flex gap-2.5">
-        {#if !isRDP}
+        {#if !isRDP && !isSerial}
           <button type="button" disabled={testing} class="h-11 flex-1 rounded-[13px] border border-strong bg-panel text-sm font-semibold hover:bg-raised disabled:opacity-60" onclick={test}>
             {testing ? 'Testing…' : 'Test'}
           </button>

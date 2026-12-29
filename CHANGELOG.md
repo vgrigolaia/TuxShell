@@ -9,6 +9,14 @@ All notable changes to TuxShell are listed here. Versions follow
 
 - A new install offers the app lock when TuxShell starts for the first time. Skip it if you don't need it; it stays in
   Preferences → Security.
+- Serial consoles: connect to the console port of a switch, router or board over a USB or RS-232 cable. Choose *Serial* in
+  a new host and set the port and speed (9600 8N1 to begin with). It opens in a normal tab, with splits, themes, snippets
+  and recording, and a *Send break* button. On Linux your user must be allowed to use serial ports; TuxShell shows the
+  command when it isn't.
+
+### Changed
+
+- The Flatpak can now open this computer's devices, which serial ports need.
 
 ### Fixed
 

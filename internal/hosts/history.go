@@ -158,6 +158,9 @@ func (r Recorder) Begin(hostID int64, user, target string) func(code int) {
 		if h.Port != 0 && h.Port != 22 {
 			v.Target += ":" + strconv.Itoa(h.Port)
 		}
+		if h.Protocol == ProtocolSerial {
+			v.Target = h.Serial.String()
+		}
 	}
 	id, err := r.Store.StartVisit(v)
 	if err != nil {

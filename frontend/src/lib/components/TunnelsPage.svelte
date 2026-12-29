@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { asTeam, errorMessage, hostStore, isTeamId } from '../hosts.svelte'
+  import { asTeam, errorMessage, hostStore, isTeamId, overSSH } from '../hosts.svelte'
   import { describeTunnel, emptyTunnel, tunnels, type Tunnel, type TunnelState } from '../tunnels.svelte'
   import Icon from './Icon.svelte'
 
@@ -20,10 +20,9 @@
 
   // A tunnel is shared when its host is, and it can't move between vaults: a new one can go anywhere, a saved one
   // only through hosts of the same place.
-  const ssh = (h: { protocol: string }) => h.protocol !== 'rdp'
   const vaultOf = (hostId: number) => asTeam(hostStore.get(hostId))?.vaultId ?? ''
-  const ownHosts = $derived(hostStore.list.filter(ssh))
-  const vaultHosts = $derived(hostStore.sections.filter((s) => !s.vault.readOnly).map((s) => ({ vault: s.vault, hosts: s.hosts.filter(ssh) })).filter((s) => s.hosts.length))
+  const ownHosts = $derived(hostStore.list.filter(overSSH))
+  const vaultHosts = $derived(hostStore.sections.filter((s) => !s.vault.readOnly).map((s) => ({ vault: s.vault, hosts: s.hosts.filter(overSSH) })).filter((s) => s.hosts.length))
   let place = $state('') // of the saved tunnel being edited
   const sharedWith = $derived(editing ? hostStore.vault(vaultOf(editing.hostId)) : undefined)
   const canEdit = (t: Tunnel) => !isTeamId(t.id) || hostStore.vault(vaultOf(t.hostId))?.readOnly === false

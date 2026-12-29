@@ -99,7 +99,7 @@ func (s *TeamHostService) plan(vaultID string, ids []int64) (sharePlan, error) {
 	follow = func(h Host, item *ShareHost) {
 		for _, name := range hops(h.ProxyJump) {
 			j, ok := p.byName[name]
-			if !ok || j.Protocol == ProtocolRDP || j.ID == h.ID {
+			if !ok || !j.OverSSH() || j.ID == h.ID {
 				continue
 			}
 			if v, ok := vault[name]; ok {
@@ -181,7 +181,7 @@ func shareHost(h Host, vault map[string]Host) ShareHost {
 		out.Problem = "The vault already has a host with this name"
 	} else if _, err := Share(h).clean(); err != nil {
 		out.Problem = err.Error()
-		if h.Hostname == "" {
+		if h.Hostname == "" && h.Protocol != ProtocolSerial {
 			out.Problem = "It only has a name from ~/.ssh/config. Fill in its Host field first"
 		}
 	}
