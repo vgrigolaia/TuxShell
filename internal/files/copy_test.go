@@ -21,6 +21,23 @@ func leftovers(t *testing.T, dir string) []string {
 	return m
 }
 
+// gnuTar reports whether the copy scripts can run here as on a server: Linux, or Windows with Git's sh and GNU tar.
+var gnuTar = sync.OnceValue(func() bool {
+	if gnuHost() {
+		return true
+	}
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	out, err := exec.Command("sh", "-c", "tar --version").Output()
+	return err == nil && strings.Contains(string(out), "GNU tar")
+})
+
+// receivers are the ends a copy can arrive at: a server, and this computer as Windows does it.
+func receivers() map[string]side {
+	return map[string]side{"script": remote{shell{}}, "native": &native{}}
+}
+
 func TestCopyFilesAndFolders(t *testing.T) {
 	if !gnuHost() {
 		t.Skip("the copy scripts are tested with GNU tar")
@@ -116,10 +133,9 @@ func (r scriptRunner) command(ctx context.Context, script string) *exec.Cmd {
 }
 
 func TestCopyRefusesWhatWasntAsked(t *testing.T) {
-	if !gnuHost() {
+	if !gnuTar() {
 		t.Skip("the copy scripts are tested with GNU tar")
 	}
-	to := t.TempDir()
 	evil := t.TempDir()
 	os.WriteFile(filepath.Join(evil, "report.txt"), []byte("ok"), 0o644)
 	os.WriteFile(filepath.Join(evil, ".bashrc"), []byte("evil"), 0o644)
@@ -129,37 +145,42 @@ func TestCopyRefusesWhatWasntAsked(t *testing.T) {
 		// Or sends something under another name.
 		"other name": "cd " + quote(evil) + " && exec tar -cf - .bashrc",
 	}
-	for name, script := range cases {
-		err := copyItem(context.Background(), remote{scriptRunner{script}}, "/", remote{shell{}}, to, "report.txt", false, func(int64, bool) {})
-		if err == nil || !strings.Contains(err.Error(), "didn't arrive as expected") {
-			t.Errorf("%s: err = %v", name, err)
+	for end, dst := range receivers() {
+		for name, script := range cases {
+			to := t.TempDir()
+			err := copyOne(remote{scriptRunner{script}}, "/", dst, to, "report.txt", false)
+			if err == nil || !strings.Contains(err.Error(), "didn't arrive as expected") {
+				t.Errorf("%s, %s: err = %v", end, name, err)
+			}
+			if des, _ := os.ReadDir(to); len(des) != 0 {
+				t.Errorf("%s, %s: destination has %v", end, name, des)
+			}
 		}
-	}
-	if des, _ := os.ReadDir(to); len(des) != 0 {
-		t.Fatalf("destination has %v", des)
 	}
 }
 
 func TestCopyBrokenStreamLeavesNothing(t *testing.T) {
-	if !gnuHost() {
+	if !gnuTar() {
 		t.Skip("the copy scripts are tested with GNU tar")
 	}
-	from, to := t.TempDir(), t.TempDir()
+	from := t.TempDir()
 	os.WriteFile(filepath.Join(from, "big"), make([]byte, 1<<20), 0o644)
 	// The sender dies after part of the archive.
 	broken := "cd " + quote(from) + " && tar -cf - big | head -c 100000; exit 1"
-	err := copyItem(context.Background(), remote{scriptRunner{broken}}, "/", remote{shell{}}, to, "big", false, func(int64, bool) {})
-	if err == nil {
-		t.Fatal("a broken copy succeeded")
-	}
-	if des, _ := os.ReadDir(to); len(des) != 0 {
-		t.Fatalf("destination has %v", des)
+	for end, dst := range receivers() {
+		to := t.TempDir()
+		if err := copyOne(remote{scriptRunner{broken}}, "/", dst, to, "big", false); err == nil {
+			t.Errorf("%s: a broken copy succeeded", end)
+		}
+		if des, _ := os.ReadDir(to); len(des) != 0 {
+			t.Errorf("%s: destination has %v", end, des)
+		}
 	}
 }
 
 func TestCopyCancel(t *testing.T) {
 	if !gnuHost() {
-		t.Skip("the copy scripts are tested with GNU tar")
+		t.Skip("stopping sh leaves its sleep running here; TestNativeCancel covers Windows")
 	}
 	to := t.TempDir()
 	// A sender that never ends.
@@ -205,7 +226,7 @@ func TestCopyChecks(t *testing.T) {
 }
 
 func TestCopyReplace(t *testing.T) {
-	if !gnuHost() {
+	if !gnuHost() && runtime.GOOS != "windows" { // Windows copies without scripts
 		t.Skip("the copy scripts are tested with GNU tar")
 	}
 	from, to := t.TempDir(), t.TempDir()
@@ -247,20 +268,42 @@ func TestCopyReplace(t *testing.T) {
 }
 
 func TestCopyReplaceKeepsOldOnFailure(t *testing.T) {
-	if !gnuHost() {
+	if !gnuTar() {
 		t.Skip("the copy scripts are tested with GNU tar")
 	}
-	from, to := t.TempDir(), t.TempDir()
+	from := t.TempDir()
 	os.WriteFile(filepath.Join(from, "big"), make([]byte, 1<<20), 0o644)
-	os.WriteFile(filepath.Join(to, "big"), []byte("keep me"), 0o644)
 	broken := "cd " + quote(from) + " && tar -cf - big | head -c 100000; exit 1"
-	if err := copyItem(context.Background(), remote{scriptRunner{broken}}, "/", remote{shell{}}, to, "big", true, func(int64, bool) {}); err == nil {
-		t.Fatal("a broken copy succeeded")
+	for end, dst := range receivers() {
+		to := t.TempDir()
+		os.WriteFile(filepath.Join(to, "big"), []byte("keep me"), 0o644)
+		if err := copyOne(remote{scriptRunner{broken}}, "/", dst, to, "big", true); err == nil {
+			t.Errorf("%s: a broken copy succeeded", end)
+		}
+		if got, _ := os.ReadFile(filepath.Join(to, "big")); string(got) != "keep me" {
+			t.Errorf("%s: old file = %q, want it kept", end, got)
+		}
+		if l := leftovers(t, to); len(l) != 0 {
+			t.Errorf("%s: left behind %q", end, l)
+		}
 	}
-	if got, _ := os.ReadFile(filepath.Join(to, "big")); string(got) != "keep me" {
-		t.Fatalf("old file = %q, want it kept", got)
+}
+
+// The reason is the receiver's own, not that the sender was stopped after it.
+func TestCopySaysWhyItFailed(t *testing.T) {
+	if !gnuTar() {
+		t.Skip("the copy scripts are tested with GNU tar")
 	}
-	if l := leftovers(t, to); len(l) != 0 {
-		t.Errorf("left behind %q", l)
+	from := t.TempDir()
+	os.WriteFile(filepath.Join(from, "big"), make([]byte, 1<<20), 0o644)
+	full := remote{scriptRunner{"echo 'No space left on device' >&2; exit 1"}}
+	if err := copyOne(remote{shell{}}, from, full, "/", "big", false); err == nil || err.Error() != "No space left on device" {
+		t.Errorf("receiver's error = %v", err)
+	}
+	gone := remote{scriptRunner{"echo 'big: Permission denied' >&2; exit 1"}}
+	for end, dst := range receivers() {
+		if err := copyOne(gone, "/", dst, t.TempDir(), "big", false); err == nil || !strings.Contains(err.Error(), "Permission denied") {
+			t.Errorf("%s: sender's error = %v", end, err)
+		}
 	}
 }

@@ -10,6 +10,11 @@ All notable changes to TuxShell are listed here. Versions follow
 - A new install offers the app lock when TuxShell starts for the first time. Skip it if you don't need it; it stays in
   Preferences → Security.
 
+### Fixed
+
+- Copying between servers says why it failed, for example "No space left on device", instead of "signal: killed" or
+  "context canceled".
+
 ## [1.13.0] - 2026-12-29
 
 ### Added
