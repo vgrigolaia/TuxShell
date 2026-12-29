@@ -266,8 +266,10 @@ pre-releases, with only the `.dmg`; the update check never offers them.
 
 You need 64-bit Windows 11, or Windows 10 version 1809 or newer.
 
-1. Download `TuxShell-<version>-windows-x64-setup.exe` from the releases page and run it. It installs for your
-   Windows user only, so it doesn't ask for an administrator.
+1. Download `TuxShell-<version>-windows-x64-setup.exe` from the releases page and run it. Choose
+   *Install for all users* (in `C:\Program Files`, needs an administrator) or *Install for me only* (no administrator
+   needed). Updates go where TuxShell already is; to move it, uninstall it first, which keeps your hosts. To deploy it
+   silently, run the installer with `/VERYSILENT /ALLUSERS`.
 2. The file isn't signed yet, so Windows may say that it protected your PC. Check that you downloaded it from this
    repository's releases page, then click **More info → Run anyway**. To compare its checksum with the one in
    `SHA256SUMS`, run this in PowerShell:

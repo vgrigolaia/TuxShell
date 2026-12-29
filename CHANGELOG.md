@@ -16,6 +16,8 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ### Changed
 
+- Windows: the installer now asks whether to install for all users, in Program Files, or only for you, which needs no
+  administrator. Updates stay where TuxShell already is.
 - The Flatpak can now open this computer's devices, which serial ports need.
 
 ### Fixed
