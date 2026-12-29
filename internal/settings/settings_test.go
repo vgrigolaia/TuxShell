@@ -21,9 +21,11 @@ func newTestService(t *testing.T) *Service {
 }
 
 func TestDefaultsWhenMissing(t *testing.T) {
+	want := Defaults()
+	want.OfferAppLock = true // a new install
 	s := newTestService(t)
 	got := s.Get()
-	if got.Saved || !reflect.DeepEqual(got.Settings, Defaults()) {
+	if got.Saved || !reflect.DeepEqual(got.Settings, want) {
 		t.Fatalf("Get() = %+v, want defaults and Saved=false", got)
 	}
 }
@@ -269,5 +271,39 @@ func TestSyncReadyAfterBrokenFile(t *testing.T) {
 	}
 	if !SyncReady(NewService(filepath.Join(t.TempDir(), "none.json"))) {
 		t.Fatal("no file yet is fine")
+	}
+}
+
+// Only a new install is offered the app lock, until it is answered.
+func TestOfferAppLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s := NewService(path).Get().Settings
+	if !s.OfferAppLock {
+		t.Fatal("not offered at the first start")
+	}
+	if _, err := NewService(path).Save(s); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(path)
+	if s = svc.Get().Settings; !s.OfferAppLock {
+		t.Fatal("closing TuxShell without an answer took the offer away")
+	}
+	s.OfferAppLock = false
+	if _, err := svc.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if NewService(path).Get().Settings.OfferAppLock {
+		t.Error("offered again after the answer")
+	}
+	if d, err := svc.Reset(); err != nil || d.OfferAppLock {
+		t.Errorf("offered after a reset: %v, %v", d.OfferAppLock, err)
+	}
+	for _, old := range []string{`{"theme":"dark"}`, `{broken`} {
+		if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if NewService(path).Get().Settings.OfferAppLock {
+			t.Errorf("offered with the existing settings %s", old)
+		}
 	}
 }

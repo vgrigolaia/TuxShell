@@ -408,7 +408,8 @@ you instead and says why.
 
 ### App lock
 
-Preferences → Security → *App lock* (off by default) hides TuxShell behind a password of its own:
+TuxShell offers the app lock when it starts for the first time; you can skip it and turn it on later in
+Preferences → Security → *App lock*. It hides TuxShell behind a password of its own:
 when it opens (every time, the first time after you log in to the computer, or never), after a while
 without use, when the screen locks or the computer sleeps, or with the lock button in the title bar.
 Open sessions and tunnels keep running while it's locked; TuxShell refuses to open connections or show

@@ -51,6 +51,9 @@ type Settings struct {
 	// HiddenSSHConfigHosts are ~/.ssh/config aliases the user chose not to be
 	// reminded about on Home; a new alias brings the reminder back.
 	HiddenSSHConfigHosts []string `json:"hiddenSshConfigHosts"`
+	// OfferAppLock: the window that offers the app lock at the first start wasn't answered yet. Only a new
+	// install has it on (load); settings saved by an older version don't.
+	OfferAppLock bool `json:"offerAppLock"`
 	// KeepClipboardOpen leaves the clipboard panel open when switching or
 	// opening tabs; by default it closes then.
 	KeepClipboardOpen bool `json:"keepClipboardOpen"`
@@ -626,6 +629,7 @@ func load(path string) (s Settings, exists bool, err error) {
 	s = Defaults()
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		s.OfferAppLock = true
 		return s, false, nil
 	}
 	if err != nil {
