@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"os/exec"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -29,6 +30,9 @@ func TestParseSSH(t *testing.T) {
 }
 
 func TestForegroundArgs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix shell and process table")
+	}
 	svc := NewService(func(string, any) {}, nil, nil)
 	id, err := svc.start(exec.Command("sleep", "3"), 80, 24, visit{}, "")
 	if err != nil {

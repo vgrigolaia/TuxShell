@@ -3,6 +3,7 @@ package backgrounds
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -26,7 +27,7 @@ func TestChooseCopiesAndPrunes(t *testing.T) {
 	if err != nil || !nameRe.MatchString(a) || !strings.HasSuffix(a, ".png") {
 		t.Fatalf("Choose = %q, %v", a, err)
 	}
-	if st, _ := os.Stat(filepath.Join(dir, a)); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(filepath.Join(dir, a)); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v", st.Mode().Perm())
 	}
 	url, err := s.Data(a)

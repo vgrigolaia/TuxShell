@@ -391,6 +391,20 @@ func main() {
 		URL:              "/",
 	})
 
+	if runtime.GOOS == "windows" && startState == application.WindowStateNormal {
+		// Windows doesn't fit a window to a small or scaled screen, which would put our title bar out of reach.
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+			screen := app.Screen.GetPrimary()
+			if screen == nil {
+				return
+			}
+			if area := screen.WorkArea; width > area.Width || height > area.Height {
+				window.SetSize(min(width, area.Width), min(height, area.Height))
+				window.Center()
+			}
+		})
+	}
+
 	// Closing with live sessions (title bar button or the window manager) asks
 	// first. The frontend hangs the sessions up and closes again once confirmed.
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {

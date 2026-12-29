@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -132,6 +133,9 @@ func TestRemoteBackend(t *testing.T) {
 }
 
 func TestLocalBackend(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("names and modes Windows does not have")
+	}
 	dir := populate(t)
 	b := local{}
 	ctx := context.Background()
@@ -227,6 +231,7 @@ func TestErrorMessagesAreClean(t *testing.T) {
 func TestDownloadsDirNeverHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows
 	// No user-dirs config: xdg-user-dir (if installed) answers $HOME.
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	dir, err := downloadsDir()

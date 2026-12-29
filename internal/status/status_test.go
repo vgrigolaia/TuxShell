@@ -2,6 +2,7 @@ package status
 
 import (
 	"context"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -60,6 +61,9 @@ func TestRoundStates(t *testing.T) {
 }
 
 func TestParsePing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("see TestParseWindowsPing")
+	}
 	for in, want := range map[string]float64{
 		"64 bytes from 127.0.0.1: icmp_seq=1 ttl=64 time=0.037 ms": 0.037,
 		"64 bytes from 10.0.0.1: icmp_seq=1 ttl=63 time=88.4 ms":   88.4,

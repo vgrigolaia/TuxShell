@@ -9,14 +9,14 @@ import (
 func TestRDPHost(t *testing.T) {
 	s := openTemp(t)
 	h, err := s.Save(Host{Name: "win", Hostname: "10.0.5.4", User: "admin", Protocol: "RDP", Tags: []string{},
-		RDP: RDP{Domain: "CORP", Folders: []Folder{{Name: "Projects", Path: "/home/me/projects"}}, Gateway: Gateway{Host: "gw.example.com"}}})
+		RDP: RDP{Domain: "CORP", Folders: []Folder{{Name: "Projects", Path: "/home/me/projects"}, {Name: "Win", Path: `C:\Users\me\docs`}}, Gateway: Gateway{Host: "gw.example.com"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.Get(h.ID)
 	r := got.RDP
 	if got.Protocol != ProtocolRDP || got.Port != 3389 || r.Domain != "CORP" || r.Window != "window" || r.Quality != "balanced" ||
-		len(r.Folders) != 1 || r.Gateway.Port != 443 {
+		len(r.Folders) != 2 || r.Gateway.Port != 443 {
 		t.Fatalf("stored = %+v", got)
 	}
 	if err := s.SetRDPCert(h.ID, "ab12"); err != nil {

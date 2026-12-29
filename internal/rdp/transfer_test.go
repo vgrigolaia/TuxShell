@@ -89,6 +89,7 @@ func TestOfferAndSave(t *testing.T) {
 	// Saving needs the live key.
 	dl := t.TempDir()
 	t.Setenv("HOME", dl)
+	t.Setenv("USERPROFILE", dl) // Windows
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dl, "cfg"))
 	post := func(key string) int {
 		resp, err := http.Post(r.base()+"/save?k="+key+"&path=d&name=c.txt", "application/octet-stream", strings.NewReader("sea"))

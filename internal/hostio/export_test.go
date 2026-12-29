@@ -3,6 +3,7 @@ package hostio
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -87,7 +88,7 @@ func TestExportWritesPrivateFile(t *testing.T) {
 		t.Fatalf("path = %q, err = %v", path, err)
 	}
 	st, _ := os.Stat(dest)
-	if st.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v, want 0600", st.Mode().Perm())
 	}
 	data, _ := os.ReadFile(dest)

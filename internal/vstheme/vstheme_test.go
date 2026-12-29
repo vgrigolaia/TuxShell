@@ -88,7 +88,7 @@ func TestReadFileInclude(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "base.json"), []byte(`{"type":"dark","colors":{"editor.background":"#101010","button.background":"#123456"}}`), 0o600)
 	os.WriteFile(filepath.Join(dir, "top.json"), []byte(`{"name":"Top","include":"./base.json","colors":{"editor.foreground":"#dddddd"}}`), 0o600)
 	os.WriteFile(filepath.Join(outside, "evil.json"), []byte(`{"colors":{"editor.background":"#ffffff"}}`), 0o600)
-	os.WriteFile(filepath.Join(dir, "escape.json"), []byte(`{"include":"`+filepath.Join(outside, "evil.json")+`","colors":{}}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "escape.json"), []byte(`{"include":"`+filepath.ToSlash(filepath.Join(outside, "evil.json"))+`","colors":{}}`), 0o600)
 	os.WriteFile(filepath.Join(dir, "loop.json"), []byte(`{"include":"loop.json","colors":{"editor.background":"#222222"}}`), 0o600)
 
 	th, err := ReadFile(filepath.Join(dir, "top.json"))

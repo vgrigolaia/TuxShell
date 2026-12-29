@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +26,9 @@ func fakeSSH(t *testing.T) string {
 }
 
 func TestProxyCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	fake := fakeSSH(t)
 	base := "'" + fake + "'"
 	cases := []struct{ jump, want string }{
@@ -49,6 +53,9 @@ func TestProxyCommand(t *testing.T) {
 }
 
 func TestSessionArgs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	fakeSSH(t)
 	h := hosts.Host{Hostname: "172.16.0.5", User: "ansible", Port: 22, ProxyJump: "jump.user@203.0.113.7"}
 	if got, logged := sessionArgs(h, ""); logged || !slices.Contains(got, "-J") {
@@ -73,6 +80,9 @@ func TestSessionArgs(t *testing.T) {
 }
 
 func TestSessionJumpLog(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	fakeSSH(t)
 	dir := t.TempDir()
 	r := Resolver{ControlDir: dir}
@@ -93,7 +103,7 @@ func TestSessionJumpLog(t *testing.T) {
 	if filepath.Dir(log) != dir || !strings.HasPrefix(filepath.Base(log), "jl-") {
 		t.Fatalf("log = %q, want a jl- file in %s", log, dir)
 	}
-	if info, err := os.Stat(log); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(log); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("log file: %v %v", info, err)
 	}
 	if !slices.Contains(cmd.Env, "SHELL=/bin/sh") {
@@ -119,6 +129,9 @@ func TestSessionJumpLog(t *testing.T) {
 // The session's master must use the socket every -J caller (file panel,
 // -O exit, OS detect) looks for, though the session itself has no -J.
 func TestSessionControlPathMatchesJump(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no shared connections, or a shell script stands in for ssh")
+	}
 	ssh, err := exec.LookPath("ssh")
 	if err != nil {
 		t.Skip("no ssh")

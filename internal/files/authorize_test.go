@@ -4,11 +4,15 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestAuthorize(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("names and modes Windows does not have")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	r := remote{shell{}}
@@ -22,10 +26,10 @@ func TestAuthorize(t *testing.T) {
 		t.Fatalf("first add: %v %v", added, err)
 	}
 	st, err := os.Stat(filepath.Dir(file))
-	if err != nil || st.Mode().Perm() != 0o700 {
+	if err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o700 {
 		t.Fatalf(".ssh mode %v %v", st.Mode(), err)
 	}
-	if st, _ := os.Stat(file); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(file); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("authorized_keys mode %v", st.Mode())
 	}
 

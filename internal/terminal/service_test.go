@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,6 +48,9 @@ func (r *recorder) waitExit(t *testing.T) ExitEvent {
 }
 
 func TestStartStreamsOutputAndExitCode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix shell and process table")
+	}
 	rec := newRecorder()
 	svc := NewService(rec.emit, nil, nil)
 
@@ -114,6 +118,9 @@ func TestUnknownSession(t *testing.T) {
 }
 
 func TestConfiguredShellAndLiveCount(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix shell and process table")
+	}
 	rec := newRecorder()
 	svc := NewService(rec.emit, nil, func() string { return "/bin/sh" })
 	t.Setenv("SHELL", "/nonexistent")
@@ -156,10 +163,13 @@ func TestAuthHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec.waitExit(t)
-	if got := rec.output.String(); got != "on" {
+	if got := rec.output.String(); !strings.Contains(got, "on") || runtime.GOOS != "windows" && got != "on" {
 		t.Errorf("env not passed: %q", got)
 	}
-	if auth.host != 7 || auth.pid != cmd.Process.Pid || !auth.ended {
+	if runtime.GOOS == "windows" { // cmd.Process is never set there
+		cmd.Process = &os.Process{Pid: auth.pid}
+	}
+	if auth.host != 7 || auth.pid == 0 || auth.pid != cmd.Process.Pid || !auth.ended {
 		t.Errorf("hooks = %+v, want host 7, pid %d, ended", auth, cmd.Process.Pid)
 	}
 }

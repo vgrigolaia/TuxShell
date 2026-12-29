@@ -52,23 +52,16 @@ jobs:
           go vet . ./internal/...
           go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/TuxShell.exe .
 
-      # What the prototype has to get right.
-      - name: Test the Windows parts
-        run: go test -count=1 -v -run 'Console|WindowsPing' ./internal/terminal ./internal/status
-
-      # The other tests were written for Linux and macOS. Their failures are the list of what is left to port, so they
-      # are shown but don't fail the run yet.
-      - name: Test everything else
-        if: ${{ !cancelled() }}
+      # Tests of parts that aren't ported yet are skipped with the reason.
+      - name: Test
         run: |
           set +e
-          go test ./internal/... > test.log 2>&1
-          cat test.log
-          grep -E -- '^(ok|FAIL|panic:)|--- FAIL' test.log > summary.txt
-          { echo '```'; cat summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          go test -v ./internal/... > test.log 2>&1
+          status=$?
+          grep -vE '^(=== |--- PASS|    --- PASS|PASS)' test.log
           grep -E -- '--- FAIL|^FAIL|^panic:' test.log | head -40 |
-            while IFS= read -r line; do echo "::warning title=test::${line}"; done
-          exit 0
+            while IFS= read -r line; do echo "::error title=test::${line}"; done
+          exit "$status"
 
       - name: Start the app and take a screenshot
         if: ${{ !cancelled() }}

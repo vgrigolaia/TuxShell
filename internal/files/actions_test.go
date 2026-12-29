@@ -26,6 +26,9 @@ func backends() map[string]backend {
 func gnuHost() bool { return runtime.GOOS == "linux" }
 
 func TestRenameMkdirRemove(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("names and modes Windows does not have")
+	}
 	ctx := context.Background()
 	for kind, b := range backends() {
 		t.Run(kind, func(t *testing.T) {
@@ -78,6 +81,9 @@ func TestRenameMkdirRemove(t *testing.T) {
 }
 
 func TestChmodStatReplace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("names and modes Windows does not have")
+	}
 	ctx := context.Background()
 	for kind, b := range backends() {
 		t.Run(kind, func(t *testing.T) {
@@ -86,13 +92,13 @@ func TestChmodStatReplace(t *testing.T) {
 			if err := b.chmod(ctx, dir, "with space.log", 0o600, false); err != nil {
 				t.Fatal(err)
 			}
-			if st, _ := os.Stat(filepath.Join(dir, "with space.log")); st.Mode().Perm() != 0o600 {
+			if st, _ := os.Stat(filepath.Join(dir, "with space.log")); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 				t.Errorf("mode = %v", st.Mode().Perm())
 			}
 			if err := b.chmod(ctx, dir, "sub dir", 0o750, true); err != nil {
 				t.Fatal(err)
 			}
-			if st, _ := os.Stat(filepath.Join(dir, "sub dir", "a")); st.Mode().Perm() != 0o750 {
+			if st, _ := os.Stat(filepath.Join(dir, "sub dir", "a")); runtime.GOOS != "windows" && st.Mode().Perm() != 0o750 {
 				t.Errorf("recursive mode = %v", st.Mode().Perm())
 			}
 
@@ -110,7 +116,7 @@ func TestChmodStatReplace(t *testing.T) {
 			}
 			got, _ := os.ReadFile(file)
 			info, _ := os.Stat(file)
-			if string(got) != "new content" || info.Mode().Perm() != 0o640 {
+			if string(got) != "new content" || runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
 				t.Errorf("after replace: %q %v", got, info.Mode().Perm())
 			}
 			// Through a link the target is written and the link stays.
@@ -177,6 +183,7 @@ func TestServiceChecks(t *testing.T) {
 func TestListHomeRelative(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows
 	_ = os.MkdirAll(filepath.Join(home, "my dir", "it's"), 0o755)
 	for kind, b := range backends() {
 		l, err := b.list(context.Background(), "~/my dir/it's")
@@ -209,10 +216,10 @@ func TestEditRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info, _ := os.Stat(filepath.Dir(opened)); info.Mode().Perm() != 0o700 {
+	if info, _ := os.Stat(filepath.Dir(opened)); runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 		t.Errorf("edit folder mode = %v", info.Mode().Perm())
 	}
-	if info, _ := os.Stat(opened); info.Mode().Perm() != 0o600 {
+	if info, _ := os.Stat(opened); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("copy mode = %v", info.Mode().Perm())
 	}
 
@@ -236,7 +243,7 @@ func TestEditRoundTrip(t *testing.T) {
 	if got, _ := os.ReadFile(orig); string(got) != "port=2\n" {
 		t.Errorf("original = %q", got)
 	}
-	if info, _ := os.Stat(orig); info.Mode().Perm() != 0o640 {
+	if info, _ := os.Stat(orig); runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
 		t.Errorf("mode not kept: %v", info.Mode().Perm())
 	}
 

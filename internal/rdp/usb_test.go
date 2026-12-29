@@ -3,12 +3,16 @@ package rdp
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
 )
 
 func TestListUSB(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("FreeRDP is not used on Windows")
+	}
 	root := t.TempDir()
 	dev := func(name string, files map[string]string) {
 		dir := filepath.Join(root, name)

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -551,6 +552,9 @@ func (r Resolver) remote(h hosts.Host) (Remote, error) {
 func sshPath() (string, error) {
 	ssh, err := exec.LookPath("ssh")
 	if err != nil {
+		if runtime.GOOS == "windows" {
+			return "", fmt.Errorf("ssh not found; add OpenSSH Client in Windows Settings → System → Optional features: %w", err)
+		}
 		return "", fmt.Errorf("ssh not found; install openssh-clients: %w", err)
 	}
 	return ssh, nil

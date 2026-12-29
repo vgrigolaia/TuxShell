@@ -45,7 +45,7 @@ func Tilde(path string) string {
 		return "~"
 	}
 	if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
-		return "~/" + rest
+		return "~" + string(filepath.Separator) + rest
 	}
 	return path
 }

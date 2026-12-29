@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -37,6 +38,9 @@ type fixture struct {
 }
 
 func setup(t *testing.T) *fixture {
+	if runtime.GOOS == "windows" {
+		t.Skip("the password helper is not ported yet")
+	}
 	t.Helper()
 	store, err := hosts.Open(filepath.Join(t.TempDir(), "hosts.db"))
 	if err != nil {

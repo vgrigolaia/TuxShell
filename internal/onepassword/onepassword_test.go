@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -43,6 +44,9 @@ func TestValidRef(t *testing.T) {
 }
 
 func TestReadPassesTheReferenceAfterDoubleDash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for op is a shell script")
+	}
 	c, log := fakeOp(t, "printf 'hunter2'") // gitleaks:allow
 	got, err := c.Read(context.Background(), "op://Infra/db-01/password")
 	if err != nil {
@@ -58,6 +62,9 @@ func TestReadPassesTheReferenceAfterDoubleDash(t *testing.T) {
 }
 
 func TestReadReportsOpErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for op is a shell script")
+	}
 	c, _ := fakeOp(t, `echo '[ERROR] 2026/10/15 15:04:05 could not read secret "op://Infra/x/password": "x" isn'"'"'t an item' >&2; exit 1`)
 	_, err := c.Read(context.Background(), "op://Infra/x/password")
 	if err == nil || err.Error() != `1Password: could not read secret "op://Infra/x/password": "x" isn't an item` {
@@ -66,6 +73,9 @@ func TestReadReportsOpErrors(t *testing.T) {
 }
 
 func TestReadRejectsBadReferencesAndEmptyValues(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for op is a shell script")
+	}
 	c, log := fakeOp(t, "exit 0")
 	if _, err := c.Read(context.Background(), "--help"); err == nil {
 		t.Fatal("a non-reference was passed to op")
@@ -90,6 +100,9 @@ func TestNotInstalled(t *testing.T) {
 }
 
 func TestVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for op is a shell script")
+	}
 	c, _ := fakeOp(t, "echo 2.31.1")
 	if v, err := c.Version(context.Background()); err != nil || v != "2.31.1" {
 		t.Fatalf("Version = %q, %v", v, err)
@@ -97,6 +110,9 @@ func TestVersion(t *testing.T) {
 }
 
 func TestServiceCheckNeverReturnsTheValue(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for op is a shell script")
+	}
 	c, _ := fakeOp(t, "printf 'hunter2'") // gitleaks:allow
 	s := Service{Client: c}
 	if msg := s.Check(context.Background(), " op://Infra/db-01/password "); msg != "" {
@@ -108,6 +124,9 @@ func TestServiceCheckNeverReturnsTheValue(t *testing.T) {
 }
 
 func TestServiceStatus(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for op is a shell script")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	_ = os.MkdirAll(filepath.Join(home, ".ssh"), 0o700)

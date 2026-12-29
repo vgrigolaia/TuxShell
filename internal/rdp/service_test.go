@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -34,6 +35,9 @@ func fakeClient(t *testing.T, exit int) (argvFile, stdinFile string) {
 }
 
 func TestConnectFlow(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("FreeRDP is not used on Windows")
+	}
 	argvFile, stdinFile := fakeClient(t, 131)
 	store, err := hosts.Open(filepath.Join(t.TempDir(), "hosts.db"))
 	if err != nil {
@@ -133,6 +137,9 @@ func TestExplain(t *testing.T) {
 
 // A changed team desktop is refused before anything connects, in its own window and in a tab.
 func TestChangedTeamDesktopRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("FreeRDP is not used on Windows")
+	}
 	fakeClient(t, 0)
 	teams, err := hosts.OpenTeams(filepath.Join(t.TempDir(), "teams.db"))
 	if err != nil {
