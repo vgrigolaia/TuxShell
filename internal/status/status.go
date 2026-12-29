@@ -217,7 +217,7 @@ func validTarget(t string) bool {
 func systemPing(ctx context.Context, host string) (float64, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	out, err := platform.NoWindow(exec.CommandContext(ctx, "ping", pingArgs(host)...)).Output()
+	out, err := platform.NoWindow(exec.CommandContext(ctx, platform.SystemTool("ping"), pingArgs(host)...)).Output()
 	if err != nil {
 		return 0, false
 	}

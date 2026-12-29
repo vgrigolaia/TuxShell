@@ -156,6 +156,9 @@ func (s *Service) Copy(ctx context.Context, id string, from Location, fromDir st
 	if err != nil {
 		return res, err
 	}
+	if n, ok := dst.(*native); ok {
+		n.fromServer = from.Kind != "local"
+	}
 	res, err = s.copyWith(ctx, id, src, fromDir, names, dst, toDir, replace)
 	for _, end := range []side{src, dst} {
 		if n, ok := end.(*native); ok {

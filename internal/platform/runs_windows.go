@@ -10,9 +10,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// programExts are file types Windows runs when they're opened (some are missing from Windows' own list).
-var programExts = strings.Fields(`.appref-ms .application .bat .chm .cmd .com .cpl .exe .hta .inf .jar .js .jse .lnk .msc .msi .msix
-	.msp .mst .pif .ps1 .psm1 .py .pyw .reg .scf .scr .settingcontent-ms .sh .url .vb .vbe .vbs .ws .wsc .wsf .wsh`)
+// programExts are file types Windows runs when they're opened, or that make it connect to or load what they name (some
+// are missing from Windows' own list).
+var programExts = strings.Fields(`.appinstaller .application .appref-ms .appx .appxbundle .bat .chm .cmd .com .cpl .diagcab .exe .hta
+	.img .inf .iso .jar .jnlp .js .jse .library-ms .lnk .msc .msi .msix .msixbundle .msp .mst .msu .pif .pl .ppkg .ps1 .ps1xml .psd1
+	.psm1 .py .pyc .pyw .pyz .pyzw .rb .rdp .reg .scf .scr .search-ms .searchconnector-ms .settingcontent-ms .sh .theme .themepack
+	.url .vb .vbe .vbs .vhd .vhdx .website .ws .wsb .wsc .wsf .wsh .xll`)
 
 // Runs reports whether opening a file with this name may run it instead of showing it.
 func Runs(name string) bool {
@@ -37,11 +40,7 @@ func Runs(name string) bool {
 
 // OpenText opens a file in Notepad.
 func OpenText(path string) error {
-	dir, err := windows.GetSystemDirectory()
-	if err != nil {
-		return err
-	}
-	cmd := exec.Command(filepath.Join(dir, "notepad.exe"), path)
+	cmd := exec.Command(SystemTool("notepad"), path)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

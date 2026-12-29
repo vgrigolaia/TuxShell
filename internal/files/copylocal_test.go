@@ -276,3 +276,20 @@ func TestCopyIntoItself(t *testing.T) {
 		t.Errorf("copy = %+v, %v", res, err)
 	}
 }
+
+func TestCopyFromServerIsMarked(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only Windows marks downloads")
+	}
+	for _, server := range []bool{true, false} {
+		to := t.TempDir()
+		data := archive(t, dirEntry("x/"), fileEntry("x/run.ps1"))
+		if err := copyOne(tarSide{data: data}, "/", &native{fromServer: server}, to, "x", false); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Stat(filepath.Join(to, "x", "run.ps1") + ":Zone.Identifier")
+		if marked := err == nil; marked != server {
+			t.Errorf("from a server: %v, marked: %v", server, marked)
+		}
+	}
+}

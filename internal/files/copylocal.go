@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 	"unicode"
+
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 )
 
 // native is this computer's end of a copy without a shell, for Windows, which has no sh and another tar. It speaks the
@@ -21,6 +23,8 @@ import (
 type native struct {
 	// skipped lists what wasn't copied, as paths from the copied item on.
 	skipped []string
+	// fromServer marks what arrives as downloaded.
+	fromServer bool
 }
 
 var errUnexpected = errors.New("the copy didn't arrive as expected")
@@ -225,6 +229,9 @@ func (n *native) unpack(root *os.Root, tr *tar.Reader, h *tar.Header, to string,
 	}
 	if err != nil {
 		return err
+	}
+	if n.fromServer {
+		platform.MarkDownloaded(filepath.Join(root.Name(), filepath.FromSlash(to)))
 	}
 	_ = root.Chtimes(to, h.ModTime, h.ModTime) // as tar does; no harm if it can't
 	return nil

@@ -132,6 +132,9 @@ func (s *Service) Edit(ctx context.Context, loc Location, file string) (Edit, er
 		_ = os.RemoveAll(dir)
 		return Edit{}, err
 	}
+	if loc.Kind != "local" {
+		platform.MarkDownloaded(local)
+	}
 	info, err := os.Stat(local)
 	if err != nil {
 		_ = os.RemoveAll(dir)

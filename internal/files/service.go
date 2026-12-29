@@ -244,6 +244,7 @@ func (s *Service) Download(ctx context.Context, loc Location, file string) (stri
 	if err := f.Close(); err != nil {
 		return "", err
 	}
+	platform.MarkDownloaded(f.Name())
 	s.mu.Lock()
 	s.downloads[f.Name()] = true
 	s.mu.Unlock()

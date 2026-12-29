@@ -9,9 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const opener = "explorer.exe"
-
-var openSSHDir = filepath.Join(os.Getenv("SystemRoot"), "System32", "OpenSSH")
+var openSSHDir = filepath.Join(systemDir, "OpenSSH")
 
 // toolDirs has Windows' own ssh, in case it's missing from PATH.
 var toolDirs = []string{openSSHDir}
@@ -64,7 +62,7 @@ func Shell(shell string) (string, []string) {
 			return p, []string{"-NoLogo"}
 		}
 	}
-	return filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"), nil
+	return SystemTool("cmd"), nil
 }
 
 // NoWindow keeps a console program run in the background from opening a console window, and returns cmd.

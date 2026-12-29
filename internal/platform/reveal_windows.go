@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 )
@@ -14,7 +15,7 @@ func Reveal(file string) error {
 	if strings.ContainsAny(file, "\"\r\n\x00") {
 		return errors.New("not a valid file name")
 	}
-	cmd := exec.Command(opener)
+	cmd := exec.Command(filepath.Join(filepath.Dir(systemDir), "explorer.exe"))
 	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `explorer.exe /select,"` + file + `"`}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("couldn't show %s: %w", file, err)
