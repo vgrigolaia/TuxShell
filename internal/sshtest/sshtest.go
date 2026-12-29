@@ -17,6 +17,31 @@ import (
 // Handler runs a command and returns its exit code. Reading ch gives the command's input.
 type Handler func(command string, ch io.ReadWriteCloser, stderr io.Writer) int
 
+// forward connects a tunnel (ssh -L) to its target.
+func forward(nc ssh.NewChannel) {
+	var to struct {
+		Host       string
+		Port       uint32
+		OriginHost string
+		OriginPort uint32
+	}
+	_ = ssh.Unmarshal(nc.ExtraData(), &to)
+	target, err := net.Dial("tcp", net.JoinHostPort(to.Host, strconv.Itoa(int(to.Port))))
+	if err != nil {
+		_ = nc.Reject(ssh.ConnectionFailed, err.Error())
+		return
+	}
+	defer target.Close()
+	ch, reqs, err := nc.Accept()
+	if err != nil {
+		return
+	}
+	defer func() { _ = ch.Close() }()
+	go ssh.DiscardRequests(reqs)
+	go func() { _, _ = io.Copy(target, ch); target.Close() }()
+	_, _ = io.Copy(ch, target)
+}
+
 // Serve starts a server on 127.0.0.1 that takes one password, and returns its port.
 func Serve(t *testing.T, password string, run Handler) (port string) {
 	t.Helper()
@@ -60,6 +85,10 @@ func serve(c net.Conn, conf *ssh.ServerConfig, run Handler) {
 	}
 	go ssh.DiscardRequests(reqs)
 	for nc := range chans {
+		if nc.ChannelType() == "direct-tcpip" {
+			go forward(nc)
+			continue
+		}
 		ch, creqs, err := nc.Accept()
 		if err != nil {
 			return

@@ -258,6 +258,7 @@ func main() {
 
 	if resolver.Shells != nil {
 		resolver.Shells.Auth = logins
+		tunnels.UseSavedPasswords(forwards, logins)
 	}
 
 	// Remote desktops open in FreeRDP's own window; saved passwords come from

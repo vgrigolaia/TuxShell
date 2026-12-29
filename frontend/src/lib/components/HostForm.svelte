@@ -14,6 +14,7 @@
   import * as KeePassXC from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/keepassxc/service'
   import { logins } from '../logins.svelte'
   import { prefs } from '../settings.svelte'
+  import { isWindows } from '../platform'
 
   interface Props {
     host: Host
@@ -70,7 +71,11 @@
     try {
       const path = await RDP.ChooseFolder()
       if (!path) return
-      const base = (path.split('/').filter(Boolean).pop() ?? 'Folder').replace(/[^\p{L}\p{N} _.-]/gu, '').slice(0, 32) || 'Folder'
+      if (isWindows && !/^[A-Za-z]:[\\/]?$/.test(path)) {
+        error = { message: 'Windows can only share a whole drive, such as D:\\', field: 'rdp.folders' }
+        return
+      }
+      const base = (path.split(/[\\/]/).filter(Boolean).pop() ?? 'Folder').replace(/[^\p{L}\p{N} _.-]/gu, '').slice(0, 32) || 'Folder'
       let name = base
       for (let i = 2; draft.rdp.folders?.some((f) => f.name.toLowerCase() === name.toLowerCase()); i++) name = `${base.slice(0, 29)} ${i}`
       draft.rdp.folders = [...(draft.rdp.folders ?? []), { name, path }]
@@ -312,7 +317,7 @@
       <div class="min-w-0 flex-1">
         <h2 class="truncate font-display text-lg font-bold">{isNew ? 'New host' : host.name}</h2>
         <p class="truncate text-xs text-subtle">
-          {isTeam ? `${vault?.name ?? 'Team vault'} · ${vault?.teamName ?? 'team'}` : draft.alias ? `from ~/.ssh/config · ${draft.alias}` : draft.group || (isNew ? (isRDP ? 'Opens in its own window with FreeRDP' : 'Saved hosts connect with your ssh') : isRDP ? 'Remote desktop' : 'Saved host')}
+          {isTeam ? `${vault?.name ?? 'Team vault'} · ${vault?.teamName ?? 'team'}` : draft.alias ? `from ~/.ssh/config · ${draft.alias}` : draft.group || (isNew ? (isRDP ? `Opens in its own window with ${isWindows ? 'Remote Desktop Connection' : 'FreeRDP'}` : 'Saved hosts connect with your ssh') : isRDP ? 'Remote desktop' : 'Saved host')}
         </p>
       </div>
       <button type="button" class="grid size-7 place-items-center rounded-lg bg-hop text-muted hover:text-fg" aria-label="Close" onclick={onClose}>
@@ -375,10 +380,12 @@
             <input type="checkbox" class="mt-0.5 accent-accent" bind:checked={r.clipboard} />
             <span>Copy and paste<span class="mt-0.5 block text-[11.5px] text-subtle">Text and files, both ways.</span></span>
           </label>
-          <label class={check}>
-            <input type="checkbox" class="mt-0.5 accent-accent" bind:checked={r.homeFolder} />
-            <span>Share my home folder</span>
-          </label>
+          {#if !isWindows}
+            <label class={check}>
+              <input type="checkbox" class="mt-0.5 accent-accent" bind:checked={r.homeFolder} />
+              <span>Share my home folder</span>
+            </label>
+          {/if}
           {#if r.folders?.length}
             <ul class="flex flex-col gap-1.5" aria-label="Shared folders">
               {#each r.folders as f, i (i)}
@@ -391,9 +398,9 @@
               {/each}
             </ul>
           {/if}
-          <button type="button" class="self-start rounded-lg border border-strong px-2.5 py-1.5 text-xs font-semibold hover:bg-raised" onclick={addFolder}>+ Share a folder…</button>
+          <button type="button" class="self-start rounded-lg border border-strong px-2.5 py-1.5 text-xs font-semibold hover:bg-raised" onclick={addFolder}>+ Share a {isWindows ? 'drive' : 'folder'}…</button>
           {@render field('rdp.folders')}
-          <p class="text-[11.5px] leading-normal text-subtle">Shared folders show under This PC on the remote computer, which can read and change the files in them.</p>
+          <p class="text-[11.5px] leading-normal text-subtle">{#if isWindows}Windows shares only whole drives (choose D:\, for example), and asks each time you connect. {/if}Shared {isWindows ? 'drives' : 'folders'} show under This PC on the remote computer, which can read and change the files in them.</p>
         </fieldset>
 
         <fieldset class={box}>
@@ -405,8 +412,11 @@
           </label>
           <label class={check}>
             <input type="checkbox" class="mt-0.5 accent-accent" bind:checked={r.smartCards} />
-            <span>Use my smart card readers<span class="mt-0.5 block text-[11.5px] text-subtle">For smart card sign-in; needs the pcscd service running here.</span></span>
+            <span>Use my smart card readers<span class="mt-0.5 block text-[11.5px] text-subtle">For smart card sign-in{isWindows ? '' : '; needs the pcscd service running here'}.</span></span>
           </label>
+          {#if isWindows}
+            <p class="text-[11.5px] leading-normal text-subtle">Printers and smart cards work in the own-window mode, not in a tab. USB devices can't be passed through on Windows.</p>
+          {:else}
           <p class="text-xs font-semibold text-text">USB devices <span class="font-normal text-subtle">(beta)</span></p>
           {#if r.usb?.length}
             <ul class="flex flex-col gap-1.5" aria-label="USB devices passed through">
@@ -440,6 +450,7 @@
             While connected, the remote computer uses the device instead of this one. FreeRDP may need permission to open it (udev rules). Devices, printers and smart cards work in
             the own-window mode, not in a tab.
           </p>
+          {/if}
         </fieldset>
 
         <fieldset class={box}>

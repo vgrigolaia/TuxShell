@@ -46,6 +46,29 @@ type ShellAuth interface {
 	BeginQuiet(hostID int64, target string) (env []string, started func(pid int), end func())
 }
 
+// Quiet lets auth answer the password prompt of cmd, a batch-mode ssh to a saved host that isn't started yet; without
+// auth (nil) or a password for it, cmd asks nothing. target is auth.Target's answer from before cmd was built. Call
+// started with cmd's PID, and end when cmd ended or couldn't start.
+func Quiet(cmd *exec.Cmd, auth ShellAuth, hostID int64, target string) (started func(pid int), end func()) {
+	env := cmd.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	started, end = func(int) {}, func() {}
+	var answers []string
+	if auth != nil {
+		answers, started, end = auth.BeginQuiet(hostID, target)
+	}
+	if answers == nil {
+		answers = []string{"SSH_ASKPASS_REQUIRE=never"}
+	} else {
+		// ssh takes the first value of an option.
+		cmd.Args = slices.Insert(cmd.Args, 1, "-o", "BatchMode=no", "-o", "NumberOfPasswordPrompts=1")
+	}
+	cmd.Env = append(slices.Clip(env), answers...)
+	return started, end
+}
+
 // Shells holds the open logins. Its zero value works, without saved passwords.
 type Shells struct {
 	Auth ShellAuth
@@ -205,23 +228,12 @@ func (s *Shells) start(ctx context.Context, r Remote, stderr io.Writer) (*remote
 	token := newToken()
 	args := append(slices.Clone(r.args), "exec sh -c "+quote(shellLoop)+" "+token)
 	cmd := platform.Detach(exec.Command(r.ssh, args...))
-	env := r.env
-	if env == nil {
-		env = os.Environ()
+	cmd.Env = r.env
+	auth := s.Auth
+	if r.hostID == 0 {
+		auth = nil
 	}
-	env = slices.Clip(env)
-	started, end := func(int) {}, func() {}
-	var auth []string
-	if s.Auth != nil && r.hostID != 0 {
-		auth, started, end = s.Auth.BeginQuiet(r.hostID, r.target)
-	}
-	if auth == nil {
-		auth = []string{"SSH_ASKPASS_REQUIRE=never"}
-	} else {
-		// ssh takes the first value of an option.
-		cmd.Args = slices.Insert(cmd.Args, 1, "-o", "BatchMode=no", "-o", "NumberOfPasswordPrompts=1")
-	}
-	cmd.Env = append(env, auth...)
+	started, end := Quiet(cmd, auth, r.hostID, r.target)
 
 	sh := &remoteShell{cmd: cmd, end: end, ended: make(chan struct{})}
 	var err error

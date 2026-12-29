@@ -36,6 +36,8 @@ type Session struct {
 	Error string `json:"error"`
 	// Tunnel is "via <jump host>" when it goes through SSH.
 	Tunnel string `json:"tunnel"`
+	// Note says what of the host's options this window can't do, or "".
+	Note string `json:"note"`
 }
 
 // CertError stops a connection until the user trusts the certificate:
@@ -78,6 +80,16 @@ type running struct {
 	cmd    *exec.Cmd
 	tunnel *exec.Cmd
 	log    []string
+	// clean removes what the window was started with.
+	clean func()
+}
+
+// window is a started remote desktop program.
+type window struct {
+	cmd   *exec.Cmd
+	out   io.Reader // its messages
+	note  string    // see Session.Note
+	clean func()
 }
 
 // Service opens remote desktops. Its exported methods are bound to the frontend.
@@ -217,7 +229,8 @@ func (s *Service) prepare(ctx context.Context, hostID int64, trust string) (*pre
 	return p, nil
 }
 
-// Connect opens a remote desktop for a saved RDP host in FreeRDP's window.
+// Connect opens a remote desktop for a saved RDP host in a window of its own: FreeRDP's, or on Windows the system's
+// Remote Desktop Connection.
 func (s *Service) Connect(ctx context.Context, hostID int64, opts ConnectOptions) (Session, error) {
 	if err := applock.Guard(); err != nil {
 		return Session{}, err
@@ -247,40 +260,14 @@ func (s *Service) Connect(ctx context.Context, hostID int64, opts ConnectOptions
 		}
 	}
 
-	args, err := Args(h, Connection{Server: server, Port: port, Password: password, Fingerprint: fingerprint, Title: h.Name + " · TuxShell"})
+	w, err := openWindow(client, h, Connection{Server: server, Port: port, Password: password, Fingerprint: fingerprint, Title: h.Name + " · TuxShell"})
 	if err != nil {
 		stop()
 		return Session{}, err
-	}
-	// On the host in a Flatpak; the options still only go through stdin.
-	cmd := platform.HostCommand(context.Background(), []string{"WLOG_LEVEL=WARN"}, "", client.Path, "/args-from:stdin")
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		stop()
-		return Session{}, err
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		stop()
-		return Session{}, err
-	}
-	cmd.Stderr = cmd.Stdout
-	if err := cmd.Start(); err != nil {
-		stop()
-		return Session{}, err
-	}
-	// All options, the password too, go through the pipe and nowhere else.
-	_, werr := io.WriteString(stdin, strings.Join(args, "\n")+"\n")
-	_ = stdin.Close()
-	if werr != nil {
-		// SIGTERM, which flatpak-spawn passes on to FreeRDP.
-		_ = platform.Terminate(cmd.Process)
-		stop()
-		return Session{}, werr
 	}
 
-	r := &running{cmd: cmd, tunnel: tunnel, info: Session{
-		ID: strconv.FormatUint(s.seq.Add(1), 10), HostID: h.ID, Name: h.Name, State: "connecting", Started: time.Now().UnixMilli(),
+	r := &running{cmd: w.cmd, tunnel: tunnel, clean: w.clean, info: Session{
+		ID: strconv.FormatUint(s.seq.Add(1), 10), HostID: h.ID, Name: h.Name, State: "connecting", Started: time.Now().UnixMilli(), Note: w.note,
 	}}
 	if tunnel != nil {
 		r.info.Tunnel = "via " + h.ProxyJump
@@ -291,11 +278,42 @@ func (s *Service) Connect(ctx context.Context, hostID int64, opts ConnectOptions
 	s.changed()
 	// Copied before watch starts, which changes r.info under s.mu.
 	info := r.info
-	go s.watch(r, out)
+	go s.watch(r, w.out)
 	return info, nil
 }
 
-// watch keeps FreeRDP's last log lines and reports the end.
+// startFreeRDP runs FreeRDP with its options on stdin.
+func startFreeRDP(client Client, h hosts.Host, c Connection) (*window, error) {
+	args, err := Args(h, c)
+	if err != nil {
+		return nil, err
+	}
+	// On the host in a Flatpak; the options still only go through stdin.
+	cmd := platform.HostCommand(context.Background(), []string{"WLOG_LEVEL=WARN"}, "", client.Path, "/args-from:stdin")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	// All options, the password too, go through the pipe and nowhere else.
+	_, werr := io.WriteString(stdin, strings.Join(args, "\n")+"\n")
+	_ = stdin.Close()
+	if werr != nil {
+		// SIGTERM, which flatpak-spawn passes on to FreeRDP.
+		_ = platform.Terminate(cmd.Process)
+		return nil, werr
+	}
+	return &window{cmd: cmd, out: out, clean: func() {}}, nil
+}
+
+// watch keeps the window's last log lines and reports the end.
 func (s *Service) watch(r *running, out io.Reader) {
 	opened := time.AfterFunc(4*time.Second, func() { s.setState(r, "open") })
 	sc := bufio.NewScanner(out)
@@ -310,13 +328,14 @@ func (s *Service) watch(r *running, out io.Reader) {
 	}
 	err := r.cmd.Wait()
 	opened.Stop()
+	r.clean()
 	if r.tunnel != nil && r.tunnel.Process != nil {
 		_ = r.tunnel.Process.Kill()
 		_ = r.tunnel.Wait()
 	}
 	s.mu.Lock()
 	r.info.State, r.info.Ended = "ended", time.Now().UnixMilli()
-	r.info.Error = explain(r.log, err)
+	r.info.Error = windowError(r.log, err)
 	s.mu.Unlock()
 	s.changed()
 }
@@ -388,6 +407,7 @@ func (s *Service) ServiceShutdown() error {
 	for _, r := range s.sessions {
 		if r.info.State != "ended" {
 			_ = platform.Terminate(r.cmd.Process)
+			r.clean()
 		}
 	}
 	return nil
@@ -446,12 +466,12 @@ func explainDial(err error, tunneled bool) error {
 	switch {
 	case strings.Contains(msg, "no such host"):
 		return errors.New("the host name couldn't be found")
-	case strings.Contains(msg, "connection refused"):
+	case strings.Contains(msg, "connection refused"), strings.Contains(msg, "actively refused"): // the latter on Windows
 		if tunneled {
 			return errors.New("the jump host couldn't reach the remote desktop port (is RDP enabled there?)")
 		}
 		return errors.New("the server refused the connection (is Remote Desktop enabled and the port open?)")
-	case strings.Contains(msg, "timeout") || strings.Contains(msg, "deadline"):
+	case strings.Contains(msg, "timeout") || strings.Contains(msg, "deadline") || strings.Contains(msg, "did not properly respond"):
 		return errors.New("the server didn't answer (check the address, port and firewall)")
 	case strings.Contains(msg, "not an RDP server"):
 		return errors.New("something answered on that port, but it isn't Remote Desktop")

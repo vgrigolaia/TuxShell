@@ -4,6 +4,7 @@
   import { hostStore } from '../hosts.svelte'
   import HostBadge from './HostBadge.svelte'
   import Icon from './Icon.svelte'
+  import { isWindows } from '../platform'
 
   interface Props {
     onClose: () => void
@@ -69,6 +70,7 @@
               {#if s.state === 'connecting'}Connecting…{:else if s.state === 'open'}Open · {since(s)}{:else if s.error}{s.error}{:else}Closed after {since(s)}{/if}
               {#if s.tunnel && s.state !== 'ended'}<span class="text-subtle"> · {s.tunnel}</span>{/if}
             </p>
+            {#if s.note && s.state !== 'ended'}<p class="text-[11px] text-subtle">{s.note}</p>{/if}
           </div>
           {#if s.state === 'ended'}
             {#if host}<button class="h-7 rounded-lg border border-strong px-2.5 text-xs font-semibold hover:bg-raised" onclick={() => reconnect(s)}>Reconnect</button>{/if}
@@ -79,7 +81,7 @@
             <button class="h-7 rounded-lg border border-strong px-2.5 text-xs font-semibold hover:bg-raised" onclick={() => remoteDesktops.disconnect(s.id)}>Disconnect</button>
           {/if}
         </div>
-        {#if s.error || s.state === 'ended'}
+        {#if !isWindows && (s.error || s.state === 'ended')}
           <button class="mt-1 ml-[42px] text-[11px] text-subtle underline-offset-2 hover:text-fg hover:underline" aria-expanded={details?.id === s.id} onclick={() => showDetails(s)}>
             {details?.id === s.id ? 'Hide details' : 'Show details'}
           </button>

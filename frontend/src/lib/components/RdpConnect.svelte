@@ -3,6 +3,7 @@
   import { prettyFingerprint, remoteDesktops, type CertProblem } from '../rdp.svelte'
   import { hostStore, type Host } from '../hosts.svelte'
   import { prefs } from '../settings.svelte'
+  import { isWindows } from '../platform'
   import HostBadge from './HostBadge.svelte'
   import Icon from './Icon.svelte'
 
@@ -122,12 +123,13 @@
         >
       {/each}
     </div>
-    {#if inTab}<p class="mt-2 text-[11px] text-subtle">Drawn inside TuxShell. Copying text and files works (drop files on it, or Send files); shared folders, sound and saved passwords only work in its own window for now.</p>{/if}
+    {#if inTab}<p class="mt-2 text-[11px] text-subtle">Drawn inside TuxShell. Copying text and files works (drop files on it, or Send files); shared {isWindows ? 'drives' : 'folders'}, sound and saved passwords only work in its own window for now.</p>
+    {:else if isWindows}<p class="mt-2 text-[11px] text-subtle">Opens with Windows' Remote Desktop Connection. Windows asks each time what to share: tick Clipboard there to copy and paste. It may also ask about the server's certificate.</p>{/if}
   </div>
   <div class="px-5 py-4">
     {#if missing}
-      <p class="text-[13px] text-muted">Remote desktops open with FreeRDP, which isn't installed.</p>
-      <p class="mt-2 rounded-lg bg-raised px-3 py-2 font-mono text-xs break-words">{missing}</p>
+      <p class="text-[13px] text-muted">{isWindows ? "Windows' Remote Desktop Connection wasn't found. You can still open this in a tab." : "Remote desktops open with FreeRDP, which isn't installed."}</p>
+      {#if !isWindows}<p class="mt-2 rounded-lg bg-raised px-3 py-2 font-mono text-xs break-words">{missing}</p>{/if}
     {:else if cert}
       {#if cert.kind === 'changed'}
         <div role="alert" class="rounded-xl border border-danger/50 bg-danger/10 px-3.5 py-3">

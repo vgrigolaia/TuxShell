@@ -357,7 +357,7 @@ func (r Resolver) TunnelCommand(id int64, f Forward) (*exec.Cmd, error) {
 		return nil, err
 	}
 	args := append(tunnelOptions(), f[0], f[1])
-	return r.command(ssh, append(args, Args(h)...)...), nil
+	return platform.NoWindow(r.command(ssh, append(args, Args(h)...)...)), nil
 }
 
 // JumpTunnelCommand returns a forward-only ssh through jump, a ProxyJump
@@ -382,7 +382,7 @@ func (r Resolver) JumpTunnelCommand(jump string, f Forward) (*exec.Cmd, error) {
 		return nil, err
 	}
 	args := append(tunnelOptions(), f[0], f[1])
-	return r.command(ssh, append(args, Args(h)...)...), nil
+	return platform.NoWindow(r.command(ssh, append(args, Args(h)...)...)), nil
 }
 
 // ControlCommand asks the host's shared connection (an open terminal) to
