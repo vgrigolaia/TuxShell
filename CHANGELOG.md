@@ -10,6 +10,10 @@ All notable changes to TuxShell are listed here. Versions follow
 - Windows (beta): TuxShell runs on 64-bit Windows 10 (1809 or newer) and Windows 11, with an installer that needs no
   administrator. It uses the ssh that comes with Windows. What differs from Linux and macOS is in the README, under
   *TuxShell on Windows*.
+- Sync: the theme, accent colour, imported themes, fonts, terminal profiles and shortcuts now sync too, so a new computer
+  looks like your other ones after you sign in. Linux and Windows share their shortcuts, macOS keeps its own. If two computers already
+  look different, both take the look that synced first; no terminal profile is lost. Turn off *Sync preferences* on the *Sync
+  & Teams* page to keep a computer's own look.
 
 ### Changed
 

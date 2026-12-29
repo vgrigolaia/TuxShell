@@ -1,9 +1,7 @@
 package settings
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"log"
 	"os/exec"
 	"slices"
@@ -27,25 +25,11 @@ type Service struct {
 	// and the group order alone until the user saves (it would push "no layouts" everywhere, or overwrite the file).
 	loadFailed bool
 
-	// OnChange, when set, runs after the frontend saved a change to what syncs (layouts, group order).
+	// OnChange, when set, runs after the frontend saved a change to what syncs (see syncedPart).
 	OnChange func()
-	// replaced is what sync last replaced. A save from a copy older than that sync (older SyncRev) that still
-	// carries exactly the replaced value keeps the synced one; a real edit in it still counts.
-	replaced *syncedPart
-}
-
-// syncedPart is the part of the settings that cloud sync shares between computers.
-type syncedPart struct {
-	Layouts    []Layout
-	GroupOrder []string
-}
-
-func partOf(s Settings) syncedPart { return syncedPart{Layouts: s.Layouts, GroupOrder: s.GroupOrder} }
-
-func sameJSON(a, b any) bool {
-	x, err1 := json.Marshal(a)
-	y, err2 := json.Marshal(b)
-	return err1 == nil && err2 == nil && bytes.Equal(x, y)
+	// bases holds what synced at each SyncRev that sync has since replaced. A save from a copy older than the last
+	// sync (older SyncRev) is merged against it: only what the user changed in that copy counts.
+	bases map[int64]syncedPart
 }
 
 // NewService loads settings from path. A broken file is logged and the
@@ -86,13 +70,9 @@ func (s *Service) Save(in Settings) (Settings, error) {
 		return Settings{}, &ValidationError{Field: "shell", Message: "not a login shell listed in /etc/shells"}
 	}
 	s.mu.Lock()
-	if r := s.replaced; r != nil && in.SyncRev != s.current.SyncRev {
-		if sameJSON(in.Layouts, r.Layouts) {
-			in.Layouts = s.current.Layouts
-		}
-		if sameJSON(in.GroupOrder, r.GroupOrder) {
-			in.GroupOrder = s.current.GroupOrder
-		}
+	if base, ok := s.bases[in.SyncRev]; ok && in.SyncRev != s.current.SyncRev {
+		mergeStale(&in, base, s.current)
+		in.normalize()
 	}
 	in.SyncRev = s.current.SyncRev
 	changed := !sameJSON(partOf(in), partOf(s.current))
@@ -109,43 +89,14 @@ func (s *Service) Save(in Settings) (Settings, error) {
 	return in, nil
 }
 
-// Synced returns the layouts and group order (for cloud sync). A function, not a method, so it isn't bound to the
-// frontend.
-func Synced(s *Service) (layouts []Layout, groupOrder []string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.current.Layouts, s.current.GroupOrder
-}
-
-// SyncReady reports whether cloud sync may read and change the layouts and group order: false while a settings file
-// that couldn't be read is replaced by the defaults (until the user saves).
-func SyncReady(s *Service) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return !s.loadFailed
-}
-
-// UpdateSynced lets cloud sync change the layouts and group order and stores the result. It returns the layouts and
-// group order as stored (cleaned: ids filled in, bad entries dropped).
-func UpdateSynced(s *Service, f func(layouts []Layout, groupOrder []string) ([]Layout, []string)) ([]Layout, []string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	next := s.current
-	next.Layouts, next.GroupOrder = f(append([]Layout(nil), s.current.Layouts...), append([]string(nil), s.current.GroupOrder...))
-	next.Layouts, next.GroupOrder = cleanLayouts(next.Layouts), cleanGroupOrder(next.GroupOrder)
-	next.SyncRev++
-	if err := save(s.path, next); err != nil {
-		return nil, nil, err
-	}
-	old := partOf(s.current)
-	s.replaced = &old
-	s.current, s.fileExists = next, true
-	return next.Layouts, next.GroupOrder, nil
-}
-
-// Reset restores the defaults.
+// Reset restores the defaults, except whether preferences sync.
 func (s *Service) Reset() (Settings, error) {
-	return s.Save(Defaults())
+	d := Defaults()
+	s.mu.Lock()
+	// The current SyncRev, so it isn't merged like a copy from before the last sync.
+	d.SyncRev, d.SyncPreferences = s.current.SyncRev, s.current.SyncPreferences
+	s.mu.Unlock()
+	return s.Save(d)
 }
 
 // Shell returns the configured local shell, or "" for $SHELL.

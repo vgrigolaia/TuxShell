@@ -341,6 +341,10 @@ func kindLabel(kind string) string {
 		return "tunnels"
 	case KindLayout:
 		return "saved layouts"
+	case KindProfile:
+		return "terminal profiles"
+	case KindTheme:
+		return "imported themes"
 	case KindTeam:
 		return "teams"
 	}

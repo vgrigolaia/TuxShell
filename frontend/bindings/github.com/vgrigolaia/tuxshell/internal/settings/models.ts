@@ -391,7 +391,13 @@ export interface Settings {
     "layouts": Layout[] | null;
 
     /**
-     * SyncRev goes up each time cloud sync changes the layouts or group order. The frontend sends back the value it
+     * SyncPreferences lets cloud sync share the look, terminal profiles, imported themes and shortcuts between the
+     * user's computers. The choice itself belongs to this computer.
+     */
+    "syncPreferences": boolean;
+
+    /**
+     * SyncRev goes up each time cloud sync changes the settings. The frontend sends back the value it
      * got, so Go can tell a save from a copy made before the last sync.
      */
     "syncRev": number;

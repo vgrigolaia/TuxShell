@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/vgrigolaia/tuxshell/internal/e2e"
@@ -12,21 +13,38 @@ import (
 )
 
 // Kinds of records that sync, in the order they are applied: tunnels and layouts point to hosts, so hosts come
-// first. The rest of the settings (theme, fonts, shortcuts…) stays on each computer.
+// first, and imported themes before the look that uses one. Shortcuts are kept apart for Linux and macOS, whose
+// keys differ. The rest of the settings (window, sidebar, app lock, saving passwords…) stays on each computer.
 const (
 	KindHost       = "host"
 	KindSnippet    = "snippet"
 	KindTunnel     = "tunnel"
 	KindLayout     = "layout"
 	KindGroupOrder = "groupOrder"
+	KindTheme      = "theme"
+	KindProfile    = "profile"
+	KindLook       = "look"
+	KindKeys       = "shortcuts"
+	KindKeysMac    = "shortcutsMac"
 	// KindTeam tells the member's other computers how to recognize a team (e2e.JoinProof). Only in the personal vault.
 	KindTeam = "team"
 )
 
-var kinds = []string{KindHost, KindSnippet, KindTunnel, KindLayout, KindGroupOrder, KindTeam}
+var kinds = []string{KindHost, KindSnippet, KindTunnel, KindLayout, KindGroupOrder, KindTheme, KindProfile, KindLook, KindKeys, KindKeysMac, KindTeam}
 
 // singleton kinds have one record (local id 1): the newest change wins, without a conflict copy.
-func singleton(kind string) bool { return kind == KindGroupOrder }
+func singleton(kind string) bool {
+	return kind == KindGroupOrder || kind == KindLook || kind == KindKeys || kind == KindKeysMac
+}
+
+// isPref reports whether the user can keep kind on this computer (settings.SyncPreferences).
+func isPref(kind string) bool {
+	switch kind {
+	case KindTheme, KindProfile, KindLook, KindKeys, KindKeysMac:
+		return true
+	}
+	return false
+}
 
 // Record is one local record in its synced form: JSON without local-only fields. Data nil means the record exists
 // but can't be sent yet (its host isn't synced yet); it is neither pushed nor treated as deleted.
@@ -54,12 +72,22 @@ type Local interface {
 	Remove(kind string, id int64) error
 }
 
-// AppLocal syncs the hosts store (hosts, snippets, tunnels) and, when Settings is set, the saved layouts and the
-// host group order; with Teams, also which teams the member is in.
+// AppLocal syncs the hosts store (hosts, snippets, tunnels) and, when Settings is set, the saved layouts, the
+// host group order and the preferences in settings.SyncedPrefs; with Teams, also which teams the member is in.
 type AppLocal struct {
 	Store    *hosts.Store
 	Settings *settings.Service
 	Teams    *hosts.TeamStore
+	// OS replaces runtime.GOOS in tests.
+	OS string
+}
+
+// keysKind is the kind this computer's shortcuts sync as.
+func (l AppLocal) keysKind() string {
+	if l.OS == "darwin" || l.OS == "" && runtime.GOOS == "darwin" {
+		return KindKeysMac
+	}
+	return KindKeys
 }
 
 // hostPayload drops what belongs to this computer only: the local id, whether a password is in this keyring, and
@@ -137,6 +165,11 @@ func (l AppLocal) Records(kind string, refs Refs) ([]Record, error) {
 			}
 			out = append(out, Record{LocalID: 1, Data: d})
 		}
+	case KindTheme, KindProfile, KindLook, KindKeys, KindKeysMac:
+		if !l.Ready(kind) {
+			return nil, nil
+		}
+		return prefRecords(kind, settings.Prefs(l.Settings), refs)
 	case KindTeam:
 		if l.Teams == nil {
 			return nil, nil
@@ -154,8 +187,13 @@ func (l AppLocal) Records(kind string, refs Refs) ([]Record, error) {
 	return out, nil
 }
 
-// Ready reports whether kind can sync now: layouts and the group order wait while the settings file couldn't be read.
+// Ready reports whether kind can sync now. What is in the settings waits while their file couldn't be read, the
+// preferences while the user keeps them on this computer, and the other system's shortcuts always.
 func (l AppLocal) Ready(kind string) bool {
+	if isPref(kind) {
+		return l.Settings != nil && settings.SyncReady(l.Settings) && settings.SyncsPrefs(l.Settings) &&
+			(kind != KindKeys && kind != KindKeysMac || kind == l.keysKind())
+	}
 	if kind == KindLayout || kind == KindGroupOrder {
 		return l.Settings != nil && settings.SyncReady(l.Settings)
 	}
@@ -241,6 +279,11 @@ func (l AppLocal) Put(kind string, id int64, data []byte, refs Refs) (Record, er
 		}
 		d, err := json.Marshal(groupOrderPayload{Groups: order})
 		return Record{LocalID: 1, Data: d}, err
+	case KindTheme, KindProfile, KindLook, KindKeys, KindKeysMac:
+		if !l.Ready(kind) {
+			return Record{}, ErrSkip
+		}
+		return putPref(l.Settings, kind, id, data)
 	case KindTeam:
 		if l.Teams == nil {
 			return Record{}, ErrSkip
@@ -284,6 +327,11 @@ func (l AppLocal) Remove(kind string, id int64) error {
 			}
 			return out, order
 		})
+	case KindTheme, KindProfile, KindLook, KindKeys, KindKeysMac:
+		if !l.Ready(kind) {
+			return nil
+		}
+		return removePref(l.Settings, kind, id)
 	case KindTeam:
 		if l.Teams == nil {
 			return nil

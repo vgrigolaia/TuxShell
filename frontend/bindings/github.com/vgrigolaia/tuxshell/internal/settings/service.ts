@@ -37,7 +37,7 @@ export function Get(): $CancellablePromise<$models.Loaded> {
 }
 
 /**
- * Reset restores the defaults.
+ * Reset restores the defaults, except whether preferences sync.
  */
 export function Reset(): $CancellablePromise<$models.Settings> {
     return $Call.ByID(662353681);
