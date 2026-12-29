@@ -5,6 +5,8 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-29
+
 ### Added
 
 - Windows (beta): TuxShell runs on 64-bit Windows 10 (1809 or newer) and Windows 11, with an installer that needs no
@@ -668,6 +670,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.13.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.13.0
 [1.12.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.12.1
 [1.12.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.12.0
 [1.11.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.11.0

@@ -92,6 +92,11 @@
   </branding>
 
   <releases>
+    <release version="1.13.0" date="2026-12-29">
+      <description>
+        <p>Sync now also keeps your theme, fonts, terminal profiles and shortcuts the same on your computers. A link whose text hides its address shows the address before it opens, syncing many hosts is faster, and testing a key's login through a jump host shows the server's own answer. TuxShell is now also available for Windows, as a beta.</p>
+      </description>
+    </release>
     <release version="1.12.1" date="2026-12-28">
       <description>
         <p>Share whole groups of hosts with a team, see when teammates share new ones and what each vault holds, follow how far a sync is, and set a new sync password if you forgot yours on a computer that is still signed in.</p>
