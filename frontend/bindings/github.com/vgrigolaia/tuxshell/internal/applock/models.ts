@@ -40,7 +40,7 @@ export interface Status {
     "retryInMs": number;
 
     /**
-     * System is what this computer offers for SystemUnlock: SystemLogin, SystemTouchID, or "" (nothing).
+     * System is what this computer offers for SystemUnlock: SystemLogin, SystemTouchID, SystemHello, or "" (nothing).
      */
     "system": string;
 }

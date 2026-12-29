@@ -53,6 +53,7 @@ var ErrLocked = errors.New("TuxShell is locked")
 const (
 	SystemLogin   = "login"   // the computer's password (Linux: polkit, also a fingerprint; macOS without Touch ID)
 	SystemTouchID = "touchid" // macOS: Touch ID or the Mac's password
+	SystemHello   = "hello"   // Windows Hello: PIN, face or fingerprint
 )
 
 // errSystemCancelled: the user closed the system's dialog. Not an error to show.
@@ -113,7 +114,7 @@ type Status struct {
 	Options Options `json:"options"`
 	// RetryInMs is how long to wait before the next try after wrong passwords (0 = now).
 	RetryInMs int64 `json:"retryInMs"`
-	// System is what this computer offers for SystemUnlock: SystemLogin, SystemTouchID, or "" (nothing).
+	// System is what this computer offers for SystemUnlock: SystemLogin, SystemTouchID, SystemHello, or "" (nothing).
 	System string `json:"system"`
 }
 
@@ -354,6 +355,7 @@ func (s *Service) UnlockWithSystem() error {
 	if !s.asking.CompareAndSwap(false, true) {
 		return nil // already asking
 	}
+	waitForScreen()
 	ctx, cancel := context.WithTimeout(context.Background(), systemTimeout)
 	err := s.systemAuth(ctx)
 	cancel()

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { isMac } from '../platform'
-  import { appLock, defaultLockOptions, type Options } from '../applock.svelte'
+  import { appLock, defaultLockOptions, type Options, systemLoginName } from '../applock.svelte'
   import { keybindings } from '../keybindings.svelte'
 
   const id = $props.id()
@@ -124,8 +124,12 @@
         }}
       />
       <span>
-        {st.system === 'touchid' ? "Also unlock with Touch ID or the Mac's password" : "Also unlock with your computer's login (its password or a fingerprint)"}
-        <span class={hint}>Anyone who knows your computer's password can then open TuxShell. Changing these options still needs the lock password.</span>
+        {st.system === 'touchid'
+          ? "Also unlock with Touch ID or the Mac's password"
+          : st.system === 'hello'
+            ? 'Also unlock with Windows Hello (PIN, face or fingerprint)'
+            : "Also unlock with your computer's login (its password or a fingerprint)"}
+        <span class={hint}>Anyone who knows your computer's {st.system === 'hello' ? 'PIN' : 'password'} can then open TuxShell. Changing these options still needs the lock password.</span>
       </span>
     </label>
     {#if opts.systemUnlock}
@@ -134,7 +138,7 @@
         <div class="flex flex-wrap gap-x-5 gap-y-1.5">
           <label class={check}>
             <input type="radio" class="mt-0.5 accent-accent" name="{id}-default" value={true} bind:group={opts.preferSystem} onchange={() => (edited = true)} />
-            <span>{st.system === 'touchid' ? 'Touch ID' : "The computer's login"}</span>
+            <span>{st.system === 'login' ? "The computer's login" : systemLoginName(st.system)}</span>
           </label>
           <label class={check}>
             <input type="radio" class="mt-0.5 accent-accent" name="{id}-default" value={false} bind:group={opts.preferSystem} onchange={() => (edited = true)} />

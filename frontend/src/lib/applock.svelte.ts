@@ -9,6 +9,10 @@ export type { Options }
 /** Options offered when the lock is turned on (the same as Go's DefaultOptions). */
 export const defaultLockOptions: Options = { startup: 'session', idleMinutes: 30, onScreenLock: true, systemUnlock: false, preferSystem: false }
 
+/** What the computer's own login is called: on a button and in a sentence. */
+export const systemLoginName = (system: string) =>
+  system === 'touchid' ? 'Touch ID' : system === 'hello' ? 'Windows Hello' : "the computer's login"
+
 /** How often user activity is reported to Go at most (it only needs minutes). */
 const ACTIVITY_EVERY_MS = 20_000
 
@@ -67,7 +71,7 @@ class AppLockState {
 
   /** Each returns '' on success, else the reason. */
   unlock = (password: string) => this.call(() => AppLock.Unlock(password))
-  /** Asks the computer's own login (polkit, Touch ID); '' also when the dialog was cancelled. */
+  /** Asks the computer's own login (polkit, Touch ID, Windows Hello); '' also when the dialog was cancelled. */
   unlockWithSystem = () => this.call(() => AppLock.UnlockWithSystem())
   enable = (password: string, opts: Options) => this.call(() => AppLock.Enable(password, opts))
   setOptions = (password: string, opts: Options) => this.call(() => AppLock.SetOptions(password, opts))

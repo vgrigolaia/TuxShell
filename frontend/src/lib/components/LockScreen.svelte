@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { Window } from '@wailsio/runtime'
   import { isMac } from '../platform'
-  import { appLock } from '../applock.svelte'
+  import { appLock, systemLoginName } from '../applock.svelte'
   import Logo from './Logo.svelte'
   import Icon from './Icon.svelte'
 
@@ -92,7 +92,7 @@
       ? 'bg-accent text-on-accent hover:bg-accent/90'
       : 'border border-strong bg-panel hover:bg-raised'}"
     disabled={busy}
-    onclick={unlockWithSystem}>{system === 'touchid' ? 'Use Touch ID' : "Use the computer's login"}</button
+    onclick={unlockWithSystem}>Use {systemLoginName(system)}</button
   >
 {/snippet}
 
@@ -123,7 +123,7 @@
         <h1 id="{id}-title" class="flex items-center gap-2 text-lg font-bold"><Icon name="lock" size={17} /> TuxShell is locked</h1>
         <p class="text-sm text-muted">
           {preferSystem
-            ? `Confirm it's you with ${system === 'touchid' ? 'Touch ID' : "the computer's login"}, or type the app lock password.`
+            ? `Confirm it's you with ${systemLoginName(system)}, or type the app lock password.`
             : 'Type the app lock password.'} Your open sessions keep running.
         </p>
       </div>
