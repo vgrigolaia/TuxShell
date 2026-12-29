@@ -188,11 +188,16 @@
       const ok = res.copied ?? []
       const existing = res.existing ?? []
       const failed = res.failed ?? []
+      const links = res.skipped ?? []
       const done = ok.length ? `Copied ${ok.length === 1 ? ok[0] : `${ok.length} items`} to ${into}.` : 'Nothing copied.'
       const parts = [done]
       if (existing.length) parts.push(`Already there: ${existing.join(', ')}.`)
       if (failed.length) parts.push(`Skipped: ${failed.join('; ')}`)
-      notice = { text: parts.join(' '), tone: existing.length || failed.length ? 'warn' : 'ok' }
+      if (links.length) {
+        const more = links.length > 5 ? ` and ${links.length - 5} more` : ''
+        parts.push(`Links and special files aren't copied on Windows: ${links.slice(0, 5).join(', ')}${more}.`)
+      }
+      notice = { text: parts.join(' '), tone: existing.length || failed.length || links.length ? 'warn' : 'ok' }
       if (existing.length) replaceable = { c, names: existing, to, toDir, into }
     } catch (err) {
       const msg = errorMessage(err)
