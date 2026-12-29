@@ -271,32 +271,30 @@ func (r Resolver) KeyTestRemote(id int64, user, target, keyFile string) (Remote,
 	if err != nil {
 		return Remote{}, err
 	}
-	var proxy []string
 	env := r.env(ssh, Args(h))
-	switch {
-	case !CanShare:
-		// Nothing to share: log in to the jump host too, with its own key or
-		// the agent. Not with -J, which passes -v on, and the jump host's
-		// answers would be read as the server's. The same goes for a jump
-		// host that only ~/.ssh/config names.
-		jump := h.ProxyJump
-		if jump == "" {
-			jump = setting(ssh, "proxyjump", Args(h))
+	// A jump host may be named only by ~/.ssh/config. Left to ssh (or with
+	// -J) it gets -v too, and its answers would be read as the server's.
+	jump, saved := h.ProxyJump, h.ProxyJump != ""
+	if !saved {
+		jump = setting(ssh, "proxyjump", Args(h))
+	}
+	var proxy []string
+	if jump != "" {
+		p, err := "", error(nil)
+		if CanShare {
+			// A new login to the jump host may need a passphrase nobody can
+			// type here. Reach the server through the connection its terminal
+			// has open instead: the server connects to its own address.
+			p, err = r.throughMaster(ssh, h)
 		}
-		if jump == "" {
-			break
+		if !CanShare || (err != nil && !saved) {
+			// Log in to the jump host too, with its own key or the agent.
+			var ok bool
+			if p, ok = directProxyCommand(ssh, jump, "BatchMode=yes", "ConnectTimeout=10"); !ok {
+				return Remote{}, errors.New("can't test through this jump host: check how it is written")
+			}
+			err = nil
 		}
-		p, ok := directProxyCommand(ssh, jump, "BatchMode=yes", "ConnectTimeout=10")
-		if !ok {
-			return Remote{}, errors.New("can't test through this jump host: check how it is written")
-		}
-		proxy = []string{"-o", "ProxyCommand=" + p}
-		h.ProxyJump = ""
-	case h.ProxyJump != "":
-		// A new login to the jump host may need a passphrase nobody can type
-		// here. Reach the server through the connection its terminal has
-		// open instead: the server connects to its own address.
-		p, err := r.throughMaster(ssh, h)
 		if err != nil {
 			return Remote{}, err
 		}

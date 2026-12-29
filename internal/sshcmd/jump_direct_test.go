@@ -21,6 +21,12 @@ import (
 
 func TestDirectProxyCommand(t *testing.T) {
 	exe := `C:\Program Files\OpenSSH\ssh.exe`
+	if CanShare { // a shell runs it
+		if _, ok := directProxyCommand("/opt/$(x)/ssh", "jump"); ok {
+			t.Error("took a path the shell would change")
+		}
+		exe = "/usr/bin/ssh"
+	}
 	for _, c := range []struct{ jump, want string }{
 		{"jump", `"` + exe + `" "-o" "BatchMode=yes" "-W" "[%h]:%p" "--" "jump"`},
 		{"a, me@[fe80::1%eth0]:2222", `"` + exe + `" "-o" "BatchMode=yes" "-J" "a" "-p" "2222" "-l" "me" "-W" "[%h]:%p" "--" "fe80::1%%eth0"`},

@@ -69,3 +69,53 @@ func TestKeyTestThroughOpenConnection(t *testing.T) {
 		t.Errorf("args still log in to the jump host: %q", joined)
 	}
 }
+
+// A jump host that only ~/.ssh/config names never gets the test's -v: ssh gets a ProxyCommand instead.
+func TestKeyTestWithJumpHostFromConfig(t *testing.T) {
+	real, err := exec.LookPath("ssh")
+	if err != nil {
+		t.Skip("no ssh")
+	}
+	dir := t.TempDir()
+	config := filepath.Join(dir, "config")
+	if err := os.WriteFile(config, []byte("Host none\n ProxyJump none\nHost db\n ProxyJump me@jump.example:2200\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\nexec '"+real+"' -F '"+config+"' \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	args := func(r Resolver, target string) string {
+		t.Helper()
+		rem, err := r.KeyTestRemote(0, "", target, "/k")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(rem.Command(context.Background(), "true").Args, " ")
+	}
+	r := Resolver{ControlDir: t.TempDir()}
+	for _, target := range []string{"none", "other"} {
+		if got := args(r, target); strings.Contains(got, "ProxyCommand") {
+			t.Errorf("%s has no jump host: %q", target, got)
+		}
+	}
+	// Without an open connection it logs in to the jump host itself.
+	if got := args(r, "db"); !strings.Contains(got, `"-p" "2200" "-l" "me" "-W" "[%h]:%p" "--" "jump.example"`) {
+		t.Errorf("no login to the jump host: %q", got)
+	}
+	// With one it goes through that.
+	h, err := ParseTarget("db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := strings.ReplaceAll(controlPath(filepath.Join(dir, "ssh"), append(sessionOptions(r.ControlDir), Args(h)...)), "%%", "%")
+	if cp == "" {
+		t.Skip("ssh -G gave no ControlPath")
+	}
+	if err := os.WriteFile(cp, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := args(r, "db"); !strings.Contains(got, "ControlPath="+cp) || strings.Contains(got, "jump.example") {
+		t.Errorf("not through the open connection: %q", got)
+	}
+}

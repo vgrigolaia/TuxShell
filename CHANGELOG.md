@@ -19,6 +19,7 @@ All notable changes to TuxShell are listed here. Versions follow
 ### Fixed
 
 - The two lists in the app lock's options no longer overlap.
+- *Test login* for a key no longer takes the answer of a jump host set in `~/.ssh/config` for the server's.
 
 ## [1.12.1] - 2026-12-28
 

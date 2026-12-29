@@ -106,13 +106,13 @@ func proxyCommand(jump string) (string, bool) {
 	return strings.Join(quoted, " "), true
 }
 
-// directProxyCommand is proxyCommand for a system without shared connections
-// (Windows), with ssh options such as "BatchMode=yes" for the login to the
-// last hop. OpenSSH for Windows starts a ProxyCommand itself, without a shell,
-// so the quotes are the double ones its own -J uses.
+// directProxyCommand is proxyCommand for any system, with ssh options such as
+// "BatchMode=yes" for the login to the last hop. OpenSSH for Windows starts a
+// ProxyCommand itself, without a shell, so the quotes are the double ones its
+// own -J uses; elsewhere a shell reads them, so ssh's path must be a plain one.
 func directProxyCommand(ssh, jump string, options ...string) (string, bool) {
 	args, ok := hopArgs(jump)
-	if !ok {
+	if !ok || (CanShare && !safePath.MatchString(ssh)) {
 		return "", false
 	}
 	var opts []string
