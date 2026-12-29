@@ -5,6 +5,11 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- A new install offers the app lock when TuxShell starts for the first time. Skip it if you don't need it; it stays in
+  Preferences → Security.
+
 ## [1.13.0] - 2026-12-29
 
 ### Added

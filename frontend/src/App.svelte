@@ -40,6 +40,7 @@
   import { MAX_PANES, fromOrientation, type Dir } from './lib/layout'
   import { layouts } from './lib/layouts.svelte'
   import { appLock } from './lib/applock.svelte'
+  import AppLockOffer from './lib/components/AppLockOffer.svelte'
   import { notices } from './lib/notices.svelte'
   import Notices from './lib/components/Notices.svelte'
   import type { PaneActions, Source, TabInfo } from './lib/tabs'
@@ -47,6 +48,8 @@
   type Panel = { kind: 'none' } | { kind: 'clipboard' } | { kind: 'files'; source: string } | { kind: 'host'; host: Host }
 
   let panel = $state<Panel>({ kind: 'none' })
+  // A new install's first start.
+  const offerLock = $derived(prefs.loaded && prefs.value.offerAppLock && !appLock.status.enabled)
   let importOpen = $state(false)
   let importStart = $state<'sshconfig' | undefined>()
   function openImport(start?: 'sshconfig') {
@@ -305,7 +308,7 @@
     // Capture phase, so shortcuts win over the focused terminal. Copy and
     // paste are left to the terminal, which knows about the selection.
     const onKey = (e: KeyboardEvent) => {
-      if (appLock.locked) return // the lock screen has the keyboard
+      if (appLock.locked || offerLock) return // the lock screen, or the offer to turn it on, has the keyboard
       const id = keybindings.match(e)
       if (!id || id === 'copy' || id === 'paste' || id === 'prevCommand' || id === 'nextCommand') return
       e.preventDefault()
@@ -839,4 +842,8 @@
     onConfirm={() => confirmDelete(host)}
     onClose={() => (deleting = null)}
   />
+{/if}
+
+{#if offerLock && !appLock.locked}
+  <AppLockOffer onDone={() => prefs.appLockOffered()} />
 {/if}

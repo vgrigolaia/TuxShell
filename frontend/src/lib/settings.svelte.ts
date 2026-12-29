@@ -77,6 +77,7 @@ const defaults = (): Settings => ({
   window: { start: 'last', alwaysOnTop: false },
   hiddenSshConfigHosts: [],
   statusTimings: false,
+  offerAppLock: false,
   keepClipboardOpen: false,
   hostStatus: true,
   updateCheck: true,
@@ -282,6 +283,12 @@ class Preferences {
   /** Changes the connection history settings, e.g. setHistory({ days: 30 }). */
   setHistory(patch: Partial<Settings['history']>) {
     this.value.history = { ...(this.value.history ?? { enabled: true, days: 90, max: 1000 }), ...patch }
+    this.queueSave()
+  }
+
+  /** The first start's app lock offer was answered; it isn't shown again. */
+  appLockOffered() {
+    this.value.offerAppLock = false
     this.queueSave()
   }
 
