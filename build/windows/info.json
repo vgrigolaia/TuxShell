@@ -4,6 +4,7 @@
 	},
 	"info": {
 		"0000": {
+			"FileVersion": "1.12.1",
 			"ProductVersion": "1.12.1",
 			"CompanyName": "vgrigolaia",
 			"FileDescription": "SSH connection manager",
