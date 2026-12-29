@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/vgrigolaia/tuxshell/internal/applock"
 	"github.com/vgrigolaia/tuxshell/internal/platform"
@@ -106,6 +107,37 @@ func (s *Service) List(ctx context.Context, loc Location, dir string) (Listing, 
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	return b.list(ctx, dir)
+}
+
+// loginTimeout ends a login nobody finishes; a password box waits 10 minutes.
+const loginTimeout = 12 * time.Minute
+
+// LogIn logs in to loc for the file panel where that can't use the terminal's connection (Windows). ssh's questions
+// come as password boxes (login.EventPassword) whose sessionId is id. Cancelling the call ends it.
+func (s *Service) LogIn(ctx context.Context, id string, loc Location) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(id, "files:") { // never a terminal's
+		return errors.New("not a file panel login")
+	}
+	b, err := s.backend(loc)
+	if err != nil {
+		return err
+	}
+	r, ok := b.(remote)
+	if !ok {
+		return errors.New("this computer needs no login")
+	}
+	l, ok := r.r.(interface {
+		LogIn(ctx context.Context, askID string) error
+	})
+	if !ok {
+		return errors.New("can't log in here")
+	}
+	ctx, cancel := context.WithTimeout(ctx, loginTimeout)
+	defer cancel()
+	return l.LogIn(ctx, id)
 }
 
 // Rename renames dir/from to dir/to; it never replaces an existing item.

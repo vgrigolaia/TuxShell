@@ -84,6 +84,14 @@ export function List(loc: $models.Location, dir: string): $CancellablePromise<$m
 }
 
 /**
+ * LogIn logs in to loc for the file panel where that can't use the terminal's connection (Windows). ssh's questions
+ * come as password boxes (login.EventPassword) whose sessionId is id. Cancelling the call ends it.
+ */
+export function LogIn(id: string, loc: $models.Location): $CancellablePromise<void> {
+    return $Call.ByID(2102162321, id, loc);
+}
+
+/**
  * MakeDir creates the folder dir/name.
  */
 export function MakeDir(loc: $models.Location, dir: string, name: string): $CancellablePromise<void> {

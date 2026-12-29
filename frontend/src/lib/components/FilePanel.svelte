@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte'
+  import { onDestroy, onMount, tick, untrack } from 'svelte'
   import { Clipboard, Events } from '@wailsio/runtime'
   import * as Files from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/files/service'
   import * as Terminals from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/terminal/service'
@@ -10,11 +10,13 @@
   import type { Pane } from '../workspace.svelte'
   import { edits } from '../edits.svelte'
   import { fileCopy, sameLocation, type CopiedFiles } from '../fileCopy.svelte'
-  import { keys } from '../platform'
+  import { isWindows, keys } from '../platform'
+  import { logins } from '../logins.svelte'
   import Icon from './Icon.svelte'
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte'
   import ConfirmDialog from './ConfirmDialog.svelte'
   import PermissionsDialog from './PermissionsDialog.svelte'
+  import PasswordPrompt from './PasswordPrompt.svelte'
 
   interface Props {
     /** The focused terminal pane; files are browsed on its host, or on this computer without one. */
@@ -119,6 +121,7 @@
     const key = pane ? `${pane.id}:${pane.loginUser}` : 'local'
     if (key === shownFor) return
     shownFor = key
+    endLogin()
     listing = null
     error = null
     void open((follow && pane?.cwd) || lastDir.get(paneKey) || '')
@@ -134,6 +137,7 @@
     void open(cwd)
   })
 
+  onDestroy(endLogin)
   onMount(() => {
     const offDrop = Events.On('files:dropped', (ev) => {
       if (!location || !listing || sshHere) return
@@ -215,9 +219,12 @@
   }
 
 
+  // The folder last asked for, to open it after a login.
+  let wanted = ''
   async function open(dir: string) {
     if (!location) return
     const forPane = paneKey
+    wanted = dir
     loading = true
     error = null
     try {
@@ -235,6 +242,35 @@
       error = errorMessage(e)
     } finally {
       loading = false
+    }
+  }
+
+  // On Windows ssh can't share the terminal's connection, so Files logs in
+  // itself. When nothing saved can answer, the user types the password here.
+  let login = $state<{ id: string; call: ReturnType<typeof Files.LogIn> } | null>(null)
+  const passwordRequest = $derived(logins.forSession(login?.id))
+  const canLogIn = $derived(isWindows && !!location && location.kind !== 'local' && !!error?.startsWith('not connected'))
+
+  function endLogin() {
+    const l = untrack(() => login)
+    login = null
+    void l?.call.cancel()
+  }
+
+  async function logIn() {
+    if (!location || login) return
+    const id = `files:${crypto.randomUUID()}`
+    const call = Files.LogIn(id, location)
+    login = { id, call }
+    try {
+      await call
+      if (login?.id !== id) return
+      login = null
+      await open(wanted)
+    } catch (e) {
+      if (login?.id !== id) return // cancelled, or another pane is shown
+      login = null
+      error = `not connected: ${errorMessage(e)}`
     }
   }
 
@@ -481,9 +517,12 @@
   id="file-panel"
   data-file-drop-target
   aria-label="Files"
-  class="file-panel flex w-80 shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-panel"
+  class="file-panel relative flex w-80 shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-panel"
 >
   <div class="flex items-center gap-1 pt-3.5 pr-2.5 pb-1 pl-4">
+    {#if passwordRequest}
+      {#key passwordRequest.requestId}<PasswordPrompt request={passwordRequest} onCancel={endLogin} />{/key}
+    {/if}
     <h2 class="font-display text-base font-semibold">Files</h2>
     <span class="ml-1.5 min-w-0 flex-1 truncate font-mono text-xs text-subtle" title={listing?.path}>{listing ? shortPath(listing.path) : ''}</span>
     {#if pane}
@@ -574,7 +613,12 @@
     {#if error}
       <div role="alert" class="m-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
         {error}
-        <button class="mt-1.5 block underline" onclick={reload}>Try again</button>
+        <div class="mt-1.5 flex gap-3">
+          {#if canLogIn}
+            <button class="font-semibold underline disabled:opacity-60" disabled={!!login} onclick={logIn}>{login ? 'Logging in…' : 'Log in…'}</button>
+          {/if}
+          <button class="underline" disabled={!!login} onclick={reload}>Try again</button>
+        </div>
       </div>
     {:else if loading && !listing}
       <p class="px-3 pt-8 text-center text-[13px] text-muted">Loading…</p>

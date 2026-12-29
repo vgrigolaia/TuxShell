@@ -32,6 +32,10 @@ const EnvShared = "TUXSHELL_CONNECTION"
 const (
 	// shellIdle closes a login nobody used for this long.
 	shellIdle = 10 * time.Minute
+	// typedIdle is shellIdle for a login the user typed a password for (LogIn).
+	typedIdle = time.Hour
+	// secondLogin is how long LogIn's second login may take.
+	secondLogin = 20 * time.Second
 	// maxIdleShells is how many unused logins a host keeps.
 	maxIdleShells = 2
 	// chunkSize is how much of a script's input is sent at once.
@@ -44,6 +48,15 @@ const (
 type ShellAuth interface {
 	Target(hostID int64) string
 	BeginQuiet(hostID int64, target string) (env []string, started func(pid int), end func())
+}
+
+// LoginAuth can also ask the user (internal/login).
+type LoginAuth interface {
+	ShellAuth
+	// BeginAsk is BeginQuiet for a login the user asked for: prompts that nothing saved answers are shown to them, under
+	// askID. started may be called a second time, for another login right after the first one: it gets the same answers,
+	// and nobody is asked again. hostID is 0 when it isn't a saved host's own login; name says what it is then.
+	BeginAsk(askID, name string, hostID int64, target string) (env []string, started func(pid int), end func())
 }
 
 // Quiet lets auth answer the password prompt of cmd, a batch-mode ssh to a saved host that isn't started yet; without
@@ -62,16 +75,62 @@ func Quiet(cmd *exec.Cmd, auth ShellAuth, hostID int64, target string) (started 
 	if answers == nil {
 		answers = []string{"SSH_ASKPASS_REQUIRE=never"}
 	} else {
-		// ssh takes the first value of an option.
-		cmd.Args = slices.Insert(cmd.Args, 1, "-o", "BatchMode=no", "-o", "NumberOfPasswordPrompts=1")
+		cmd.Args = slices.Insert(cmd.Args, 1, "-o", "NumberOfPasswordPrompts=1")
+		mayAsk(cmd)
 	}
 	cmd.Env = append(slices.Clip(env), answers...)
 	return started, end
 }
 
+// mayAsk turns off cmd's batch mode, in which ssh never asks its askpass program. ssh takes the first value of an option.
+func mayAsk(cmd *exec.Cmd) { cmd.Args = slices.Insert(cmd.Args, 1, "-o", "BatchMode=no") }
+
+// LogIn opens logins to the host that the user may type a password for; askID is on the password box. Run uses them
+// afterwards. Two are opened, so that browsing goes on during a copy, and a copy within one server works: the password
+// isn't kept for a later one.
+func (r Remote) LogIn(ctx context.Context, askID string) error {
+	if r.shells == nil || r.shells.Auth == nil {
+		return errors.New("the terminal's connection is used here; log in there")
+	}
+	env, started, end := r.shells.Auth.BeginAsk(askID, r.args[len(r.args)-1], r.hostID, r.target)
+	defer end()
+	if env == nil {
+		return errors.New("password boxes aren't available")
+	}
+	ask := func(cmd *exec.Cmd) (func(int), func()) {
+		if cmd.Env == nil {
+			cmd.Env = os.Environ()
+		}
+		cmd.Env = append(slices.Clip(cmd.Env), env...)
+		mayAsk(cmd)
+		return started, func() {}
+	}
+	var text capped
+	sh, err := r.shells.start(ctx, r, &text, ask)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if msg := strings.TrimSpace(text.String()); msg != "" {
+			return errors.New(msg[strings.LastIndex(msg, "\n")+1:])
+		}
+		return err
+	}
+	sh.typed = true
+	ctx, cancel := context.WithTimeout(ctx, secondLogin)
+	defer cancel()
+	second, err := r.shells.start(ctx, r, io.Discard, ask)
+	r.shells.put(sh)
+	if err == nil { // else the server allows only one, or wants a new code
+		second.typed = true
+		r.shells.put(second)
+	}
+	return nil
+}
+
 // Shells holds the open logins. Its zero value works, without saved passwords.
 type Shells struct {
-	Auth ShellAuth
+	Auth LoginAuth
 
 	mu   sync.Mutex
 	open map[*remoteShell]string // to its key
@@ -150,7 +209,7 @@ func (s *Shells) get(ctx context.Context, r Remote, stderr io.Writer) (*remoteSh
 	}
 	s.mu.Unlock()
 
-	sh, err := s.start(ctx, r, stderr)
+	sh, err := s.start(ctx, r, stderr, r.quiet)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +224,11 @@ func (s *Shells) put(sh *remoteShell) {
 			s.idle = map[string][]*remoteShell{}
 		}
 		s.idle[key] = append(s.idle[key], sh)
-		sh.timer = time.AfterFunc(shellIdle, func() { s.expire(sh) })
+		idle := shellIdle
+		if sh.typed {
+			idle = typedIdle
+		}
+		sh.timer = time.AfterFunc(idle, func() { s.expire(sh) })
 		s.mu.Unlock()
 		return
 	}
@@ -215,6 +278,7 @@ type remoteShell struct {
 	ended    chan struct{} // closed when ssh ended
 	end      func()        // forgets its saved password session
 	timer    *time.Timer
+	typed    bool // opened by LogIn
 	once     sync.Once
 }
 
@@ -224,16 +288,22 @@ func newToken() string {
 	return "tuxshell-" + hex.EncodeToString(b)
 }
 
-func (s *Shells) start(ctx context.Context, r Remote, stderr io.Writer) (*remoteShell, error) {
+// quiet prepares cmd, a login nobody is asked about.
+func (r Remote) quiet(cmd *exec.Cmd) (started func(pid int), end func()) {
+	var auth ShellAuth
+	if r.hostID != 0 && r.shells.Auth != nil {
+		auth = r.shells.Auth
+	}
+	return Quiet(cmd, auth, r.hostID, r.target)
+}
+
+// start opens a login; prepare lets something answer its prompts (Quiet).
+func (s *Shells) start(ctx context.Context, r Remote, stderr io.Writer, prepare func(*exec.Cmd) (func(int), func())) (*remoteShell, error) {
 	token := newToken()
 	args := append(slices.Clone(r.args), "exec sh -c "+quote(shellLoop)+" "+token)
 	cmd := platform.Detach(exec.Command(r.ssh, args...))
 	cmd.Env = r.env
-	auth := s.Auth
-	if r.hostID == 0 {
-		auth = nil
-	}
-	started, end := Quiet(cmd, auth, r.hostID, r.target)
+	started, end := prepare(cmd)
 
 	sh := &remoteShell{cmd: cmd, end: end, ended: make(chan struct{})}
 	var err error

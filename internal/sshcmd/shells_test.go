@@ -14,7 +14,10 @@ import (
 	"time"
 
 	"github.com/vgrigolaia/tuxshell/internal/askpass"
+	"github.com/vgrigolaia/tuxshell/internal/hosts"
+	"github.com/vgrigolaia/tuxshell/internal/login"
 	"github.com/vgrigolaia/tuxshell/internal/platform"
+	"github.com/vgrigolaia/tuxshell/internal/secrets"
 	"github.com/vgrigolaia/tuxshell/internal/sshtest"
 )
 
@@ -31,6 +34,9 @@ type savedPassword struct{ env []string }
 
 func (savedPassword) Target(int64) string { return "" }
 func (a savedPassword) BeginQuiet(int64, string) ([]string, func(int), func()) {
+	return a.env, func(int) {}, func() {}
+}
+func (a savedPassword) BeginAsk(string, string, int64, string) ([]string, func(int), func()) {
 	return a.env, func(int) {}, func() {}
 }
 
@@ -172,6 +178,100 @@ func TestShellsNoLogin(t *testing.T) {
 		t.Errorf("err = %v, stderr %q", err, errs.String())
 	}
 }
+
+// askOnly has nothing saved; the user types the password.
+type askOnly struct {
+	*login.Manager
+	begun, ended *atomic.Int32
+}
+
+func (a askOnly) BeginAsk(id, name string, hostID int64, target string) ([]string, func(int), func()) {
+	env, started, end := a.Manager.BeginAsk(id, name, hostID, target)
+	return env, func(pid int) { a.begun.Add(1); started(pid) }, func() { a.ended.Add(1); end() }
+}
+
+// LogIn asks once, through the real ssh and askpass helper, and what follows needs no password.
+func TestLogIn(t *testing.T) {
+	r, s, logins := testShells(t)
+	r.hostID = 0                                  // no saved host: nothing is looked up or saved
+	typed := []string{"wrong", "correct horse 7"} // gitleaks:allow
+	var m *login.Manager
+	var asked []login.PasswordRequest
+	m = login.New(hosts.Book{}, secrets.NewWith(nil), func() bool { return false }, func(name string, data any) {
+		if q, ok := data.(login.PasswordRequest); ok && len(typed) > 0 {
+			asked = append(asked, q)
+			pw := typed[0]
+			typed = typed[1:]
+			go func() { _ = m.Service().Answer(q.RequestID, pw, true) }()
+		}
+	})
+	base := "/tmp"
+	if os.PathSeparator == '\\' {
+		base = ""
+	}
+	dir, err := os.MkdirTemp(base, "ts-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	exe, _ := os.Executable()
+	if err := m.Start(dir, exe); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Close() })
+	a := askOnly{m, new(atomic.Int32), new(atomic.Int32)}
+	s.Auth = a
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+	defer cancel()
+
+	if err := r.Run(ctx, "true", nil, nil, nil); err == nil || len(asked) != 0 {
+		t.Fatalf("browsing alone: %v, asked %d times", err, len(asked))
+	}
+	if err := r.LogIn(ctx, "files:1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 2 || asked[0].SessionID != "files:1" || asked[0].HostName != "root@127.0.0.1" || asked[0].Kind != "password" || asked[0].CanSave {
+		t.Fatalf("asked %+v", asked)
+	}
+	if a.begun.Load() != 2 || a.ended.Load() != 1 {
+		t.Errorf("%d ssh started, ended %d times", a.begun.Load(), a.ended.Load())
+	}
+	// A copy within one server: two at the same time.
+	if err := r.Run(ctx, "true", nil, writerFunc(func(p []byte) (int, error) { return len(p), nil }), nil); err != nil {
+		t.Error(err)
+	}
+	inner := errors.New("not run")
+	err = r.Run(ctx, "echo x", nil, writerFunc(func(p []byte) (int, error) {
+		if len(p) > 0 {
+			inner = r.Run(ctx, "true", nil, nil, nil)
+		}
+		return len(p), nil
+	}), nil)
+	if err != nil || inner != nil {
+		t.Errorf("two at once: %v, %v", err, inner)
+	}
+	if n := logins.Load(); n != 2 || len(asked) != 2 {
+		t.Errorf("%d logins, asked %d times", n, len(asked))
+	}
+	s.Close("k")
+	if len(s.open)+len(s.idle) != 0 {
+		t.Error("still connected after the last tab closed")
+	}
+
+	// Nobody answers, and the panel goes away.
+	stop, cancelAsk := context.WithCancel(ctx)
+	time.AfterFunc(1500*time.Millisecond, cancelAsk)
+	if err := r.LogIn(stop, "files:2"); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: %v", err)
+	}
+	if len(s.open) != 0 {
+		t.Error("a cancelled login stayed open")
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 var errBroken = errors.New("broken")
 

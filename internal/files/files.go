@@ -63,7 +63,14 @@ type backend interface {
 
 // ErrNotConnected means no shared ssh connection exists and the host
 // can't be reached non-interactively.
-var ErrNotConnected = errors.New("not connected: open a terminal to this host first (password logins need an open session)")
+var ErrNotConnected = errors.New(notConnected())
+
+func notConnected() string {
+	if runtime.GOOS == "windows" { // Files has a connection of its own there (Service.LogIn)
+		return "not connected: Files needs a login of its own to this host"
+	}
+	return "not connected: open a terminal to this host first (password logins need an open session)"
+}
 
 // quote makes s a single shell word.
 func quote(s string) string {

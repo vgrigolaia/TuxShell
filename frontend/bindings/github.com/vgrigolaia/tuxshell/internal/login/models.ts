@@ -11,6 +11,12 @@ export interface PasswordRequest {
     "prompt": string;
 
     /**
+     * Kind is "password", or in a login without a terminal also "passphrase" (of a key) or "code" (anything else a
+     * server asks, such as a one-time code).
+     */
+    "kind": string;
+
+    /**
      * SavedFailed is true when the saved password was just tried and refused.
      */
     "savedFailed": boolean;

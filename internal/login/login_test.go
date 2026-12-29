@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -323,4 +324,98 @@ func socketDir(t *testing.T) string {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	return dir
+}
+
+// askSession is session for a login without a terminal; next starts its second ssh, with PID 4243.
+func (f *fixture) askSession(t *testing.T) (token string, next, end func()) {
+	t.Helper()
+	env, started, end := f.svc.BeginAsk("files:1", "x", f.host.ID, f.svc.Target(f.host.ID))
+	started(4242)
+	for _, e := range env {
+		if v, ok := cutPrefix(e, askpass.EnvToken+"="); ok {
+			return v, func() { started(4243) }, end
+		}
+	}
+	t.Fatal("no token in env")
+	return "", nil, nil
+}
+
+func TestAskWithoutTerminal(t *testing.T) {
+	f := setup(t)
+	f.on = false // the user asked for this login: saving passwords doesn't matter
+	tok, next, end := f.askSession(t)
+	defer end()
+	const passphrase, password, code = "Enter passphrase for key '/home/me/.ssh/id': ", "root@10.0.0.7's password: ", "(root@10.0.0.7) Verification code: "
+	for _, c := range []struct{ prompt, kind string }{{passphrase, "passphrase"}, {password, "password"}, {code, "code"}, {"(root@10.0.0.7) Enter passphrase for key: ", "code"}} {
+		done := make(chan askpass.Reply, 1)
+		go func() { done <- f.prompt(tok, c.prompt, 4242) }()
+		q := f.next(t, "typed "+c.kind, true)
+		if q.Kind != c.kind || q.SessionID != "files:1" || q.HostName != "db" || q.CanSave {
+			t.Errorf("%q: request %+v", c.prompt, q)
+		}
+		if r := <-done; r.Answer != "typed "+c.kind {
+			t.Errorf("%q: reply %+v", c.prompt, r)
+		}
+	}
+	if len(f.kr) != 0 {
+		t.Errorf("saved with saving off: %v", f.kr)
+	}
+	// Never shown, never sent to a terminal, never to another ssh.
+	for prompt, parent := range map[string]int{
+		"Are you sure you want to continue connecting (yes/no/[fingerprint])? ": 4242,
+		"New password: ":            4242,
+		"root@bastion's password: ": 9999,
+	} {
+		if r := f.prompt(tok, prompt, parent); r.Action != askpass.ActionCancel {
+			t.Errorf("%q: %+v", prompt, r)
+		}
+	}
+
+	next()
+	if r := f.prompt(tok, password, 4242); r.Action != askpass.ActionCancel {
+		t.Errorf("the first ssh asked again: %+v", r)
+	}
+	for _, p := range []string{passphrase, password} {
+		if r := f.prompt(tok, p, 4243); r.Action != askpass.ActionAnswer || !strings.HasPrefix(r.Answer, "typed pass") {
+			t.Errorf("second login, %q: %+v", p, r)
+		}
+		if r := f.prompt(tok, p, 4243); r.Action != askpass.ActionCancel {
+			t.Errorf("second login answered %q twice: %+v", p, r)
+		}
+	}
+	if r := f.prompt(tok, code, 4243); r.Action != askpass.ActionCancel {
+		t.Errorf("a code was used twice: %+v", r)
+	}
+	if len(f.asked) != 0 {
+		t.Error("asked again for the second login")
+	}
+	end()
+	if r := f.prompt(tok, password, 4243); r.Action == askpass.ActionAnswer {
+		t.Errorf("answered after the end: %+v", r)
+	}
+}
+
+func TestAskTriesSavedFirst(t *testing.T) {
+	f := setup(t)
+	if err := f.svc.setPassword(f.host.ID, "old", ""); err != nil {
+		t.Fatal(err)
+	}
+	tok, next, end := f.askSession(t)
+	defer end()
+	if r := f.prompt(tok, "Password:", 4242); r.Answer != "old" {
+		t.Fatalf("saved: %+v", r)
+	}
+	done := make(chan askpass.Reply, 1)
+	go func() { done <- f.prompt(tok, "Password:", 4242) }()
+	if q := f.next(t, "new", true); !q.SavedFailed {
+		t.Errorf("request %+v", q)
+	}
+	<-done
+	if f.kr["TuxShell/host-password:"+itoa(f.host.ID)] != "new" {
+		t.Error("not remembered")
+	}
+	next()
+	if r := f.prompt(tok, "Password:", 4243); r.Answer != "new" {
+		t.Errorf("second login: %+v", r)
+	}
 }
