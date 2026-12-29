@@ -10,13 +10,14 @@ import (
 	"time"
 
 	"github.com/vgrigolaia/tuxshell/internal/console"
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 	"github.com/vgrigolaia/tuxshell/internal/sshtest"
 )
 
 // The system's own ssh logs in with a saved password: the host key question goes through the helper to the terminal,
 // the password goes to ssh and is never shown.
 func TestRealSSHSavedPassword(t *testing.T) {
-	sshExe, err := exec.LookPath("ssh")
+	sshExe, err := exec.LookPath(platform.SSHTool("ssh"))
 	if err != nil {
 		t.Skip("no ssh")
 	}

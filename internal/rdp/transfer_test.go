@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -106,7 +105,7 @@ func TestOfferAndSave(t *testing.T) {
 	if code := post("k1"); code != 200 {
 		t.Fatalf("save = %d", code)
 	}
-	if b, _ := os.ReadFile(filepath.Join(dl, "Downloads", "d", "c.txt")); runtime.GOOS != "windows" && string(b) != "sea" {
+	if b, _ := os.ReadFile(filepath.Join(dl, "Downloads", "d", "c.txt")); string(b) != "sea" {
 		t.Errorf("saved %q", b)
 	}
 	// After the connection ends, the key and the links are gone.

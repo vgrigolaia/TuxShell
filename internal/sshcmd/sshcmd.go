@@ -578,7 +578,7 @@ func (r Resolver) remote(h hosts.Host) (Remote, error) {
 }
 
 func sshPath() (string, error) {
-	ssh, err := exec.LookPath("ssh")
+	ssh, err := exec.LookPath(platform.SSHTool("ssh"))
 	if err != nil {
 		if runtime.GOOS == "windows" {
 			return "", fmt.Errorf("ssh not found; add OpenSSH Client in Windows Settings → System → Optional features: %w", err)

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 )
 
 func fakeSSH(t *testing.T) string {
@@ -132,7 +133,7 @@ func TestSessionControlPathMatchesJump(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no shared connections, or a shell script stands in for ssh")
 	}
-	ssh, err := exec.LookPath("ssh")
+	ssh, err := exec.LookPath(platform.SSHTool("ssh"))
 	if err != nil {
 		t.Skip("no ssh")
 	}

@@ -123,12 +123,12 @@ func NewService(servers Servers) *Service {
 		},
 		home:       os.UserHomeDir,
 		algorithms: sshAlgorithms,
-		keygen:     "ssh-keygen",
+		keygen:     platform.SSHTool("ssh-keygen"),
 	}
 }
 
 func sshAlgorithms(ctx context.Context) ([]string, error) {
-	out, err := platform.NoWindow(exec.CommandContext(ctx, "ssh", "-Q", "key")).Output()
+	out, err := platform.NoWindow(exec.CommandContext(ctx, platform.SSHTool("ssh"), "-Q", "key")).Output()
 	if err != nil {
 		return nil, fmt.Errorf("ssh -Q key: %w", err)
 	}

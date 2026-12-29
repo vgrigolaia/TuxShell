@@ -19,6 +19,9 @@ func Shell(shell string) (string, []string) {
 	return shell, []string{"-l"}
 }
 
+// SSHTool is the program to run for one of OpenSSH's (ssh, ssh-keygen): the one on PATH.
+func SSHTool(name string) string { return name }
+
 // NoWindow only matters on Windows; it returns cmd.
 func NoWindow(cmd *exec.Cmd) *exec.Cmd { return cmd }
 

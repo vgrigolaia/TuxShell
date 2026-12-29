@@ -13,6 +13,7 @@ import (
 
 	"github.com/vgrigolaia/tuxshell/internal/askpass"
 	"github.com/vgrigolaia/tuxshell/internal/hosts"
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 	"github.com/vgrigolaia/tuxshell/internal/sshcmd"
 	"github.com/vgrigolaia/tuxshell/internal/sshtest"
 )
@@ -59,7 +60,7 @@ func freePort(t *testing.T) int {
 
 // Where ssh can't share a terminal's connection, a tunnel logs in with the saved password.
 func TestRealSSHSavedPasswordTunnel(t *testing.T) {
-	ssh, err := exec.LookPath("ssh")
+	ssh, err := exec.LookPath(platform.SSHTool("ssh"))
 	if err != nil {
 		t.Skip("no ssh")
 	}

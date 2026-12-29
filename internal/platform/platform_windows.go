@@ -11,8 +11,21 @@ import (
 
 const opener = "explorer.exe"
 
+var openSSHDir = filepath.Join(os.Getenv("SystemRoot"), "System32", "OpenSSH")
+
 // toolDirs has Windows' own ssh, in case it's missing from PATH.
-var toolDirs = []string{filepath.Join(os.Getenv("SystemRoot"), "System32", "OpenSSH")}
+var toolDirs = []string{openSSHDir}
+
+// SSHTool is the program to run for one of OpenSSH's (ssh, ssh-keygen): Windows' own if it's installed, else the one on
+// PATH. That may be Git's, which can't use Windows' ssh agent and runs askpass through a process in between, so a saved
+// password isn't given to it.
+func SSHTool(name string) string {
+	path := filepath.Join(openSSHDir, name+".exe")
+	if _, err := os.Stat(path); err != nil {
+		return name
+	}
+	return path
+}
 
 // DataDir is %LOCALAPPDATA%\\TuxShell, which only this user (and administrators) can read.
 func DataDir() (string, error) {
@@ -33,7 +46,9 @@ func RuntimeDir() string { return "" }
 func SocketTempDir() string { return os.TempDir() }
 
 // DownloadsDir is the user's Downloads folder, wherever it was moved.
-func DownloadsDir() (string, error) { return windows.KnownFolderPath(windows.FOLDERID_Downloads, 0) }
+func DownloadsDir() (string, error) {
+	return windows.KnownFolderPath(windows.FOLDERID_Downloads, windows.KF_FLAG_CREATE) // without it, a missing folder is an error
+}
 
 // DisplayServer names the desktop, for the status bar.
 func DisplayServer() string { return "Windows" }

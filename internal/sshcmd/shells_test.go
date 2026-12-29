@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vgrigolaia/tuxshell/internal/askpass"
+	"github.com/vgrigolaia/tuxshell/internal/platform"
 	"github.com/vgrigolaia/tuxshell/internal/sshtest"
 )
 
@@ -37,7 +38,7 @@ func (a savedPassword) BeginQuiet(int64, string) ([]string, func(int), func()) {
 // of its logins.
 func testShells(t *testing.T) (Remote, *Shells, *atomic.Int32) {
 	t.Helper()
-	ssh, err := exec.LookPath("ssh")
+	ssh, err := exec.LookPath(platform.SSHTool("ssh"))
 	if err != nil {
 		t.Skip("no ssh")
 	}

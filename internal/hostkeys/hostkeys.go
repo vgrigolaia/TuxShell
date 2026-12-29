@@ -68,7 +68,7 @@ func (s *Service) Forget(hostID int64, target, keyHost string) error {
 
 // removeKey runs ssh-keygen -R (it keeps a .old copy of the file).
 func removeKey(ctx context.Context, name, file string) (bool, error) {
-	out, err := platform.NoWindow(exec.CommandContext(ctx, "ssh-keygen", "-R", name, "-f", file)).CombinedOutput()
+	out, err := platform.NoWindow(exec.CommandContext(ctx, platform.SSHTool("ssh-keygen"), "-R", name, "-f", file)).CombinedOutput()
 	if err != nil && !strings.Contains(string(out), "not found") {
 		return false, errors.New(strings.TrimSpace(string(out)))
 	}

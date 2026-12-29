@@ -100,7 +100,7 @@ func sshVersion(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	// ssh -V prints to stderr and exits 0.
-	out, err := platform.NoWindow(exec.CommandContext(ctx, "ssh", "-V")).CombinedOutput()
+	out, err := platform.NoWindow(exec.CommandContext(ctx, platform.SSHTool("ssh"), "-V")).CombinedOutput()
 	line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
 	if err != nil && line == "" {
 		return "not found"

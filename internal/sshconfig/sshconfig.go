@@ -139,7 +139,7 @@ type Settings struct {
 func Resolve(ctx context.Context, alias string) (Settings, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := platform.NoWindow(exec.CommandContext(ctx, "ssh", "-G", "--", alias)).Output()
+	out, err := platform.NoWindow(exec.CommandContext(ctx, platform.SSHTool("ssh"), "-G", "--", alias)).Output()
 	if err != nil {
 		return Settings{}, fmt.Errorf("ssh -G %s: %w", alias, err)
 	}

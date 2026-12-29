@@ -251,17 +251,25 @@ func TestOutputIsBatched(t *testing.T) {
 		}
 	}, nil, nil)
 
+	limit := 10 * time.Second
+	if runtime.GOOS == "windows" {
+		limit = time.Minute // its console draws every line
+	}
+	start := time.Now()
 	// About 590 KB that the PTY hands out in thousands of small reads.
 	if _, err := svc.start(exec.Command("seq", "1", "100000"), 80, 24, visit{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-exits:
-	case <-time.After(10 * time.Second):
-		t.Fatal("timed out waiting for exit event")
+	case <-time.After(limit):
+		mu.Lock()
+		defer mu.Unlock()
+		t.Fatalf("no exit event after %v: %d bytes in %d events", limit, size, events)
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	t.Logf("took %v", time.Since(start))
 	// "\n" becomes "\r\n" on a PTY. macOS adds some bytes of its own at exit
 	// (64 was too few once); what matters here is that nothing is lost.
 	if runtime.GOOS == "windows" {
