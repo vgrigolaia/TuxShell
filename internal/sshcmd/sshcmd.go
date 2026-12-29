@@ -589,7 +589,11 @@ func sshPath() (string, error) {
 }
 
 func expandHome(path string) string {
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+	rest, ok := strings.CutPrefix(path, "~/")
+	if !ok && runtime.GOOS == "windows" {
+		rest, ok = strings.CutPrefix(path, `~\`)
+	}
+	if ok {
 		if home, err := os.UserHomeDir(); err == nil {
 			return filepath.Join(home, rest)
 		}

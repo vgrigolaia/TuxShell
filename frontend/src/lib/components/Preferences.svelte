@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isMac, isWindows, keys } from '../platform'
+  import { isMac, isWindows, keyringName, keys } from '../platform'
   import { onMount } from 'svelte'
   import { BUNDLED_FONT, DEFAULT_PROFILE, defaultPalette, limits, loginShells, prefs, systemFonts, type Palette, type Profile } from '../settings.svelte'
   import { ansiNames, paletteTheme, profileTheme, schemes, schemeTheme } from '../schemes'
@@ -1040,13 +1040,13 @@
             />
             <span
               >Allow saving passwords on this computer<span class={hint}
-                >Passwords are stored encrypted in your system keyring (GNOME Keyring or KWallet) and unlocked when you log in to your desktop. Anyone using
+                >Passwords are stored encrypted in your system keyring ({keyringName}) and unlocked when you log in to your {isWindows || isMac ? 'computer' : 'desktop'}. Anyone using
                 your logged-in session can use them. They're never put in exports, logs or ssh's command line.</span
               ></span
             >
           </label>
           {#if !logins.status.available}
-            <p role="alert" class="mt-2 text-xs text-warning">No system keyring found. Install and unlock GNOME Keyring or KWallet to save passwords.</p>
+            <p role="alert" class="mt-2 text-xs text-warning">{isWindows || isMac ? `${keyringName} can't be used now, so passwords can't be saved.` : 'No system keyring found. Install and unlock GNOME Keyring or KWallet to save passwords.'}</p>
           {/if}
           {#if prefs.value.savePasswords}
             <p class="mt-3 text-xs text-muted">
