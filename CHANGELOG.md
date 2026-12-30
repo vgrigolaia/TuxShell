@@ -24,6 +24,7 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ### Fixed
 
+- Linux: TuxShell could crash while quitting, or when the desktop's message bus restarted.
 - Copying between servers says why it failed, for example "No space left on device", instead of "signal: killed" or
   "context canceled".
 
