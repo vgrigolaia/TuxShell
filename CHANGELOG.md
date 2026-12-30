@@ -5,6 +5,8 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.13.2] - 2026-12-30
+
 ### Added
 
 - Serial consoles: a pause after each pasted line, because many switches lose text that arrives too fast. New hosts wait
@@ -705,6 +707,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.13.2]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.13.2
 [1.13.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.13.1
 [1.13.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.13.0
 [1.12.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.12.1
