@@ -1,11 +1,11 @@
 {
 	"fixed": {
-		"file_version": "1.13.0"
+		"file_version": "1.13.1"
 	},
 	"info": {
 		"0000": {
-			"FileVersion": "1.13.0",
-			"ProductVersion": "1.13.0",
+			"FileVersion": "1.13.1",
+			"ProductVersion": "1.13.1",
 			"CompanyName": "vgrigolaia",
 			"FileDescription": "SSH connection manager",
 			"LegalCopyright": "© 2026 vgrigolaia",
