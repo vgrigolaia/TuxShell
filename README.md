@@ -91,6 +91,8 @@ Website: [tuxshell.io](https://tuxshell.io)
   another group. The same with the keyboard (Alt+↑/↓) and from the right-click menu.
   Make an empty group with the folder button next to New host; rename or delete a group
   from its right-click menu (a deleted group's hosts stay, ungrouped).
+- **Serial consoles**: connect to the console port of a switch, router or board over a USB or
+  RS-232 cable, in a normal tab with recording, snippets and a *Send break* button.
 - **Remote desktops (RDP)**: connect to Windows machines like any other host. Open them in
   their own window (FreeRDP 3, on Windows its own Remote Desktop Connection: shared folders, copy and paste of text and files, sound and
   microphone, printers, smart cards, USB devices (beta), one program only (RemoteApp), quality
@@ -200,24 +202,24 @@ Or download a package from the releases page and install it:
 
 ```sh
 # Fedora, RHEL, AlmaLinux, Rocky Linux
-sudo dnf install ./tuxshell-1.13.0-1.x86_64.rpm
+sudo dnf install ./tuxshell-1.13.1-1.x86_64.rpm
 
 # Debian, Ubuntu
-sudo apt install ./tuxshell_1.13.0-1_amd64.deb
+sudo apt install ./tuxshell_1.13.1-1_amd64.deb
 ```
 
 Or run the AppImage on any distribution:
 
 ```sh
-chmod +x TuxShell-1.13.0-x86_64.AppImage
-./TuxShell-1.13.0-x86_64.AppImage
+chmod +x TuxShell-1.13.1-x86_64.AppImage
+./TuxShell-1.13.1-x86_64.AppImage
 ```
 
 Or install the Flatpak on any distribution with [Flatpak and Flathub set up](https://flathub.org/setup).
 The GNOME runtime it needs is installed from Flathub along with it:
 
 ```sh
-flatpak install --user TuxShell-1.13.0-x86_64.flatpak
+flatpak install --user TuxShell-1.13.1-x86_64.flatpak
 flatpak run io.github.vgrigolaia.TuxShell
 ```
 
@@ -228,6 +230,9 @@ next release's `.flatpak` the same way.
 
 Supported: Fedora 39+, RHEL/Alma/Rocky 10, Debian 13+ and Ubuntu 24.04+. TuxShell needs
 GTK 4 and WebKitGTK 6.0. Remote hosts need GNU `find` for the file browser, and `tar` to copy between servers.
+
+Serial consoles on Linux need permission to use serial ports. On Fedora, Debian and Ubuntu, run
+`sudo usermod -aG dialout $USER` once, then log out and back in.
 
 Remote desktops in their own window use FreeRDP 3 (`freerdp` on Fedora, `freerdp3-x11` on
 Debian and Ubuntu), which the packages recommend and install where available. Remote desktops
@@ -261,8 +266,10 @@ pre-releases, with only the `.dmg`; the update check never offers them.
 
 You need 64-bit Windows 11, or Windows 10 version 1809 or newer.
 
-1. Download `TuxShell-<version>-windows-x64-setup.exe` from the releases page and run it. It installs for your
-   Windows user only, so it doesn't ask for an administrator.
+1. Download `TuxShell-<version>-windows-x64-setup.exe` from the releases page and run it. Choose
+   *Install for all users* (in `C:\Program Files`, needs an administrator) or *Install for me only* (no administrator
+   needed). Updates go where TuxShell already is; to move it, uninstall it first, which keeps your hosts. To deploy it
+   silently, run the installer with `/VERYSILENT /ALLUSERS`.
 2. The file isn't signed yet, so Windows may say that it protected your PC. Check that you downloaded it from this
    repository's releases page, then click **More info → Run anyway**. To compare its checksum with the one in
    `SHA256SUMS`, run this in PowerShell:
@@ -408,7 +415,8 @@ you instead and says why.
 
 ### App lock
 
-Preferences → Security → *App lock* (off by default) hides TuxShell behind a password of its own:
+TuxShell offers the app lock when it starts for the first time; you can skip it and turn it on later in
+Preferences → Security → *App lock*. It hides TuxShell behind a password of its own:
 when it opens (every time, the first time after you log in to the computer, or never), after a while
 without use, when the screen locks or the computer sleeps, or with the lock button in the title bar.
 Open sessions and tunnels keep running while it's locked; TuxShell refuses to open connections or show

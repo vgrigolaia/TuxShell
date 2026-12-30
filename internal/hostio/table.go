@@ -35,13 +35,15 @@ const (
 	// passwords go to the keyring when saving passwords is on; otherwise
 	// they're dropped. They never reach the frontend.
 	FieldPassword = "password"
-	// FieldProtocol is "SSH" or "RDP" (remote desktop); empty means SSH.
+	// FieldProtocol is "SSH", "RDP" (remote desktop) or "Serial" (serial console); empty means SSH.
 	FieldProtocol = "protocol"
 	// FieldDomain is a remote desktop's Windows domain.
 	FieldDomain = "domain"
 	// FieldRDP carries a remote desktop's options as JSON (our own exports
 	// and other apps' files; not offered for spreadsheets).
 	FieldRDP = "rdpOptions"
+	// FieldSerial carries a serial console's port and settings as JSON (our own exports).
+	FieldSerial = "serialOptions"
 )
 
 // Fields lists the choices offered for each column, in display order.
@@ -87,7 +89,7 @@ var headerNames = map[string]string{
 
 	"protocol": FieldProtocol, "type": FieldProtocol, "connectiontype": FieldProtocol, "kind": FieldProtocol,
 	"domain": FieldDomain, "windowsdomain": FieldDomain, "addomain": FieldDomain,
-	"rdpoptions": FieldRDP,
+	"rdpoptions": FieldRDP, "serialoptions": FieldSerial,
 }
 
 // table is a spreadsheet read into rows of cells.
@@ -218,6 +220,11 @@ func rowHost(cells []string, fields []string) (h hosts.Host, plain string, err e
 				return h, plain, &hosts.ValidationError{Field: "rdp", Message: "The remote desktop options can't be read"}
 			}
 		}
+		if f == FieldSerial && i < len(cells) && cells[i] != "" {
+			if json.Unmarshal([]byte(cells[i]), &h.Serial) != nil {
+				return h, plain, &hosts.ValidationError{Field: "serial", Message: "The serial console options can't be read"}
+			}
+		}
 	}
 	for i, f := range fields {
 		if i >= len(cells) || cells[i] == "" {
@@ -231,8 +238,10 @@ func rowHost(cells []string, fields []string) (h hosts.Host, plain string, err e
 				h.Protocol = hosts.ProtocolSSH
 			case strings.Contains(p, "rdp") || strings.Contains(p, "remote desktop") || p == "mstsc":
 				h.Protocol = hosts.ProtocolRDP
+			case strings.HasPrefix(p, "serial"):
+				h.Protocol = hosts.ProtocolSerial
 			default:
-				return h, plain, &hosts.ValidationError{Field: "protocol", Message: fmt.Sprintf("Type %q: use SSH or RDP", v)}
+				return h, plain, &hosts.ValidationError{Field: "protocol", Message: fmt.Sprintf("Type %q: use SSH, RDP or Serial", v)}
 			}
 		case FieldDomain:
 			h.RDP.Domain = v

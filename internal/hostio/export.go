@@ -47,13 +47,14 @@ type exportHost struct {
 	PasswordRef  string   `json:"passwordRef,omitempty"`
 	Tags         []string `json:"tags,omitempty"`
 	OS           string   `json:"os,omitempty"`
-	// Protocol and RDP are set for remote desktops only.
-	Protocol string     `json:"protocol,omitempty"`
-	RDP      *hosts.RDP `json:"rdp,omitempty"`
+	// Protocol is left out for SSH; RDP and Serial are set for remote desktops and serial consoles only.
+	Protocol string        `json:"protocol,omitempty"`
+	RDP      *hosts.RDP    `json:"rdp,omitempty"`
+	Serial   *hosts.Serial `json:"serial,omitempty"`
 }
 
 // csvHeader is also read back by the CSV import (see headerNames).
-var csvHeader = []string{"Name", "Group", "Hostname", "User", "Port", "Tags", "ProxyJump", "IdentityFile", "PasswordRef", "Alias", "OS", "Protocol", "Domain", "RDPOptions"}
+var csvHeader = []string{"Name", "Group", "Hostname", "User", "Port", "Tags", "ProxyJump", "IdentityFile", "PasswordRef", "Alias", "OS", "Protocol", "Domain", "RDPOptions", "SerialOptions"}
 
 var formats = map[string]struct {
 	ext    string
@@ -123,10 +124,14 @@ func encode(format string, list []hosts.Host, now time.Time) ([]byte, error) {
 			if port == 22 {
 				port = 0
 			}
-			e := exportHost{h.Name, h.Group, h.Alias, h.Hostname, h.User, port, h.ProxyJump, h.IdentityFile, h.PasswordRef, h.Tags, h.OS, "", nil}
+			e := exportHost{h.Name, h.Group, h.Alias, h.Hostname, h.User, port, h.ProxyJump, h.IdentityFile, h.PasswordRef, h.Tags, h.OS, "", nil, nil}
 			if h.Protocol == hosts.ProtocolRDP {
 				r := h.RDP
 				e.Protocol, e.RDP = hosts.ProtocolRDP, &r
+			}
+			if h.Protocol == hosts.ProtocolSerial {
+				s := h.Serial
+				e.Protocol, e.Serial = hosts.ProtocolSerial, &s
 			}
 			out.Hosts = append(out.Hosts, e)
 		}
@@ -137,12 +142,16 @@ func encode(format string, list []hosts.Host, now time.Time) ([]byte, error) {
 		w := csv.NewWriter(&buf)
 		_ = w.Write(csvHeader)
 		for _, h := range list {
-			protocol, domain, options := "SSH", "", ""
+			protocol, domain, options, serial := "SSH", "", "", ""
 			if h.Protocol == hosts.ProtocolRDP {
 				b, _ := json.Marshal(h.RDP)
 				protocol, domain, options = "RDP", h.RDP.Domain, string(b)
 			}
-			_ = w.Write([]string{h.Name, h.Group, h.Hostname, h.User, strconv.Itoa(h.Port), strings.Join(h.Tags, " "), h.ProxyJump, h.IdentityFile, h.PasswordRef, h.Alias, h.OS, protocol, domain, options})
+			if h.Protocol == hosts.ProtocolSerial {
+				b, _ := json.Marshal(h.Serial)
+				protocol, serial = "Serial", string(b)
+			}
+			_ = w.Write([]string{h.Name, h.Group, h.Hostname, h.User, strconv.Itoa(h.Port), strings.Join(h.Tags, " "), h.ProxyJump, h.IdentityFile, h.PasswordRef, h.Alias, h.OS, protocol, domain, options, serial})
 		}
 		w.Flush()
 		return buf.Bytes(), w.Error()
@@ -161,8 +170,8 @@ func sshConfig(list []hosts.Host, now time.Time) []byte {
 	fmt.Fprintf(&b, "# Exported from TuxShell on %s.\n# Include it from ~/.ssh/config, or copy the blocks you need.\n", now.Format("2006-01-02"))
 	used := map[string]bool{}
 	for _, h := range list {
-		if h.Protocol == hosts.ProtocolRDP {
-			continue // ssh can't open remote desktops
+		if !h.OverSSH() {
+			continue // ssh can't open remote desktops and serial consoles
 		}
 		alias := h.Alias
 		if alias == "" {
@@ -225,12 +234,16 @@ func readTuxShellJSON(data []byte) (*table, error) {
 		if h.Port != 0 {
 			port = strconv.Itoa(h.Port)
 		}
-		protocol, domain, options := h.Protocol, "", ""
+		protocol, domain, options, serial := h.Protocol, "", "", ""
 		if h.RDP != nil {
 			b, _ := json.Marshal(h.RDP)
 			domain, options = h.RDP.Domain, string(b)
 		}
-		t.rows = append(t.rows, []string{h.Name, h.Group, h.Hostname, h.User, port, strings.Join(h.Tags, " "), h.ProxyJump, h.IdentityFile, h.PasswordRef, h.Alias, h.OS, protocol, domain, options})
+		if h.Serial != nil {
+			b, _ := json.Marshal(h.Serial)
+			serial = string(b)
+		}
+		t.rows = append(t.rows, []string{h.Name, h.Group, h.Hostname, h.User, port, strings.Join(h.Tags, " "), h.ProxyJump, h.IdentityFile, h.PasswordRef, h.Alias, h.OS, protocol, domain, options, serial})
 	}
 	return t, nil
 }

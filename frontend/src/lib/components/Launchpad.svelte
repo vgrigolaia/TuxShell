@@ -124,7 +124,7 @@
   const menuItems = (host: Host): MenuItem[] => {
     const connect = [
       { label: 'Connect', run: () => onConnect(host) },
-      { label: 'Connect as…', run: () => onConnectAs(host) },
+      ...(host.protocol === 'serial' ? [] : [{ label: 'Connect as…', run: () => onConnectAs(host) }]),
     ]
     if (!hostStore.canEdit(host)) return [...connect, { label: 'My settings…', run: () => onEdit(host) }]
     const team = !!asTeam(host)
@@ -132,7 +132,7 @@
       ...connect,
       { label: 'Edit…', run: () => onEdit(host) },
       { label: 'Duplicate…', run: () => onDuplicate(host) },
-      ...(!team && hostStore.writable.length
+      ...(!team && host.protocol !== 'serial' && hostStore.writable.length
         ? [
             { label: 'Share with team…', separator: true, run: () => sharing.start([host], false) },
             { label: 'Move to team…', run: () => sharing.start([host], true) },
@@ -309,6 +309,7 @@
     if (h.proxyJump) return `via ${h.proxyJump}`
     if (h.passwordRef) return h.passwordRef.startsWith('keepassxc:') ? 'KeePassXC ref' : '1Password ref'
     if (h.protocol === 'rdp') return h.passwordSaved ? 'remote desktop · password saved' : 'remote desktop'
+    if (h.protocol === 'serial') return 'serial console'
     return h.passwordSaved ? 'password saved' : h.identityFile ? 'key file' : 'default keys'
   }
 

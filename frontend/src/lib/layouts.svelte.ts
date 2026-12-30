@@ -1,5 +1,5 @@
 import type { Layout, LayoutPane, LayoutTab } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/settings/models'
-import { hostStore } from './hosts.svelte'
+import { asksUser, hostStore } from './hosts.svelte'
 import { checkTree, fromOrientation, mapPanes, type Node, type Orientation } from './layout'
 import { notices } from './notices.svelte'
 import { prefs } from './settings.svelte'
@@ -28,7 +28,7 @@ function sourceOf(p: LayoutPane): { source: Source; title: string } | null {
   if (!h) return null
   if (p.kind === 'rdp' && h.protocol === 'rdp') return { source: { kind: 'rdp', hostId: h.id }, title: h.name }
   if (p.kind === 'host' && h.protocol !== 'rdp')
-    return { source: p.user ? { kind: 'host', hostId: h.id, user: p.user } : { kind: 'host', hostId: h.id, askUser: !h.user }, title: h.name }
+    return { source: p.user ? { kind: 'host', hostId: h.id, user: p.user } : { kind: 'host', hostId: h.id, askUser: asksUser(h) }, title: h.name }
   return null
 }
 

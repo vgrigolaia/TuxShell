@@ -17,6 +17,7 @@
   import * as HostKeys from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/hostkeys/service'
   import type { PaneActions, Source } from '../tabs'
   import { errorMessage, hostStore } from '../hosts.svelte'
+  import { notices } from '../notices.svelte'
   import { changedHosts } from '../teams.svelte'
   import LoginPrompt from './LoginPrompt.svelte'
   import PasswordPrompt from './PasswordPrompt.svelte'
@@ -644,6 +645,19 @@
     void Clipboard.Text().then((text) => pasteText(text))
   }
 
+  const serial = $derived(source.kind === 'host' && hostStore.get(source.hostId)?.protocol === 'serial')
+
+  /** Sends a break signal on a serial console, e.g. to stop a switch while it starts. */
+  export async function sendBreak() {
+    if (!liveSession || readOnly) return
+    try {
+      await Terminals.SendBreak(liveSession)
+    } catch (e) {
+      notices.show(errorMessage(e))
+    }
+    term?.focus()
+  }
+
   function menuItems(): MenuItem[] {
     const live = !asking && exited === null
     const a = actions
@@ -656,6 +670,7 @@
         ? { label: 'Stop recording', icon: 'record', run: stopRecording }
         : { label: 'Start recording', icon: 'record', disabled: !live || !liveSession, run: () => void startRecording() },
     ]
+    if (serial) items.push({ label: 'Send break', icon: 'zap', disabled: !live || readOnly, run: () => void sendBreak() })
     if (!a) return items
     items.push({ label: 'Set title…', icon: 'tag', shortcut: keybindings.combo('rename'), separator: true, run: a.rename })
     if (a.split) {

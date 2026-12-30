@@ -5,7 +5,7 @@
   import * as Terminals from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/terminal/service'
   import type { Foreground } from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/terminal/models'
   import type { Entry, Listing, Location } from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/files/models'
-  import { errorMessage, hostStore } from '../hosts.svelte'
+  import { errorMessage, hostStore, sshHostId } from '../hosts.svelte'
   import { changedHosts } from '../teams.svelte'
   import type { Pane } from '../workspace.svelte'
   import { edits } from '../edits.svelte'
@@ -97,22 +97,19 @@
     if (on && pane?.cwd) void open(pane.cwd)
   }
 
+  const sshHost = $derived(sshHostId(pane?.source))
   const location = $derived<Location | null>(
-    // A remote desktop tab browses this computer (its shared folders are local).
-    !pane || pane.source.kind === 'shell' || pane.source.kind === 'rdp'
-      ? { kind: 'local', hostId: 0, user: '', target: '' }
-      : pane.source.kind === 'host'
-        ? { kind: 'host', hostId: pane.source.hostId, user: pane.loginUser, target: '' }
-        : { kind: 'target', hostId: 0, user: '', target: pane.source.target },
+    // Remote desktop tabs (their shared folders are local) and serial consoles browse this computer.
+    sshHost
+      ? { kind: 'host', hostId: sshHost, user: pane!.loginUser, target: '' }
+      : pane?.source.kind === 'target'
+        ? { kind: 'target', hostId: 0, user: '', target: pane.source.target }
+        : { kind: 'local', hostId: 0, user: '', target: '' },
   )
   // The Files panel source this location belongs to (App.svelte's filesSource).
-  const source = $derived(!pane || pane.source.kind === 'shell' || pane.source.kind === 'rdp' ? 'local' : pane.source.kind === 'host' ? `host:${pane.source.hostId}` : `target:${pane.source.target}`)
+  const source = $derived(sshHost ? `host:${sshHost}` : pane?.source.kind === 'target' ? `target:${pane.source.target}` : 'local')
   const where = $derived(
-    !pane || pane.source.kind === 'shell' || pane.source.kind === 'rdp'
-      ? 'This computer'
-      : pane.source.kind === 'host'
-        ? (hostStore.get(pane.source.hostId)?.name ?? pane.title)
-        : pane.source.target,
+    sshHost ? (hostStore.get(sshHost)?.name ?? pane!.title) : pane?.source.kind === 'target' ? pane.source.target : 'This computer',
   )
 
   // Reload when the focused pane (or its login) changes.

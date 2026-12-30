@@ -101,6 +101,10 @@ type visit struct {
 // remote reports whether the session is an ssh connection (not a local shell).
 func (v visit) remote() bool { return v.hostID != 0 || v.target != "" }
 
+// SetSerial makes StartHost open serial consoles through open, which returns nil for a host that isn't one. A function,
+// so it isn't bound.
+func SetSerial(s *Service, open func(hostID int64) (console.Console, error)) { s.serial = open }
+
 type session struct {
 	con console.Console
 	// hungUp is set once the session was asked to close.
@@ -141,6 +145,8 @@ type Service struct {
 	// quitting is set at shutdown, which releases connections itself.
 	quitting bool
 	recDir   string
+	// serial: see SetSerial.
+	serial func(hostID int64) (console.Console, error)
 }
 
 // SetRecordings saves s's recordings in dir. A function, so it isn't bound.
@@ -239,6 +245,15 @@ func (s *Service) StartHost(hostID int64, cols, rows int) (string, error) {
 	if err := applock.Guard(); err != nil {
 		return "", err
 	}
+	if s.serial != nil {
+		if con, err := s.serial(hostID); err != nil {
+			return "", err
+		} else if con != nil {
+			id := strconv.FormatUint(s.nextID.Add(1), 10)
+			s.stream(id, con, &session{end: func() {}, v: visit{hostID: hostID}, cols: cols, rows: rows}, "")
+			return id, nil
+		}
+	}
 	target := s.loginTarget(hostID)
 	cmd, err := s.resolver.HostCommand(hostID)
 	if err != nil {
@@ -312,22 +327,25 @@ func (s *Service) start(cmd *exec.Cmd, cols, rows int, v visit, loginTarget stri
 		return "", fmt.Errorf("start %s: %w", cmd.Path, err)
 	}
 	started(con.PID())
-	var visited func(code int)
-	if s.history != nil && (v.hostID != 0 || v.target != "") {
-		visited = s.history.Begin(v.hostID, v.user, v.target)
-	}
-
-	sess := &session{con: con, end: end, visited: visited, conn: conn, v: v, cols: cols, rows: rows, out: newBatcher()}
-	s.mu.Lock()
-	s.sessions[id] = sess
-	s.mu.Unlock()
-
-	go s.pump(id, cmd, con, &sess.echo, sess.out)
+	s.stream(id, con, &session{end: end, conn: conn, v: v, cols: cols, rows: rows}, sshcmd.JumpLog(cmd))
 	return id, nil
 }
 
+// stream registers a started session, records its visit and begins sending its output. jumpLog is where its jump
+// host's ssh writes errors, or "".
+func (s *Service) stream(id string, con console.Console, sess *session, jumpLog string) {
+	sess.con, sess.out = con, newBatcher()
+	if s.history != nil && sess.v.remote() {
+		sess.visited = s.history.Begin(sess.v.hostID, sess.v.user, sess.v.target)
+	}
+	s.mu.Lock()
+	s.sessions[id] = sess
+	s.mu.Unlock()
+	go s.pump(id, jumpLog, con, &sess.echo, sess.out)
+}
+
 // pump forwards PTY output until the process exits, then reports the exit code.
-func (s *Service) pump(id string, cmd *exec.Cmd, con console.Console, echo *echoTimer, out *batcher) {
+func (s *Service) pump(id, jumpLog string, con console.Console, echo *echoTimer, out *batcher) {
 	sent := make(chan struct{})
 	go func() {
 		out.run(func(data []byte) {
@@ -350,15 +368,15 @@ func (s *Service) pump(id string, cmd *exec.Cmd, con console.Console, echo *echo
 		}
 	}
 	code := con.Wait()
-	if log := sshcmd.JumpLog(cmd); log != "" {
+	if jumpLog != "" {
 		// 255 is ssh's own failure; other codes are the remote shell's.
 		if code == 255 {
-			if msg := jumpErrors(log); len(msg) > 0 {
+			if msg := jumpErrors(jumpLog); len(msg) > 0 {
 				out.write(msg)
 				s.record(id, msg)
 			}
 		}
-		_ = os.Remove(log)
+		_ = os.Remove(jumpLog)
 	}
 	// All output reaches the frontend before the exit event.
 	out.close()
@@ -413,6 +431,23 @@ func (s *Service) Write(id, data string) error {
 	sess.echo.key(time.Now())
 	_, err = io.WriteString(sess.con, data)
 	return err
+}
+
+// SendBreak sends a break signal on a serial console: network devices use it to stop their start-up, e.g. to recover a
+// password.
+func (s *Service) SendBreak(id string) error {
+	if err := applock.Guard(); err != nil {
+		return err
+	}
+	sess, err := s.get(id)
+	if err != nil {
+		return err
+	}
+	con, ok := sess.con.(interface{ Break() error })
+	if !ok {
+		return errors.New("only serial consoles have a break signal")
+	}
+	return con.Break()
 }
 
 // Echo reports how fast a session's typed keys come back as output.

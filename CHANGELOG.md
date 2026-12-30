@@ -5,6 +5,29 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-30
+
+### Added
+
+- A new install offers the app lock when TuxShell starts for the first time. Skip it if you don't need it; it stays in
+  Preferences → Security.
+- Serial consoles: connect to the console port of a switch, router or board over a USB or RS-232 cable. Choose *Serial* in
+  a new host and set the port and speed (9600 8N1 to begin with). It opens in a normal tab, with splits, themes, snippets
+  and recording, and a *Send break* button. On Linux your user must be allowed to use serial ports; TuxShell shows the
+  command when it isn't.
+
+### Changed
+
+- Windows: the installer now asks whether to install for all users, in Program Files, or only for you, which needs no
+  administrator. Updates stay where TuxShell already is.
+- The Flatpak can now open this computer's devices, which serial ports need.
+
+### Fixed
+
+- Linux: TuxShell could crash while quitting, or when the desktop's message bus restarted.
+- Copying between servers says why it failed, for example "No space left on device", instead of "signal: killed" or
+  "context canceled".
+
 ## [1.13.0] - 2026-12-29
 
 ### Added
@@ -670,6 +693,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.13.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.13.1
 [1.13.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.13.0
 [1.12.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.12.1
 [1.12.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.12.0

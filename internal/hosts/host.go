@@ -35,13 +35,15 @@ type Host struct {
 	// Profile is the terminal profile's ID, or "" for the default profile. A
 	// profile that no longer exists also means the default.
 	Profile string `json:"profile"`
-	// Protocol is "ssh" or "rdp" (a remote desktop, opened with FreeRDP).
+	// Protocol is "ssh", "rdp" (a remote desktop, opened with FreeRDP) or "serial" (a console on a serial port).
 	Protocol string `json:"protocol"`
 	// RDP holds the remote desktop options (used when Protocol is "rdp").
 	RDP RDP `json:"rdp"`
 	// RDPCert is the remote desktop's trusted certificate (SHA-256, hex), or
 	// "" before the first connection. Only Store.SetRDPCert changes it.
 	RDPCert string `json:"rdpCert"`
+	// Serial holds the port and its settings (only when Protocol is "serial").
+	Serial Serial `json:"serial,omitzero"`
 }
 
 // ValidationError reports a problem with one field, so the form can show it inline.
@@ -64,6 +66,9 @@ var (
 	profileRe = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
 )
 
+// OverSSH reports whether h is reached with ssh: not a remote desktop or a serial console.
+func (h Host) OverSSH() bool { return h.Protocol != ProtocolRDP && h.Protocol != ProtocolSerial }
+
 // Normalize trims fields and applies defaults.
 func (h *Host) Normalize() {
 	h.Name = strings.TrimSpace(h.Name)
@@ -81,13 +86,20 @@ func (h *Host) Normalize() {
 	if h.Protocol = strings.ToLower(strings.TrimSpace(h.Protocol)); h.Protocol == "" {
 		h.Protocol = ProtocolSSH
 	}
-	if h.Port == 0 {
+	if h.Protocol == ProtocolSerial {
+		// Nothing of a network host applies.
+		h.Alias, h.Hostname, h.User, h.Port, h.ProxyJump, h.IdentityFile, h.PasswordRef = "", "", "", 0, "", "", ""
+		h.Serial.normalize()
+	} else {
+		h.Serial = Serial{}
+	}
+	if h.Port == 0 && h.Protocol != ProtocolSerial {
 		h.Port = 22
 		if h.Protocol == ProtocolRDP {
 			h.Port = 3389
 		}
 	}
-	if h.Protocol == ProtocolSSH {
+	if h.Protocol != ProtocolRDP {
 		// Only remote desktops use these; keep them at their defaults.
 		h.RDP = DefaultRDP()
 	}
@@ -114,7 +126,7 @@ func (h *Host) Validate() error {
 		return invalid("name", "Name is required")
 	case len(h.Name) > 100:
 		return invalid("name", "Name is too long")
-	case h.Hostname == "" && h.Alias == "":
+	case h.Hostname == "" && h.Alias == "" && h.Protocol != ProtocolSerial:
 		return invalid("hostname", "Host is required")
 	case h.Hostname != "" && !hostRe.MatchString(h.Hostname):
 		return invalid("hostname", "Use a hostname or IP address without spaces")
@@ -122,7 +134,7 @@ func (h *Host) Validate() error {
 		return invalid("alias", "Not a valid ssh_config alias")
 	case h.User != "" && !userRe.MatchString(h.User):
 		return invalid("user", "User may contain letters, digits, . _ - and @")
-	case h.Port < 1 || h.Port > 65535:
+	case (h.Port < 1 || h.Port > 65535) && h.Protocol != ProtocolSerial:
 		return invalid("port", "Port must be between 1 and 65535")
 	case h.ProxyJump != "" && !jumpRe.MatchString(h.ProxyJump):
 		return invalid("proxyJump", "Use [user@]host[:port], comma-separated for several hops")
@@ -137,8 +149,8 @@ func (h *Host) Validate() error {
 		return invalid("os", "Unknown operating system")
 	case h.Profile != "" && !profileRe.MatchString(h.Profile):
 		return invalid("profile", "Unknown profile")
-	case h.Protocol != ProtocolSSH && h.Protocol != ProtocolRDP:
-		return invalid("protocol", "Choose SSH or remote desktop (RDP)")
+	case h.Protocol != ProtocolSSH && h.Protocol != ProtocolRDP && h.Protocol != ProtocolSerial:
+		return invalid("protocol", "Choose SSH, remote desktop (RDP) or serial console")
 	case h.Protocol == ProtocolRDP && h.Hostname == "":
 		return invalid("hostname", "Host is required")
 	case h.Protocol == ProtocolRDP && !noBreak(h.User):
@@ -146,6 +158,11 @@ func (h *Host) Validate() error {
 	}
 	if h.Protocol == ProtocolRDP {
 		if err := h.RDP.validate(); err != nil {
+			return err
+		}
+	}
+	if h.Protocol == ProtocolSerial {
+		if err := h.Serial.validate(); err != nil {
 			return err
 		}
 	}

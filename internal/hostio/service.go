@@ -353,6 +353,10 @@ func columns(p *pending) []Column {
 
 // key identifies a connection: the same address, user and port.
 func key(h hosts.Host) string {
+	if h.Protocol == hosts.ProtocolSerial {
+		// One adapter serves many devices, so only the name tells them apart.
+		return "serial\x00" + strings.ToLower(strings.TrimSpace(h.Name))
+	}
 	addr := h.Hostname
 	if addr == "" {
 		addr = h.Alias

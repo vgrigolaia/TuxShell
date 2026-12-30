@@ -4,7 +4,7 @@
   import Icon from './Icon.svelte'
   import { workspace, type Pane } from '../workspace.svelte'
   import { MAX_PANES, dividers, drag, paneRects, type Divider } from '../layout'
-  import { hostStore } from '../hosts.svelte'
+  import { describe, hostStore } from '../hosts.svelte'
   import type { PaneActions } from '../tabs'
   import { isTerminalReport } from '../broadcast'
   import { closer } from '../close.svelte'
@@ -176,7 +176,9 @@
             <span class="min-w-0 shrink truncate font-semibold {at.focused ? 'text-fg' : 'text-text'}">
               {#if at.maximized}<span class="font-normal text-accent-text">{at.tab.paneIds.length - 1} hidden · </span>{/if}{pane.source.kind === 'shell' && !pane.customTitle ? 'Local shell' : pane.title}
             </span>
-            {#if pane.source.kind === 'host'}
+            {#if host?.protocol === 'serial'}
+              <span class="hop ml-1.5 min-w-0 truncate {at.focused ? 'hop-active' : ''}">{describe(host)}</span>
+            {:else if pane.source.kind === 'host'}
               <!-- The route the connection takes: you → jump host(s) → this host. -->
               <span class="ml-1.5 flex min-w-0 shrink items-center gap-1 overflow-hidden" aria-label="Route: {['you', ...jumps, pane.title].join(' to ')}">
                 <span class="hop shrink-0">{pane.loginUser || host?.user || 'you'}</span><span class="text-subtle" aria-hidden="true">→</span>
@@ -209,6 +211,11 @@
             {/if}
             <!-- Tile actions show on hover/focus to keep headers calm, as in the design. -->
             <span class="hidden shrink-0 items-center gap-0.5 group-focus-within/tile:flex group-hover/tile:flex">
+              {#if host?.protocol === 'serial' && !pane.readOnly && !pane.exited}
+                <button class={tileBtn} aria-label="Send break to {pane.title}" title="Send break: stops a network device while it starts" onclick={() => void (refs[pane.id] as TerminalPane | undefined)?.sendBreak()}>
+                  <Icon name="zap" size={13} />
+                </button>
+              {/if}
               {#if !pane.readOnly && pane.source.kind !== 'rdp'}
                 <button class={tileBtn} aria-pressed="false" aria-label="Make {pane.title} read only" title="Read only: ignore typing in this pane" onclick={() => workspace.updatePane(pane.id, { readOnly: true })}>
                   <Icon name="lock" size={13} />

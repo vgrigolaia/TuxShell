@@ -11,36 +11,43 @@ import (
 // org.freedesktop.ScreenSaver), when logind asks the session to lock, and before the computer sleeps. Whatever isn't
 // available (no system bus, a desktop without a screen saver service, the Flatpak without the permission) is skipped.
 func watchScreen(ctx context.Context, onLock func()) {
-	ch := make(chan *dbus.Signal, 8)
+	// One channel for each bus: a connection closes its channel when it ends, and closing one twice panics.
+	session, system := make(chan *dbus.Signal, 8), make(chan *dbus.Signal, 8)
 	if conn, err := dbus.ConnectSessionBus(); err == nil {
 		defer func() { _ = conn.Close() }()
 		for _, iface := range []string{"org.gnome.ScreenSaver", "org.freedesktop.ScreenSaver"} {
 			_ = conn.AddMatchSignal(dbus.WithMatchInterface(iface), dbus.WithMatchMember("ActiveChanged"))
 		}
-		conn.Signal(ch)
+		conn.Signal(session)
 	}
 	if conn, err := dbus.ConnectSystemBus(); err == nil {
 		defer func() { _ = conn.Close() }()
 		_ = conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.login1.Manager"), dbus.WithMatchMember("PrepareForSleep"))
-		var session dbus.ObjectPath
+		var path dbus.ObjectPath
 		mgr := conn.Object("org.freedesktop.login1", "/org/freedesktop/login1")
-		if mgr.CallWithContext(ctx, "org.freedesktop.login1.Manager.GetSessionByPID", 0, uint32(os.Getpid())).Store(&session) == nil {
-			_ = conn.AddMatchSignal(dbus.WithMatchObjectPath(session), dbus.WithMatchInterface("org.freedesktop.login1.Session"),
+		if mgr.CallWithContext(ctx, "org.freedesktop.login1.Manager.GetSessionByPID", 0, uint32(os.Getpid())).Store(&path) == nil {
+			_ = conn.AddMatchSignal(dbus.WithMatchObjectPath(path), dbus.WithMatchInterface("org.freedesktop.login1.Session"),
 				dbus.WithMatchMember("Lock"))
 		}
-		conn.Signal(ch)
+		conn.Signal(system)
 	}
 	for {
+		var sig *dbus.Signal // nil when a bus went away; the other one is still watched
+		var ok bool
 		select {
 		case <-ctx.Done():
 			return
-		case sig, ok := <-ch:
+		case sig, ok = <-session:
 			if !ok {
-				return
+				session = nil
 			}
-			if locks(sig) {
-				onLock()
+		case sig, ok = <-system:
+			if !ok {
+				system = nil
 			}
+		}
+		if ok && locks(sig) {
+			onLock()
 		}
 	}
 }

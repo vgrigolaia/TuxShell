@@ -321,6 +321,12 @@ export interface Settings {
     "hiddenSshConfigHosts": string[] | null;
 
     /**
+     * OfferAppLock: the window that offers the app lock at the first start wasn't answered yet. Only a new
+     * install has it on (load); settings saved by an older version don't.
+     */
+    "offerAppLock": boolean;
+
+    /**
      * KeepClipboardOpen leaves the clipboard panel open when switching or
      * opening tabs; by default it closes then.
      */

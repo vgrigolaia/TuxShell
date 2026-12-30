@@ -195,6 +195,9 @@ func Share(h Host) SharedHost {
 func (h SharedHost) clean() (SharedHost, error) {
 	x := h.host()
 	x.Normalize()
+	if x.Protocol == ProtocolSerial {
+		return h, &ValidationError{Field: "protocol", Message: "A serial console is on this computer's own port, so it can't be shared"}
+	}
 	if err := x.Validate(); err != nil {
 		return h, err
 	}

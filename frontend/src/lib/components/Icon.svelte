@@ -39,6 +39,8 @@
     refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
     shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
     copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+    zap: 'M13 3L5 13h6l-1 8 8-10h-6z',
+    plug: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
     home: 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6',
     tunnel: 'M4 20V10a8 8 0 0 1 16 0v10M9 20v-6a3 3 0 0 1 6 0v6',
     code: 'M8 6l-6 6 6 6M16 6l6 6-6 6',
