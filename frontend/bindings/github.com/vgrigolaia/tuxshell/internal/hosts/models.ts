@@ -211,6 +211,12 @@ export interface Serial {
      */
     "parity": string;
     "stopBits": number;
+
+    /**
+     * LineDelay is the pause after each pasted line, in milliseconds: many devices lose text that arrives while they
+     * work on the line before. 0 is none.
+     */
+    "lineDelay"?: number;
 }
 
 /**

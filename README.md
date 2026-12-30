@@ -92,7 +92,8 @@ Website: [tuxshell.io](https://tuxshell.io)
   Make an empty group with the folder button next to New host; rename or delete a group
   from its right-click menu (a deleted group's hosts stay, ungrouped).
 - **Serial consoles**: connect to the console port of a switch, router or board over a USB or
-  RS-232 cable, in a normal tab with recording, snippets and a *Send break* button.
+  RS-232 cable, in a normal tab with recording, snippets and a *Send break* button. Pasted text is sent
+  line by line, with a pause your device can keep up with.
 - **Remote desktops (RDP)**: connect to Windows machines like any other host. Open them in
   their own window (FreeRDP 3, on Windows its own Remote Desktop Connection: shared folders, copy and paste of text and files, sound and
   microphone, printers, smart cards, USB devices (beta), one program only (RemoteApp), quality

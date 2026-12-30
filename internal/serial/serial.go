@@ -2,6 +2,7 @@
 package serial
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -79,7 +80,10 @@ func Open(h hosts.Serial) (console.Console, error) {
 			h.Port = path
 			// Devices say nothing until a key arrives, which looks like a dead cable.
 			hello := "Connected to " + h.String() + ". Press Enter if nothing shows.\r\n"
-			return &port{Port: p, path: path, own: []byte(hello)}, nil
+			con := &port{Port: p, path: path, own: []byte(hello), pause: time.Duration(h.LineDelay) * time.Millisecond,
+				wake: make(chan struct{}, 1), end: make(chan struct{}), sent: make(chan struct{})}
+			go con.send()
+			return con, nil
 		}
 		if !hasCode(err, serial.PortBusy) || time.Since(start) > busyWait {
 			return nil, explain(path, err)
@@ -132,6 +136,15 @@ type port struct {
 	closed sync.Once
 	// own is text of ours that Read returns first: at the start, and after the port was lost.
 	own []byte
+
+	// queue is what send still has to write; wake tells it there is more.
+	queueMu sync.Mutex
+	queue   []byte
+	wake    chan struct{}
+	// pause is how long to wait after each pasted line.
+	pause time.Duration
+	// end is closed when the port is; sent once send has ended.
+	end, sent chan struct{}
 }
 
 var errClosed = errors.New("the serial port is closed")
@@ -160,17 +173,83 @@ func (p *port) Read(b []byte) (int, error) {
 	return n, nil
 }
 
-// Write sends b in small parts, so closing the tab doesn't wait for a long paste on a slow line.
+// Write queues b and returns at once, so Ctrl+C can still stop a long paste: it drops what wasn't sent.
 func (p *port) Write(b []byte) (int, error) {
-	sent := 0
-	for sent < len(b) {
-		n, err := p.writePart(b[sent:min(sent+256, len(b))])
-		sent += n
-		if err != nil {
-			return sent, err
+	if p.hungUp.Load() || p.lost.Load() {
+		return 0, errClosed
+	}
+	p.queueMu.Lock()
+	if i := bytes.LastIndexByte(b, ctrlC); i >= 0 {
+		p.queue = append([]byte(nil), b[i:]...)
+		_ = p.reset()
+	} else {
+		p.queue = append(p.queue, b...)
+	}
+	p.queueMu.Unlock()
+	select {
+	case p.wake <- struct{}{}:
+	default: // send has yet to look at the queue
+	}
+	return len(b), nil
+}
+
+const ctrlC = 3
+
+// reset drops what the computer still holds for the port.
+func (p *port) reset() error {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.hungUp.Load() {
+		return errClosed
+	}
+	return p.Port.ResetOutputBuffer()
+}
+
+// send writes the queue until the port is closed, with a pause after each line that has more behind it.
+func (p *port) send() {
+	defer close(p.sent)
+	for {
+		part, more := p.next()
+		if len(part) == 0 {
+			select {
+			case <-p.wake:
+				continue
+			case <-p.end:
+				return
+			}
+		}
+		for len(part) > 0 {
+			n, err := p.writePart(part)
+			if err != nil {
+				return // Read tells why
+			}
+			part = part[n:]
+			if len(part) == 0 && more && p.pause > 0 {
+				select {
+				case <-time.After(p.pause):
+				case <-p.end:
+					return
+				}
+			}
 		}
 	}
-	return sent, nil
+}
+
+// next takes up to a line from the queue, in small parts so closing the tab doesn't wait for a long one. more is true
+// when the part ends a line and another one follows.
+func (p *port) next() (part []byte, more bool) {
+	p.queueMu.Lock()
+	defer p.queueMu.Unlock()
+	n := min(len(p.queue), 256)
+	line := false
+	if i := bytes.IndexAny(p.queue[:n], "\r\n"); i >= 0 {
+		n, line = i+1, true
+		if p.queue[i] == '\r' && n < len(p.queue) && p.queue[n] == '\n' {
+			n++
+		}
+	}
+	part, p.queue = p.queue[:n:n], p.queue[n:]
+	return part, line && len(p.queue) > 0
 }
 
 func (p *port) writePart(b []byte) (int, error) {
@@ -207,6 +286,7 @@ func (p *port) Close() error {
 
 func (p *port) close() {
 	p.closed.Do(func() {
+		close(p.end)
 		for end := time.Now().Add(stuckWait); ; time.Sleep(10 * time.Millisecond) {
 			// Drop what wasn't sent: macOS doesn't close a port before a waiting write ends and its output is gone,
 			// which is never when the device stopped reading.

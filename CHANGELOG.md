@@ -5,6 +5,11 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- Serial consoles: a pause after each pasted line, because many switches lose text that arrives too fast. New hosts wait
+  50 ms, hosts you already have send without one, as before; change it in the host's settings. Ctrl+C stops a paste.
+
 ## [1.13.1] - 2026-12-30
 
 ### Added
