@@ -57,7 +57,7 @@ func TestSerialValidate(t *testing.T) {
 			t.Errorf("port %q: %v", port, err)
 		}
 	}
-	for _, s := range []Serial{{Baud: 1}, {Baud: 9_000_000}, {DataBits: 9}, {StopBits: 3}} {
+	for _, s := range []Serial{{Baud: 1}, {Baud: 9_000_000}, {DataBits: 9}, {StopBits: 3}, {LineDelay: -1}, {LineDelay: 5001}} {
 		h := Host{Name: "x", Protocol: "serial", Serial: s}
 		h.Normalize()
 		if h.Validate() == nil {

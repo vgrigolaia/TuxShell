@@ -106,7 +106,7 @@ func TestJSONRejectsOtherFiles(t *testing.T) {
 }
 
 func TestSerialRoundTrip(t *testing.T) {
-	want := hosts.Serial{Port: "/dev/ttyUSB0", Baud: 115200, DataBits: 7, Parity: "even", StopBits: 2}
+	want := hosts.Serial{Port: "/dev/ttyUSB0", Baud: 115200, DataBits: 7, Parity: "even", StopBits: 2, LineDelay: 250}
 	list := []hosts.Host{{Name: "switch", Protocol: hosts.ProtocolSerial, Serial: want}}
 	for format, src := range map[string]string{FormatJSON: SourceJSON, FormatCSV: SourceCSV} {
 		data, err := encode(format, list, time.Now())
