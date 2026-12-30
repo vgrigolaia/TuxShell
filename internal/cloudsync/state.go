@@ -14,7 +14,8 @@ import (
 )
 
 // State is the local bookkeeping in sync.db: which local record is which remote item, at which version, and what it
-// looked like when last synced (a hash, to tell local edits apart). No host data is stored here.
+// looked like when last synced (a hash, to tell local edits apart). Of team vaults it also holds the records as last
+// synced (they are in teams.db anyway) and the activity. No other host data is stored here.
 type State struct{ db *sql.DB }
 
 // mapping links one local record to one remote item.
@@ -24,6 +25,7 @@ type mapping struct {
 	LocalID int64
 	Version uint64
 	Hash    string // SHA-256 of the record's payload when last synced
+	Data    []byte // that payload, only in team vaults: the activity says what changed. nil if it isn't known
 }
 
 // OpenState opens (creating if needed) sync.db at path with 0600 permissions.
@@ -52,6 +54,7 @@ func OpenState(path string) (*State, error) {
 			local_id INTEGER NOT NULL,
 			version  INTEGER NOT NULL,
 			hash     TEXT NOT NULL,
+			data     BLOB,
 			PRIMARY KEY (vault_id, item_id),
 			UNIQUE (vault_id, kind, local_id)
 		);
@@ -80,6 +83,26 @@ func OpenState(path string) (*State, error) {
 			sig     BLOB NOT NULL,
 			PRIMARY KEY (team_id, seq)
 		);
+		-- The activity items of team vaults, the events of this computer that aren't sent yet, and the addresses of
+		-- everyone seen in a team; see activity.go.
+		CREATE TABLE IF NOT EXISTS activity (
+			vault_id TEXT NOT NULL,
+			item_id  TEXT NOT NULL,
+			mine     INTEGER NOT NULL,
+			data     BLOB NOT NULL,
+			PRIMARY KEY (vault_id, item_id)
+		);
+		CREATE TABLE IF NOT EXISTS activity_queue (
+			id       INTEGER PRIMARY KEY AUTOINCREMENT,
+			vault_id TEXT NOT NULL,
+			event    BLOB NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS people (
+			team_id TEXT NOT NULL,
+			account TEXT NOT NULL,
+			email   TEXT NOT NULL,
+			PRIMARY KEY (team_id, account)
+		);
 		-- TuxShell 1.11's tables, for one vault only; see upgrade.
 		CREATE TABLE IF NOT EXISTS items (
 			item_id  TEXT PRIMARY KEY,
@@ -91,6 +114,9 @@ func OpenState(path string) (*State, error) {
 		);
 		CREATE TABLE IF NOT EXISTS pending (item_id TEXT PRIMARY KEY, item TEXT NOT NULL);`)
 	if err == nil {
+		err = addLinkData(db)
+	}
+	if err == nil {
 		err = upgrade(db)
 	}
 	if err != nil {
@@ -98,6 +124,16 @@ func OpenState(path string) (*State, error) {
 		return nil, err
 	}
 	return &State{db: db}, nil
+}
+
+// addLinkData gives the links of TuxShell 1.12 and 1.13 their data column. Those versions don't mind it.
+func addLinkData(db *sql.DB) error {
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('links') WHERE name = 'data'`).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	_, err := db.Exec(`ALTER TABLE links ADD COLUMN data BLOB`)
+	return err
 }
 
 // Meta keys that name an account's personal vault. TuxShell 1.11 reads only oldPin.
@@ -111,7 +147,8 @@ const (
 )
 
 const clearAll = `DELETE FROM links; DELETE FROM waiting; DELETE FROM remote; DELETE FROM meta;
-	DELETE FROM items; DELETE FROM pending; DELETE FROM team_log;`
+	DELETE FROM items; DELETE FROM pending; DELETE FROM team_log;
+	DELETE FROM activity; DELETE FROM activity_queue; DELETE FROM people;`
 
 // upgrade moves what TuxShell 1.11 stored (links of the one personal vault) into the tables that know the vault.
 // It also runs after someone went back to 1.11 and signed in there: what 1.11 wrote last is what counts then.
@@ -200,8 +237,8 @@ func (s *State) vault(id string) vaultState { return vaultState{db: s.db, id: id
 
 func (s vaultState) byItem(itemID string) (mapping, bool, error) {
 	m := mapping{ItemID: itemID}
-	err := s.db.QueryRow(`SELECT kind, local_id, version, hash FROM links WHERE vault_id = ? AND item_id = ?`, s.id, itemID).
-		Scan(&m.Kind, &m.LocalID, &m.Version, &m.Hash)
+	err := s.db.QueryRow(`SELECT kind, local_id, version, hash, data FROM links WHERE vault_id = ? AND item_id = ?`, s.id, itemID).
+		Scan(&m.Kind, &m.LocalID, &m.Version, &m.Hash, &m.Data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, false, nil
 	}
@@ -253,7 +290,7 @@ func (s vaultState) localOf(kind, itemID string) (int64, bool) {
 }
 
 func (s vaultState) all(kind string) ([]mapping, error) {
-	rows, err := s.db.Query(`SELECT item_id, local_id, version, hash FROM links WHERE vault_id = ? AND kind = ?`, s.id, kind)
+	rows, err := s.db.Query(`SELECT item_id, local_id, version, hash, data FROM links WHERE vault_id = ? AND kind = ?`, s.id, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +298,7 @@ func (s vaultState) all(kind string) ([]mapping, error) {
 	var out []mapping
 	for rows.Next() {
 		m := mapping{Kind: kind}
-		if err := rows.Scan(&m.ItemID, &m.LocalID, &m.Version, &m.Hash); err != nil {
+		if err := rows.Scan(&m.ItemID, &m.LocalID, &m.Version, &m.Hash, &m.Data); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -293,9 +330,9 @@ func (s *State) together(f func(tx execer) error) error {
 }
 
 func putLink(db execer, vaultID string, m mapping) error {
-	_, err := db.Exec(`INSERT INTO links (vault_id, item_id, kind, local_id, version, hash) VALUES (?, ?, ?, ?, ?, ?)
+	_, err := db.Exec(`INSERT INTO links (vault_id, item_id, kind, local_id, version, hash, data) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (vault_id, item_id) DO UPDATE SET kind = excluded.kind, local_id = excluded.local_id,
-		version = excluded.version, hash = excluded.hash`, vaultID, m.ItemID, m.Kind, m.LocalID, m.Version, m.Hash)
+		version = excluded.version, hash = excluded.hash, data = excluded.data`, vaultID, m.ItemID, m.Kind, m.LocalID, m.Version, m.Hash, m.Data)
 	return err
 }
 

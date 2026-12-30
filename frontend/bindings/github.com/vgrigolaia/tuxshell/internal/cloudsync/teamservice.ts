@@ -15,6 +15,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * Activity returns what happened in a team, newest first: its signed log, and the changes in the vaults this account
+ * can read.
+ */
+export function Activity(teamID: string): $CancellablePromise<$models.ActivityView[] | null> {
+    return $Call.ByID(1986821155, teamID);
+}
+
+/**
  * Approve signs the person into the team. safetyCode is the one the admin was shown: if the request changed since,
  * nothing is signed.
  */

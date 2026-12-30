@@ -9,6 +9,7 @@ export {
 };
 
 export type {
+    ActivityView,
     Emails,
     KitInfo,
     Status,

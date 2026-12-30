@@ -227,6 +227,9 @@ func (s *Service) openTeam(ctx context.Context, c *Client, sess *Session, r team
 			info.emails[m.Account] = m.Email
 		}
 	}
+	if err := s.state.rememberPeople(t.ID, info.emails); err != nil {
+		return nil, err
+	}
 	wrapped := map[string]string{}
 	for _, v := range r.Vaults {
 		if v.KeyGen == t.Vaults[v.ID].KeyGen {

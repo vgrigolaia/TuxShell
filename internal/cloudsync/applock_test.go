@@ -38,6 +38,9 @@ func TestLockedRefusesSync(t *testing.T) {
 			t.Errorf("%s while locked: %v", name, err)
 		}
 	}
+	if _, err := NewTeamService(a.svc).Activity("team"); !errors.Is(err, applock.ErrLocked) {
+		t.Errorf("Activity while locked: %v", err)
+	}
 	if _, err := a.svc.SaveEmergencyKit(); !errors.Is(err, applock.ErrLocked) {
 		t.Errorf("SaveEmergencyKit while locked: %v", err)
 	}

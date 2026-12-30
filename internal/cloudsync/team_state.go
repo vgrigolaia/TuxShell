@@ -56,7 +56,7 @@ func (s *State) logTeams() ([]string, error) {
 }
 
 func (s *State) dropTeamLog(teamID string) error {
-	_, err := s.db.Exec(`DELETE FROM team_log WHERE team_id = ?`, teamID)
+	_, err := s.db.Exec(`DELETE FROM team_log WHERE team_id = ?1; DELETE FROM people WHERE team_id = ?1`, teamID)
 	return err
 }
 
@@ -69,6 +69,7 @@ func (s *State) dropVault(id string) error {
 	defer func() { _ = tx.Rollback() }()
 	for _, q := range []string{
 		`DELETE FROM links WHERE vault_id = ?`, `DELETE FROM waiting WHERE vault_id = ?`, `DELETE FROM remote WHERE vault_id = ?`,
+		`DELETE FROM activity WHERE vault_id = ?`, `DELETE FROM activity_queue WHERE vault_id = ?`,
 		`DELETE FROM meta WHERE key IN ('cursor:' || ?1, 'head:' || ?1, 'remote:' || ?1, 'readonly:' || ?1)`,
 	} {
 		if _, err := tx.Exec(q, id); err != nil {

@@ -8,6 +8,7 @@
   import Icon from './Icon.svelte'
   import PromptDialog from './PromptDialog.svelte'
   import SafetyCode from './SafetyCode.svelte'
+  import TeamActivity from './TeamActivity.svelte'
   import VaultShared from './VaultShared.svelte'
 
   // One team: its vaults, its members and the open invites. What a person may do is decided by the signed team log in
@@ -35,6 +36,7 @@
   const me = $derived(members.find((m) => m.me)?.account ?? '')
   /** The vault whose hosts are listed. */
   let listed = $state('')
+  let activity = $state(false)
   const hostsIn = (vaultId: string) => hostStore.team.filter((h) => h.vaultId === vaultId).length
 
   let error = $state('')
@@ -417,6 +419,13 @@
         Only you can manage this team. Make someone you trust an admin too: if you lose your password or Secret Key, nobody can reset them, and the team would be left without an admin.
       </p>
     {/if}
+
+    <h4 class="{cap} mt-5">
+      <button class="-mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-0.5 tracking-wider uppercase hover:text-fg" aria-expanded={activity} aria-controls="{id}-activity" onclick={() => (activity = !activity)}>
+        Activity<span class="transition-transform {activity ? 'rotate-90' : ''}"><Icon name="chevron" size={11} /></span>
+      </button>
+    </h4>
+    {#if activity}<TeamActivity id="{id}-activity" teamId={team.id} name={team.name} />{/if}
 
     <footer class="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
       {#if owner}
