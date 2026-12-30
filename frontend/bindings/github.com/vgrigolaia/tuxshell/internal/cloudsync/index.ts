@@ -15,6 +15,7 @@ export type {
     Status,
     TeamInvite,
     TeamMemberView,
+    TeamOfferView,
     TeamVaultView,
     TeamView,
     TeamsView,

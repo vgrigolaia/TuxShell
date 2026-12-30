@@ -20,6 +20,7 @@ type fakeTeam struct {
 	left    map[string]uint64            // account → record that removed them
 	keys    map[string]map[string]string // vault → account → wrapped
 	invites map[string]*inviteReply
+	offer   *teamOffer
 }
 
 func (f *fakeServer) accountByID(id string) (email string, a *fakeAccount) {
@@ -155,7 +156,7 @@ func (f *fakeServer) serveTeams(w http.ResponseWriter, r *http.Request, me strin
 					vaults = append(vaults, map[string]any{"id": v, "keyGen": t.team.Vaults[v].KeyGen, "wrapped": k})
 				}
 			}
-			teams = append(teams, map[string]any{"id": id, "name": t.team.Name, "logLen": len(t.log) - f.oldLog, "members": members, "vaults": vaults})
+			teams = append(teams, map[string]any{"id": id, "name": t.team.Name, "logLen": len(t.log) - f.oldLog, "members": members, "vaults": vaults, "offer": t.offer})
 		}
 		reply(w, 200, map[string]any{"teams": teams, "left": left, "waiting": waiting})
 	case len(parts) == 1:
@@ -200,6 +201,13 @@ func (f *fakeServer) serveTeams(w http.ResponseWriter, r *http.Request, me strin
 			fail(w, 403, "not_allowed")
 			return
 		}
+		if tr.Type == e2e.TeamTransfer {
+			if t.offer == nil || !t.offer.Accepted || t.offer.Account != tr.Account {
+				fail(w, 409, "no_consent")
+				return
+			}
+			t.offer = nil
+		}
 		var keys []wrappedKey
 		_ = json.Unmarshal(body["keys"], &keys)
 		for v := range next.Vaults {
@@ -240,6 +248,20 @@ func (f *fakeServer) serveTeams(w http.ResponseWriter, r *http.Request, me strin
 		}
 		t.team, t.log = next, append(t.log, rec)
 		reply(w, 200, map[string]any{"seq": next.Seq()})
+	case parts[2] == "offer" && r.Method == http.MethodDelete:
+		f.teams[parts[1]].offer = nil
+		reply(w, 204, nil)
+	case parts[2] == "offer" && len(parts) == 4:
+		t := f.teams[parts[1]]
+		if t.offer == nil || t.offer.Account != me {
+			fail(w, 404, "no_offer")
+			return
+		}
+		t.offer = &teamOffer{Account: me, Accepted: true, ExpiresAt: t.offer.ExpiresAt}
+		reply(w, 204, nil)
+	case parts[2] == "offer":
+		f.teams[parts[1]].offer = &teamOffer{Account: str("account"), ExpiresAt: time.Now().Unix() + 3600}
+		reply(w, 201, nil)
 	case parts[2] == "invites" && r.Method == http.MethodGet:
 		list := []inviteReply{}
 		for _, inv := range f.teams[parts[1]].invites {

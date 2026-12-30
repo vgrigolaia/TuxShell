@@ -24,6 +24,7 @@ type teamReply struct {
 		KeyGen  uint64 `json:"keyGen"`
 		Wrapped string `json:"wrapped"`
 	} `json:"vaults"`
+	Offer *teamOffer `json:"offer"`
 }
 
 type teamsReply struct {

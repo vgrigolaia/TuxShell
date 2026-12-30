@@ -56,7 +56,8 @@ func (s *State) logTeams() ([]string, error) {
 }
 
 func (s *State) dropTeamLog(teamID string) error {
-	_, err := s.db.Exec(`DELETE FROM team_log WHERE team_id = ?1; DELETE FROM people WHERE team_id = ?1`, teamID)
+	_, err := s.db.Exec(`DELETE FROM team_log WHERE team_id = ?1; DELETE FROM people WHERE team_id = ?1;
+		DELETE FROM meta WHERE key = 'offer:' || ?1`, teamID)
 	return err
 }
 

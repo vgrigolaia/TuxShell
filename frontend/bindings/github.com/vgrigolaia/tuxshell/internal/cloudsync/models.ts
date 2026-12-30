@@ -188,6 +188,30 @@ export interface TeamMemberView {
 }
 
 /**
+ * TeamOfferView is an open offer to hand a team over, as shown.
+ */
+export interface TeamOfferView {
+    "account": string;
+    "email": string;
+    "toMe": boolean;
+
+    /**
+     * Accepted: the owner's computer that made the offer finishes it at its next sync.
+     */
+    "accepted": boolean;
+
+    /**
+     * Here: it was made on this computer.
+     */
+    "here": boolean;
+
+    /**
+     * unix seconds
+     */
+    "expires": number;
+}
+
+/**
  * TeamVaultView is a vault of a team as shown. Admins see all, members those they can read.
  */
 export interface TeamVaultView {
@@ -232,6 +256,11 @@ export interface TeamView {
     "missing": boolean;
     "members": TeamMemberView[] | null;
     "vaults": TeamVaultView[] | null;
+
+    /**
+     * Offer to hand the team over, if this account is the owner or the one it was made to.
+     */
+    "offer": TeamOfferView | null;
 }
 
 /**

@@ -15,6 +15,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AcceptOffer says yes to becoming the owner. It counts once the owner's computer has signed it.
+ */
+export function AcceptOffer(teamID: string): $CancellablePromise<void> {
+    return $Call.ByID(2275137768, teamID);
+}
+
+/**
  * Activity returns what happened in a team, newest first: its signed log, and the changes in the vaults this account
  * can read.
  */
@@ -89,6 +96,21 @@ export function DismissGone(): $CancellablePromise<void> {
 }
 
 /**
+ * DropOffer takes an offer back, or declines it.
+ */
+export function DropOffer(teamID: string): $CancellablePromise<void> {
+    return $Call.ByID(2179547767, teamID);
+}
+
+/**
+ * FinishOffer hands a team over after a yes, when the offer was made on another computer. account is the one the user
+ * was shown.
+ */
+export function FinishOffer(teamID: string, account: string): $CancellablePromise<void> {
+    return $Call.ByID(266221241, teamID, account);
+}
+
+/**
  * Forget takes a team off this computer that the service doesn't list anymore (TeamView.Missing).
  */
 export function Forget(teamID: string): $CancellablePromise<void> {
@@ -132,6 +154,13 @@ export function List(): $CancellablePromise<$models.TeamsView> {
 }
 
 /**
+ * Offer asks an admin to become the owner. After their yes this computer hands the team over by itself.
+ */
+export function Offer(teamID: string, account: string): $CancellablePromise<void> {
+    return $Call.ByID(984241528, teamID, account);
+}
+
+/**
  * Remove takes someone out of the team. The service stops serving them at once; their app removes the team's hosts at
  * its next sync. What they already saw they may have kept.
  */
@@ -172,11 +201,4 @@ export function SetAccess(teamID: string, account: string, access: { [_ in strin
  */
 export function SetRole(teamID: string, account: string, role: string, access: { [_ in string]?: number } | null): $CancellablePromise<void> {
     return $Call.ByID(1120996750, teamID, account, role, access);
-}
-
-/**
- * Transfer makes an admin the owner. The owner until now stays as an admin.
- */
-export function Transfer(teamID: string, account: string): $CancellablePromise<void> {
-    return $Call.ByID(3110339413, teamID, account);
 }
