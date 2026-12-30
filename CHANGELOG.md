@@ -5,6 +5,8 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-30
+
 ### Added
 
 - A new install offers the app lock when TuxShell starts for the first time. Skip it if you don't need it; it stays in
@@ -22,6 +24,7 @@ All notable changes to TuxShell are listed here. Versions follow
 
 ### Fixed
 
+- Linux: TuxShell could crash while quitting, or when the desktop's message bus restarted.
 - Copying between servers says why it failed, for example "No space left on device", instead of "signal: killed" or
   "context canceled".
 
@@ -690,6 +693,7 @@ First release.
 - Dark and light themes, or follow the system.
 - Packages for Fedora/RHEL (.rpm), Debian/Ubuntu (.deb) and an AppImage.
 
+[1.13.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.13.1
 [1.13.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.13.0
 [1.12.1]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.12.1
 [1.12.0]: https://github.com/vgrigolaia/tuxshell/releases/tag/v1.12.0
