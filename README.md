@@ -130,8 +130,8 @@ Website: [tuxshell.io](https://tuxshell.io)
   *Add to server…* puts a public key into a server's `authorized_keys` over the terminal you
   have open there, and *Test login* checks that the server accepts it.
 - **Import and export**: import from `~/.ssh/config` (usernames optional), CSV/TSV, Excel
-  (.xlsx), MobaXterm, Remmina, Remote Desktop (.rdp) files, PuTTY (Linux or a Windows .reg
-  export) and Ansible INI
+  (.xlsx), MobaXterm, Remmina, Remote Desktop (.rdp) files, PuTTY (SSH and serial sessions; Linux or a
+  Windows .reg export) and Ansible INI
   inventories, with a preview of every host before it's saved. A ready-to-fill CSV template
   is included. Export as TuxShell JSON, CSV or ssh_config (Preferences → Hosts). Exports never
   contain passwords; imported passwords are kept only if you allow saving passwords.
