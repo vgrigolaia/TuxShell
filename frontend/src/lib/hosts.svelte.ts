@@ -364,7 +364,7 @@ export function sshHostId(s: Source | undefined): number | undefined {
 type Serial = NonNullable<Host['serial']>
 
 /** Mirrors hosts.DefaultSerial. */
-export const defaultSerial = (): Serial => ({ port: '', baud: 9600, dataBits: 8, parity: 'none', stopBits: 1 })
+export const defaultSerial = (): Serial => ({ port: '', baud: 9600, dataBits: 8, parity: 'none', stopBits: 1, lineDelay: 50 })
 
 /** "8N1" */
 export const framing = (s: Serial) => `${s.dataBits}${(s.parity || 'none')[0].toUpperCase()}${s.stopBits}`

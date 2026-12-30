@@ -53,6 +53,8 @@ type TeamView struct {
 	Missing bool             `json:"missing"` // the service doesn't list it anymore; it can be taken off this computer
 	Members []TeamMemberView `json:"members"`
 	Vaults  []TeamVaultView  `json:"vaults"`
+	// Offer to hand the team over, if this account is the owner or the one it was made to.
+	Offer *TeamOfferView `json:"offer"`
 }
 
 // WaitingTeam is a team this account asked to join.
@@ -106,6 +108,7 @@ func (s *Service) teamView(id string, in *teamInfo, me string) TeamView {
 	}
 	t := in.team
 	v.Name, v.Role = t.Name, string(t.Members[me].Role)
+	v.Offer = s.offerView(id, in, me)
 	for a, m := range t.Members {
 		mv := TeamMemberView{Account: a, Email: in.emails[a], Role: string(m.Role), Me: a == me, Access: map[string]int{}}
 		for vid := range t.Vaults {
@@ -454,16 +457,6 @@ func (x *TeamService) DismissGone() {
 	x.s.mu.Lock()
 	defer x.s.mu.Unlock()
 	x.s.gone = nil
-}
-
-// Transfer makes an admin the owner. The owner until now stays as an admin.
-func (x *TeamService) Transfer(ctx context.Context, teamID, account string) error {
-	return x.record(ctx, teamID, func(t *e2e.Team) (e2e.TeamRecord, error) {
-		if t.Members[account].Role != e2e.RoleAdmin {
-			return e2e.TeamRecord{}, errors.New("make this person an admin first")
-		}
-		return e2e.TeamRecord{Type: e2e.TeamTransfer, Account: account}, nil
-	})
 }
 
 // DeleteTeam deletes the team with its vaults, for everyone.

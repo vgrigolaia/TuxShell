@@ -29,8 +29,14 @@ func line(t *testing.T) (*os.File, string) {
 
 func open(t *testing.T, path string) console.Console {
 	t.Helper()
+	return openWith(t, path, func(s *hosts.Serial) { s.LineDelay = 0 })
+}
+
+func openWith(t *testing.T, path string, change func(*hosts.Serial)) console.Console {
+	t.Helper()
 	s := hosts.DefaultSerial()
 	s.Port = path
+	change(&s)
 	con, err := Open(s)
 	if err != nil {
 		t.Fatal(err)
@@ -93,17 +99,17 @@ func TestSerialLongWrite(t *testing.T) {
 	device, path := line(t)
 	con := open(t, path)
 	want := bytes.Repeat([]byte("interface vlan 10\r"), 2000)
-	sent := make(chan error, 1)
-	go func() { _, err := con.Write(want); sent <- err }()
+	if _, err := con.Write(want); err != nil {
+		t.Fatal(err)
+	}
 	got := make([]byte, len(want))
 	if _, err := io.ReadFull(device, got); err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("the device didn't get what was pasted (%v)", err)
 	}
-	if err := <-sent; err != nil {
+
+	if _, err := con.Write(bytes.Repeat(want, 10)); err != nil {
 		t.Fatal(err)
 	}
-
-	go func() { _, err := con.Write(bytes.Repeat(want, 10)); sent <- err }()
 	ended := make(chan error, 1)
 	go func() { _, err := con.Read(make([]byte, 10)); ended <- err }()
 	time.Sleep(50 * time.Millisecond)
@@ -112,20 +118,73 @@ func TestSerialLongWrite(t *testing.T) {
 	if d := time.Since(start); d > time.Second {
 		t.Errorf("HangUp took %v", d)
 	}
-	wait := func(what string, done chan error) {
-		select {
-		case err := <-done:
-			if err == nil {
-				t.Errorf("the %s gave no error", what)
-			}
-		case <-time.After(5 * time.Second):
-			t.Errorf("HangUp didn't end the %s", what)
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Error("Read after HangUp gave no error")
 		}
+	case <-time.After(5 * time.Second):
+		t.Error("HangUp didn't end Read")
 	}
-	wait("read", ended)
 	// On Linux dropping the output wakes a write to a real port, but not to a pretend one.
 	device.Close()
-	wait("write", sent)
+	select {
+	case <-con.(*port).sent:
+	case <-time.After(5 * time.Second):
+		t.Error("HangUp didn't end the write")
+	}
+}
+
+// With a pause set, pasted lines arrive one at a time, typing isn't slowed down, and Ctrl+C drops the rest.
+func TestSerialSlowPaste(t *testing.T) {
+	device, path := line(t)
+	const pause = 40 * time.Millisecond
+	con := openWith(t, path, func(s *hosts.Serial) { s.LineDelay = int(pause / time.Millisecond) })
+	read := func(want string) {
+		t.Helper()
+		got := make([]byte, len(want))
+		if _, err := io.ReadFull(device, got); err != nil || string(got) != want {
+			t.Fatalf("device got %q, %v; want %q", got, err, want)
+		}
+	}
+	write := func(s string) {
+		t.Helper()
+		start := time.Now()
+		if _, err := con.Write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(start); d > pause {
+			t.Errorf("Write waited %v", d)
+		}
+	}
+
+	start := time.Now()
+	write("one\rtwo\r\nthree\r")
+	read("one\r")
+	read("two\r\n")
+	if d := time.Since(start); d < pause {
+		t.Errorf("the second line came after %v", d)
+	}
+	read("three\r")
+	if d := time.Since(start); d < 2*pause {
+		t.Errorf("three lines took %v", d)
+	}
+
+	write(strings.Repeat("vlan 10\r", 1000))
+	read("vlan 10\r")
+	write("\x03")
+	write("exit\r")
+	var got []byte
+	for buf := make([]byte, 100); !bytes.HasSuffix(got, []byte("exit\r")); {
+		n, err := device.Read(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, buf[:n]...)
+	}
+	if n := bytes.Count(got, []byte("vlan")); n > 20 || !bytes.HasSuffix(got, []byte("\x03exit\r")) {
+		t.Errorf("after Ctrl+C %d more lines came: %q", n, got[max(0, len(got)-40):])
+	}
 }
 
 func TestSerialUnplugged(t *testing.T) {

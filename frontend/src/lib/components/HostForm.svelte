@@ -41,7 +41,8 @@
     sharedUser: '',
     user: asTeam(host)?.id ? asTeam(host)!.sharedUser : host.user,
     protocol: host.protocol || 'ssh',
-    serial: { ...defaultSerial(), ...host.serial },
+    // A host saved without a pause keeps none.
+    serial: { ...defaultSerial(), ...(host.serial && { lineDelay: 0, ...host.serial }) },
     tags: [...(host.tags ?? [])],
     rdp: {
       ...defaultRDP(),
@@ -76,6 +77,7 @@
   // Serial ports of this computer, listed when the form shows a serial console.
   const OTHER_PORT = '\u0000other'
   const SPEEDS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]
+  const PAUSES = [0, 50, 100, 250, 500, 1000]
   let ports = $state<{ path: string; name: string; usb: boolean }[]>([])
   let typingPort = $state(false)
   async function listPorts() {
@@ -609,6 +611,15 @@
         <div>
           <label class={label} for="host-serial.stopBits">Stop bits</label>
           <select id="host-serial.stopBits" class={input} bind:value={s.stopBits}><option value={1}>1</option><option value={2}>2</option></select>
+        </div>
+        <div class="col-span-3">
+          <label class={label} for="host-serial.lineDelay">Pause after each pasted line</label>
+          <select id="host-serial.lineDelay" class={input} bind:value={s.lineDelay} aria-invalid={!!fieldError('serial.lineDelay')} aria-describedby="host-serial.lineDelay-error host-serial-delay-hint">
+            {#each PAUSES as ms (ms)}<option value={ms}>{ms ? `${ms} ms` : 'None'}</option>{/each}
+            {#if !PAUSES.includes(s.lineDelay ?? 0)}<option value={s.lineDelay}>{s.lineDelay} ms</option>{/if}
+          </select>
+          {@render field('serial.lineDelay')}
+          <span id="host-serial-delay-hint" class="mt-1 block text-[11.5px] text-subtle">Choose a longer one if pasted text arrives with letters missing. Ctrl+C stops a paste.</span>
         </div>
       {/snippet}
 

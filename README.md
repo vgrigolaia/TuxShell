@@ -92,7 +92,8 @@ Website: [tuxshell.io](https://tuxshell.io)
   Make an empty group with the folder button next to New host; rename or delete a group
   from its right-click menu (a deleted group's hosts stay, ungrouped).
 - **Serial consoles**: connect to the console port of a switch, router or board over a USB or
-  RS-232 cable, in a normal tab with recording, snippets and a *Send break* button.
+  RS-232 cable, in a normal tab with recording, snippets and a *Send break* button. Pasted text is sent
+  line by line, with a pause your device can keep up with.
 - **Remote desktops (RDP)**: connect to Windows machines like any other host. Open them in
   their own window (FreeRDP 3, on Windows its own Remote Desktop Connection: shared folders, copy and paste of text and files, sound and
   microphone, printers, smart cards, USB devices (beta), one program only (RemoteApp), quality
@@ -129,8 +130,8 @@ Website: [tuxshell.io](https://tuxshell.io)
   *Add to server…* puts a public key into a server's `authorized_keys` over the terminal you
   have open there, and *Test login* checks that the server accepts it.
 - **Import and export**: import from `~/.ssh/config` (usernames optional), CSV/TSV, Excel
-  (.xlsx), MobaXterm, Remmina, Remote Desktop (.rdp) files, PuTTY (Linux or a Windows .reg
-  export) and Ansible INI
+  (.xlsx), MobaXterm, Remmina, Remote Desktop (.rdp) files, PuTTY (SSH and serial sessions; Linux or a
+  Windows .reg export) and Ansible INI
   inventories, with a preview of every host before it's saved. A ready-to-fill CSV template
   is included. Export as TuxShell JSON, CSV or ssh_config (Preferences → Hosts). Exports never
   contain passwords; imported passwords are kept only if you allow saving passwords.
@@ -202,24 +203,24 @@ Or download a package from the releases page and install it:
 
 ```sh
 # Fedora, RHEL, AlmaLinux, Rocky Linux
-sudo dnf install ./tuxshell-1.13.1-1.x86_64.rpm
+sudo dnf install ./tuxshell-1.13.2-1.x86_64.rpm
 
 # Debian, Ubuntu
-sudo apt install ./tuxshell_1.13.1-1_amd64.deb
+sudo apt install ./tuxshell_1.13.2-1_amd64.deb
 ```
 
 Or run the AppImage on any distribution:
 
 ```sh
-chmod +x TuxShell-1.13.1-x86_64.AppImage
-./TuxShell-1.13.1-x86_64.AppImage
+chmod +x TuxShell-1.13.2-x86_64.AppImage
+./TuxShell-1.13.2-x86_64.AppImage
 ```
 
 Or install the Flatpak on any distribution with [Flatpak and Flathub set up](https://flathub.org/setup).
 The GNOME runtime it needs is installed from Flathub along with it:
 
 ```sh
-flatpak install --user TuxShell-1.13.1-x86_64.flatpak
+flatpak install --user TuxShell-1.13.2-x86_64.flatpak
 flatpak run io.github.vgrigolaia.TuxShell
 ```
 
@@ -357,6 +358,9 @@ With a Sync account you can create a team on the *Sync & Teams* page and share v
   also remove their access on the servers.
 - **Share a host or a whole group** from its right-click menu (*Share with team…*). The team gets its own copy, and
   teammates see a message about the new hosts. A vault on the team's card lists what is in it and who shared it.
+- **Activity.** The team's card shows who added, changed or deleted shared hosts, snippets and tunnels in the last 90
+  days, and who joined, left or got another role. It's encrypted too, and never records connections, commands or passwords.
+- **Handing a team over.** The owner offers it to an admin, who has 7 days to accept or decline.
 - **Several companies.** One account can be in several teams at once. Each company gives you its own code: use *Join
   with a code* once for each. Add your work emails under *Account* so a company can invite you at its own address; it
   sees only that address, not your other teams. Every vault shows its team's name, so you can tell them apart.

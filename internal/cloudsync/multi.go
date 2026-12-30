@@ -175,6 +175,7 @@ func (r *round) teams(ctx context.Context) {
 		}
 		r.res.teams[v.Vault.ID] = err
 	}
+	r.s.finishOffers(ctx, r.c, r.sess)
 	if !r.s.changeStaleKeys(ctx, r.c, r.sess, r.res.teams) {
 		return
 	}

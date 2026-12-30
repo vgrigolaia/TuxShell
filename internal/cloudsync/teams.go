@@ -28,6 +28,7 @@ type teamInfo struct {
 	errs   map[string]error  // vaults that can't be opened
 	err    error             // the whole team can't be used
 	name   string            // for a team that couldn't be read
+	offer  *teamOffer
 }
 
 type waitingTeam struct {
@@ -220,12 +221,15 @@ func (s *Service) openTeam(ctx context.Context, c *Client, sess *Session, r team
 		// Also when the service lists a team the log says this member is out of.
 		return nil, fmt.Errorf("%w: the team isn't the one this account joined", ErrServerData)
 	}
-	info.team = t
+	info.team, info.offer = t, r.Offer
 	info.emails = map[string]string{}
 	for _, m := range r.Members {
 		if x, ok := t.Members[m.Account]; ok && x.HasEmail(m.Email) {
 			info.emails[m.Account] = m.Email
 		}
+	}
+	if err := s.state.rememberPeople(t.ID, info.emails); err != nil {
+		return nil, err
 	}
 	wrapped := map[string]string{}
 	for _, v := range r.Vaults {

@@ -38,6 +38,18 @@ func TestLockedRefusesSync(t *testing.T) {
 			t.Errorf("%s while locked: %v", name, err)
 		}
 	}
+	teams := NewTeamService(a.svc)
+	for name, err := range map[string]error{
+		"Offer": teams.Offer(ctx, "team", "acc"), "AcceptOffer": teams.AcceptOffer(ctx, "team"),
+		"DropOffer": teams.DropOffer(ctx, "team"), "FinishOffer": teams.FinishOffer(ctx, "team", "acc"),
+	} {
+		if !errors.Is(err, applock.ErrLocked) {
+			t.Errorf("%s while locked: %v", name, err)
+		}
+	}
+	if _, err := teams.Activity("team"); !errors.Is(err, applock.ErrLocked) {
+		t.Errorf("Activity while locked: %v", err)
+	}
 	if _, err := a.svc.SaveEmergencyKit(); !errors.Is(err, applock.ErrLocked) {
 		t.Errorf("SaveEmergencyKit while locked: %v", err)
 	}

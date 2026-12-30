@@ -165,6 +165,13 @@ func TestDecryptRemmina(t *testing.T) {
 	}
 }
 
+func expectSerial(t *testing.T, r Row, want hosts.Serial) {
+	t.Helper()
+	if r.Error != "" || r.Host.Protocol != hosts.ProtocolSerial || r.Host.Hostname != "" || r.Host.Serial != want {
+		t.Errorf("%s:\n got %+v (%s)\nwant %+v", r.Host.Name, r.Host, r.Error, want)
+	}
+}
+
 func TestPuTTYDir(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Linux paths")
@@ -176,9 +183,13 @@ func TestPuTTYDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	for n, body := range map[string]string{
-		"my%20server":        "HostName=10.0.0.7\nPortNumber=2222\nUserName=admin\nProtocol=ssh\nPublicKeyFile=/home/me/key.ppk\n",
-		"Default%20Settings": "HostName=\nProtocol=ssh\n",
-		"serial":             "HostName=/dev/ttyS0\nProtocol=serial\n",
+		"my%20server":          "HostName=10.0.0.7\nPortNumber=2222\nUserName=admin\nProtocol=ssh\nPublicKeyFile=/home/me/key.ppk\n",
+		"Default%20Settings":   "HostName=\nProtocol=ssh\n",
+		"serial":               "HostName=left-over.example.com\nProtocol=serial\nSerialLine=/dev/ttyUSB0\nSerialSpeed=115200\nSerialDataBits=7\nSerialStopHalfbits=4\nSerialParity=2\nSerialFlowControl=1\n",
+		"old%20serial":         "Protocol=serial\nSerialLine=/dev/ttyS0\n",
+		"mark":                 "Protocol=serial\nSerialLine=/dev/ttyS0\nSerialParity=3\n",
+		"one%20and%20a%20half": "Protocol=serial\nSerialLine=/dev/ttyS0\nSerialStopHalfbits=3\n",
+		"telnet":               "HostName=10.0.0.1\nProtocol=telnet\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, n), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -189,17 +200,27 @@ func TestPuTTYDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, _ := rowsOf(t, tb)
-	if len(rows) != 1 {
+	if len(rows) != 5 {
 		t.Fatalf("rows = %v", rows)
 	}
 	expect(t, rows["my server"], hosts.Host{Name: "my server", Hostname: "10.0.0.7", User: "admin", Port: 2222, Tags: []string{}})
+	expectSerial(t, rows["serial"], hosts.Serial{Port: "/dev/ttyUSB0", Baud: 115200, DataBits: 7, Parity: "even", StopBits: 2, LineDelay: 50})
+	expectSerial(t, rows["old serial"], hosts.Serial{Port: "/dev/ttyS0", Baud: 9600, DataBits: 8, Parity: "none", StopBits: 1, LineDelay: 50})
+	for name, field := range map[string]string{"mark": "serial.parity", "one and a half": "serial.stopBits"} {
+		if r := rows[name]; r.Error == "" || r.Field != field {
+			t.Errorf("%s: error %q in %q, want one in %q", name, r.Error, r.Field, field)
+		}
+	}
 }
 
 func TestPuTTYReg(t *testing.T) {
 	reg := "Windows Registry Editor Version 5.00\r\n\r\n" +
 		"[HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\web%20prod]\r\n" +
 		"\"HostName\"=\"web.example.com\"\r\n\"PortNumber\"=dword:00000016\r\n\"UserName\"=\"deploy\"\r\n\"Protocol\"=\"ssh\"\r\n\r\n" +
-		"[HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\telnet]\r\n\"HostName\"=\"10.0.0.1\"\r\n\"Protocol\"=\"telnet\"\r\n"
+		"[HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\telnet]\r\n\"HostName\"=\"10.0.0.1\"\r\n\"Protocol\"=\"telnet\"\r\n\r\n" +
+		"[HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions\\core%20switch]\r\n\"HostName\"=\"\"\r\n\"Protocol\"=\"serial\"\r\n" +
+		"\"SerialLine\"=\"\\\\\\\\.\\\\com12\"\r\n\"SerialSpeed\"=dword:00009600\r\n\"SerialDataBits\"=dword:00000008\r\n" +
+		"\"SerialStopHalfbits\"=dword:00000002\r\n\"SerialParity\"=dword:00000001\r\n\"SerialFlowControl\"=dword:00000001\r\n"
 	// regedit saves UTF-16LE with a BOM.
 	u := utf16.Encode([]rune(reg))
 	data := []byte{0xFF, 0xFE}
@@ -211,10 +232,11 @@ func TestPuTTYReg(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, _ := rowsOf(t, tb)
-	if len(rows) != 1 {
+	if len(rows) != 2 {
 		t.Fatalf("rows = %v", rows)
 	}
 	expect(t, rows["web prod"], hosts.Host{Name: "web prod", Hostname: "web.example.com", User: "deploy", Port: 22, Tags: []string{}})
+	expectSerial(t, rows["core switch"], hosts.Serial{Port: "COM12", Baud: 38400, DataBits: 8, Parity: "odd", StopBits: 1, LineDelay: 50})
 }
 
 func TestAnsibleINI(t *testing.T) {

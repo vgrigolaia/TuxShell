@@ -399,7 +399,13 @@ func (e *Engine) pull(ctx context.Context) error {
 		return all[i].it.Seq < all[j].it.Seq
 	})
 	for i, c := range all {
-		err := e.apply(c.it, c.env)
+		var err error
+		if e.isActivity(c.it, c.env) {
+			e.same, e.added = true, 0 // no record here
+			err = e.takeActivity(c.it, c.env, c.author)
+		} else {
+			err = e.apply(c.it, c.env)
+		}
 		e.progress(false, i+1, len(all))
 		if err == nil && !c.env.Deleted && c.author != "" && !e.same {
 			err = e.noteAuthor(c.it, c.author)
@@ -529,7 +535,7 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 		if id, ok, err := e.unlinkedTwin(env.Kind, env.Data); err != nil {
 			return err
 		} else if ok {
-			return e.links().put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: id, Version: it.Version, Hash: hashOf(env.Data)})
+			return e.links().put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: id, Version: it.Version, Hash: hashOf(env.Data), Data: e.base(env.Data)})
 		}
 	}
 	localID := int64(0)
@@ -548,7 +554,7 @@ func (e *Engine) apply(it RemoteItem, env envelope) error {
 			return err
 		}
 	}
-	return e.links().put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: rec.LocalID, Version: it.Version, Hash: hashOf(rec.Data)})
+	return e.links().put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: rec.LocalID, Version: it.Version, Hash: hashOf(rec.Data), Data: e.base(rec.Data)})
 }
 
 // applySingleton stores the one record of a singleton kind (local id 1). The remote version wins; when two
@@ -569,7 +575,7 @@ func (e *Engine) applySingleton(it RemoteItem, env envelope) error {
 			}
 		}
 	}
-	return e.links().put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: rec.LocalID, Version: it.Version, Hash: hashOf(rec.Data)})
+	return e.links().put(mapping{ItemID: it.ID, Kind: env.Kind, LocalID: rec.LocalID, Version: it.Version, Hash: hashOf(rec.Data), Data: e.base(rec.Data)})
 }
 
 // unlinkedTwin finds a local record with exactly this payload that no remote item is linked to.
@@ -602,6 +608,14 @@ func (e *Engine) unlinkedTwin(kind string, data []byte) (int64, bool, error) {
 		}
 	}
 	return 0, false, nil
+}
+
+// base is what a link keeps of a record as synced: all of it in a team vault, nothing in the personal one.
+func (e *Engine) base(data []byte) []byte {
+	if e.Vault.Team == nil {
+		return nil
+	}
+	return data
 }
 
 func knownKind(k string) bool {
@@ -671,6 +685,11 @@ type pendingWrite struct {
 	hash    string
 	sealed  []byte
 	deleted bool
+	data    []byte         // see mapping.Data
+	event   *activityEvent // what to note in the activity, if anything
+	// For an activity item: its content, and the last queued event in it.
+	activity []byte
+	queued   int64
 }
 
 // send writes the records in batches (one by one on an older server) and saves each link as soon as its write is
@@ -747,18 +766,32 @@ func (e *Engine) saved(in ...sentWrite) error {
 		return nil
 	}
 	e.wrote = true
-	e.Sent += len(in)
-	e.sent += len(in)
-	e.toSend = max(e.toSend, e.sent)
-	e.progress(true, e.sent, e.toSend)
+	records := 0
+	for _, w := range in {
+		if w.m.Kind != KindActivity {
+			records++
+		}
+	}
+	if records > 0 {
+		e.Sent += records
+		e.sent += records
+		e.toSend = max(e.toSend, e.sent)
+		e.progress(true, e.sent, e.toSend)
+	}
 	return e.State.together(func(tx execer) error {
 		for _, w := range in {
 			err := putRemote(tx, e.Vault.ID, entryOf(w.m.ItemID, w.version, e.Vault.KeyGen, w.sealed))
 			if err == nil && w.deleted {
 				err = removeLink(tx, e.Vault.ID, w.m.ItemID)
 			} else if err == nil {
-				w.m.Version, w.m.Hash = w.version, w.hash
+				w.m.Version, w.m.Hash, w.m.Data = w.version, w.hash, w.data
 				err = putLink(tx, e.Vault.ID, w.m)
+			}
+			if err == nil && w.m.Kind == KindActivity {
+				err = savedActivity(tx, e.Vault.ID, w.pendingWrite)
+			}
+			if err == nil && w.event != nil {
+				err = queueActivity(tx, e.Vault.ID, *w.event)
 			}
 			if err != nil {
 				return err
@@ -868,6 +901,7 @@ func (e *Engine) push(ctx context.Context) error {
 			return &MassDeleteError{Kind: kind, Count: gone, Total: len(maps)}
 		}
 		var writes []pendingWrite
+		var learned []mapping // links from before the activity, which don't have the data yet
 		for id, data := range recs {
 			m, ok := byLocal[id]
 			delete(byLocal, id)
@@ -879,6 +913,10 @@ func (e *Engine) push(ctx context.Context) error {
 			}
 			h := hashOf(data)
 			if ok && m.Hash == h {
+				if m.Data == nil && e.Vault.Team != nil {
+					m.Data = data
+					learned = append(learned, m)
+				}
 				continue
 			}
 			if !ok {
@@ -888,7 +926,7 @@ func (e *Engine) push(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			writes = append(writes, pendingWrite{m: m, hash: h, sealed: sealed})
+			writes = append(writes, pendingWrite{m: m, hash: h, sealed: sealed, data: e.base(data), event: e.event(m, data)})
 		}
 		// Linked records that are gone here were deleted here.
 		for _, m := range byLocal {
@@ -899,7 +937,20 @@ func (e *Engine) push(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			writes = append(writes, pendingWrite{m: m, sealed: tomb, deleted: true})
+			writes = append(writes, pendingWrite{m: m, sealed: tomb, deleted: true, event: e.event(m, nil)})
+		}
+		if len(learned) > 0 {
+			err := e.State.together(func(tx execer) error {
+				for _, m := range learned {
+					if err := putLink(tx, e.Vault.ID, m); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
 		}
 		if len(writes) > 0 {
 			later, err := e.unsent(kinds[i+1:])
@@ -913,5 +964,5 @@ func (e *Engine) push(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return e.pushActivity(ctx)
 }

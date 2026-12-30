@@ -280,6 +280,12 @@ func rowHost(cells []string, fields []string) (h hosts.Host, plain string, err e
 		}
 	}
 	splitAddress(&h)
+	// Saving would quietly turn an unknown parity into "none".
+	switch h.Serial.Parity = strings.ToLower(h.Serial.Parity); h.Serial.Parity {
+	case "", "none", "odd", "even":
+	default:
+		return h, plain, &hosts.ValidationError{Field: "serial.parity", Message: "Parity must be none, odd or even"}
+	}
 	return h, plain, nil
 }
 

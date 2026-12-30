@@ -9,11 +9,13 @@ export {
 };
 
 export type {
+    ActivityView,
     Emails,
     KitInfo,
     Status,
     TeamInvite,
     TeamMemberView,
+    TeamOfferView,
     TeamVaultView,
     TeamView,
     TeamsView,
