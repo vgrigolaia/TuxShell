@@ -92,6 +92,11 @@
   </branding>
 
   <releases>
+    <release version="1.13.2" date="2026-12-30">
+      <description>
+        <p>Teams show who changed shared hosts and who joined or left, and a team is handed over only when its new owner agrees. Pasting into a serial console waits after each line, so slow switches keep up, and serial sessions can be imported from PuTTY.</p>
+      </description>
+    </release>
     <release version="1.13.1" date="2026-12-30">
       <description>
         <p>Connect to the console port of a switch, router or board over a serial or USB cable, in a normal tab. A new install offers the app lock at its first start, copying between servers says why it failed, and the Windows installer can install for all users.</p>
