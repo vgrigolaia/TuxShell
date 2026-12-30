@@ -37,6 +37,7 @@ const (
 	colProtocol
 	colDomain
 	colRDP
+	colSerial
 )
 
 func newFixedTable() *table { return &table{rows: [][]string{csvHeader}} }
@@ -300,12 +301,45 @@ func shareName(s string) string {
 // puttySession turns one saved session's settings into a row. PuTTY keys
 // (.ppk) can't be used by OpenSSH, so they're not imported.
 func puttySession(t *table, name string, v map[string]string) {
-	if name == "Default Settings" || (v["protocol"] != "" && !strings.EqualFold(v["protocol"], "ssh")) || v["hostname"] == "" {
+	if name == "Default Settings" {
 		return
 	}
-	t.add(func(r []string) {
-		r[colName], r[colHostname], r[colUser], r[colPort] = name, v["hostname"], v["username"], v["portnumber"]
-	})
+	switch p := strings.ToLower(v["protocol"]); {
+	case p == "serial":
+		b, _ := json.Marshal(puttySerial(v))
+		t.add(func(r []string) { r[colName], r[colProtocol], r[colSerial] = name, "Serial", string(b) })
+	case (p == "" || p == "ssh") && v["hostname"] != "":
+		t.add(func(r []string) {
+			r[colName], r[colHostname], r[colUser], r[colPort] = name, v["hostname"], v["username"], v["portnumber"]
+		})
+	}
+}
+
+// puttySerial reads a serial session's line settings. What TuxShell can't do
+// (mark and space parity, 1.5 stop bits) is passed on as it is, so the preview
+// shows an error instead of a console that prints garbage. Flow control is left
+// out: PuTTY turns XON/XOFF on for every session, used or not.
+func puttySerial(v map[string]string) hosts.Serial {
+	s := hosts.DefaultSerial()
+	s.Port = strings.TrimPrefix(v["serialline"], `\\.\`) // \\.\COM10, needed by old Windows programs above COM9
+	num := func(key string, to *int) {
+		if n, err := strconv.Atoi(v[key]); err == nil {
+			*to = n
+		}
+	}
+	num("serialspeed", &s.Baud)
+	num("serialdatabits", &s.DataBits)
+	half := 2 * s.StopBits
+	num("serialstophalfbits", &half)
+	if s.StopBits = half / 2; half%2 != 0 {
+		s.StopBits = half
+	}
+	parity := 0
+	num("serialparity", &parity)
+	if names := []string{"none", "odd", "even", "mark", "space"}; parity >= 0 && parity < len(names) {
+		s.Parity = names[parity]
+	}
+	return s
 }
 
 // puttyDir is where PuTTY on Linux saves sessions, one file per session.
@@ -342,7 +376,7 @@ func scanPuTTY() (*table, string, error) {
 		puttySession(t, name, v)
 	}
 	if len(t.rows) == 1 {
-		return nil, "", errors.New("no SSH sessions found in ~/.putty/sessions")
+		return nil, "", errors.New("no SSH or serial sessions found in ~/.putty/sessions")
 	}
 	return t, dir, nil
 }
@@ -386,7 +420,7 @@ func readPuTTYReg(data []byte) (*table, error) {
 	}
 	flush()
 	if len(t.rows) == 1 {
-		return nil, errors.New("no PuTTY SSH sessions found in this .reg file")
+		return nil, errors.New("no PuTTY SSH or serial sessions found in this .reg file")
 	}
 	return t, nil
 }

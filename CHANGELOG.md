@@ -9,6 +9,8 @@ All notable changes to TuxShell are listed here. Versions follow
 
 - Serial consoles: a pause after each pasted line, because many switches lose text that arrives too fast. New hosts wait
   50 ms, hosts you already have send without one, as before; change it in the host's settings. Ctrl+C stops a paste.
+- Importing from PuTTY includes serial sessions, with their port, speed, data bits, parity and stop bits. Flow control isn't
+  imported, because TuxShell doesn't have it.
 
 ## [1.13.1] - 2026-12-30
 
