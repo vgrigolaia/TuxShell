@@ -316,6 +316,12 @@ func friendly(err error) string {
 		return "You are in a team. Leave it first."
 	case IsCode(err, "owner_has_too_many_teams"):
 		return "This person already owns as many teams, or as much in them, as an account can have."
+	case IsCode(err, "no_consent"):
+		return "This person has to agree to it first."
+	case IsCode(err, "not_an_admin"):
+		return "Make this person an admin first."
+	case IsCode(err, "no_offer"):
+		return "The offer was taken back or has expired."
 	case IsCode(err, "no_team"), IsCode(err, "no_vault"):
 		return "This isn't available to you anymore."
 	case IsCode(err, "log_moved"), IsCode(err, "changed_meanwhile"), IsCode(err, "rotate_behind"), IsCode(err, "stale_key_gen"):

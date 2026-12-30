@@ -126,12 +126,23 @@ func removalFlow(t *testing.T, w world) {
 	if ana.teams.Leave(ctx, team) == nil {
 		t.Fatal("the owner left")
 	}
-	if ana.teams.Transfer(ctx, team, ana.member(t, cira.email).Account) == nil {
+	if ana.teams.Offer(ctx, team, ana.member(t, cira.email).Account) == nil {
 		t.Fatal("a member became the owner")
 	}
 	must(t, ana.teams.SetRole(ctx, team, ana.member(t, cira.email).Account, "admin", nil))
-	must(t, ana.teams.Transfer(ctx, team, ana.member(t, cira.email).Account))
+	must(t, ana.teams.Offer(ctx, team, ana.member(t, cira.email).Account))
+	ana.sync(t)
 	cira.sync(t)
+	if a, c := ana.only(t), cira.only(t); a.Role != "owner" || a.Offer == nil || a.Offer.ToMe || !a.Offer.Here || a.Offer.Accepted ||
+		c.Offer == nil || !c.Offer.ToMe {
+		t.Fatalf("offered: %+v %+v", a.Offer, c.Offer)
+	}
+	must(t, cira.teams.AcceptOffer(ctx, team))
+	ana.sync(t)
+	cira.sync(t)
+	if ana.only(t).Offer != nil || cira.only(t).Offer != nil {
+		t.Fatal("the offer is still there")
+	}
 	if a, c := ana.only(t).Role, cira.only(t).Role; a != "admin" || c != "owner" {
 		t.Fatalf("ana %s, cira %s", a, c)
 	}

@@ -8,6 +8,7 @@
   import Icon from './Icon.svelte'
   import PromptDialog from './PromptDialog.svelte'
   import SafetyCode from './SafetyCode.svelte'
+  import TeamActivity from './TeamActivity.svelte'
   import VaultShared from './VaultShared.svelte'
 
   // One team: its vaults, its members and the open invites. What a person may do is decided by the signed team log in
@@ -35,6 +36,7 @@
   const me = $derived(members.find((m) => m.me)?.account ?? '')
   /** The vault whose hosts are listed. */
   let listed = $state('')
+  let activity = $state(false)
   const hostsIn = (vaultId: string) => hostStore.team.filter((h) => h.vaultId === vaultId).length
 
   let error = $state('')
@@ -142,6 +144,28 @@
     }
   }
 
+  // --- handing the team over
+  const offer = $derived(team.offer)
+  const offeredTo = $derived(offer?.email || 'this admin')
+
+  function acceptOffer() {
+    ask = {
+      title: `Become the owner of ${team.name}?`,
+      message: 'You can then delete the team, hand it on, and add or remove admins. The team counts towards the limits of your account.',
+      confirm: 'Accept',
+      run: () => TeamService.AcceptOffer(team.id),
+    }
+  }
+
+  function finishOffer(account: string) {
+    ask = {
+      title: `Hand ${team.name} over to ${offeredTo}?`,
+      message: "They accepted an offer made on another of your computers. If you didn't make it, cancel it instead. After this they are the owner, and you stay as an admin.",
+      confirm: 'Hand over the team',
+      run: () => TeamService.FinishOffer(team.id, account),
+    }
+  }
+
   // --- a new key for a vault somebody lost access to
   let left = $state<{ id: string; name: string; count: number } | null>(null)
 
@@ -156,10 +180,11 @@
     const who = m.email || 'this member'
     if (to === 'owner')
       ask = {
-        title: `Hand ${team.name} over to ${who}?`,
-        message: 'They become the owner: only they can then delete the team, hand it on, and add or remove admins. You stay as an admin.',
-        confirm: 'Hand over the team',
-        run: () => TeamService.Transfer(team.id, m.account),
+        title: `Offer ${team.name} to ${who}?`,
+        message:
+          'They have 7 days to accept in their TuxShell. Then they become the owner: only they can delete the team, hand it on, and add or remove admins. You stay as an admin. Until they accept, you can take the offer back.',
+        confirm: 'Send the offer',
+        run: () => TeamService.Offer(team.id, m.account),
       }
     else if (to === 'admin')
       ask = {
@@ -215,6 +240,36 @@
     {/if}
   {:else}
     {#if error}<p role="alert" class="mt-4 text-sm text-warning">{error}</p>{/if}
+
+    {#if offer}
+      <div class="mt-4 rounded-xl border border-accent/50 bg-accent/10 p-4" role="status">
+        {#if offer.toMe}
+          {#if offer.accepted}
+            <p class="text-sm font-semibold">You agreed to become the owner of {team.name}</p>
+            <p class="mt-0.5 text-xs text-muted">It happens when the owner's TuxShell syncs next. Until then you can change your mind.</p>
+          {:else}
+            <p class="text-sm font-semibold">The owner wants to hand {team.name} over to you</p>
+            <p class="mt-0.5 text-xs text-muted">You would be the only one who can delete the team and add or remove admins. The offer ends on {day(offer.expires)}.</p>
+          {/if}
+        {:else if offer.accepted}
+          <p class="text-sm font-semibold">{offeredTo} agreed to become the owner</p>
+          <p class="mt-0.5 text-xs text-muted">
+            {offer.here ? 'This computer hands the team over at its next sync.' : 'The offer was made on another of your computers. That one finishes it when it syncs, or you can do it here.'}
+          </p>
+        {:else}
+          <p class="text-sm font-semibold">Waiting for {offeredTo} to accept the team</p>
+          <p class="mt-0.5 text-xs text-muted">You stay the owner until they do. The offer ends on {day(offer.expires)}.</p>
+        {/if}
+        <div class="mt-2.5 flex flex-wrap gap-2">
+          {#if offer.toMe && !offer.accepted}
+            <button class="h-9 rounded-[10px] bg-accent px-3.5 text-[13px] font-bold text-on-accent hover:bg-accent/90 disabled:opacity-50" disabled={teams.busy} onclick={acceptOffer}>Accept…</button>
+          {:else if !offer.toMe && offer.accepted && !offer.here}
+            <button class="h-9 rounded-[10px] bg-accent px-3.5 text-[13px] font-bold text-on-accent hover:bg-accent/90 disabled:opacity-50" disabled={teams.busy} onclick={() => finishOffer(offer.account)}>Hand over…</button>
+          {/if}
+          <button class={small} disabled={teams.busy} onclick={() => run(() => TeamService.DropOffer(team.id))}>{offer.toMe ? 'Decline' : 'Cancel the offer'}</button>
+        </div>
+      </div>
+    {/if}
 
     {#if inviting}
       <form class="mt-4 grid gap-3.5 rounded-xl border border-line bg-ground p-4" aria-label="Invite someone to {team.name}" onsubmit={invite}>
@@ -417,6 +472,13 @@
         Only you can manage this team. Make someone you trust an admin too: if you lose your password or Secret Key, nobody can reset them, and the team would be left without an admin.
       </p>
     {/if}
+
+    <h4 class="{cap} mt-5">
+      <button class="-mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-0.5 tracking-wider uppercase hover:text-fg" aria-expanded={activity} aria-controls="{id}-activity" onclick={() => (activity = !activity)}>
+        Activity<span class="transition-transform {activity ? 'rotate-90' : ''}"><Icon name="chevron" size={11} /></span>
+      </button>
+    </h4>
+    {#if activity}<TeamActivity id="{id}-activity" teamId={team.id} name={team.name} />{/if}
 
     <footer class="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
       {#if owner}

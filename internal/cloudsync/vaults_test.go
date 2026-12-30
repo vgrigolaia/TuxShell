@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/vgrigolaia/tuxshell/internal/e2e"
@@ -75,7 +76,7 @@ func TestVaultsDontMix(t *testing.T) {
 	team.sync(t)
 	equal(t, team.names(t), []string{"web=6.6.6.6"})
 	equal(t, a.names(t), []string{"web=10.0.0.1"})
-	if got := only(t, a); got != before {
+	if got := only(t, a); !reflect.DeepEqual(got, before) {
 		t.Fatalf("personal link changed: %+v, was %+v", got, before)
 	}
 

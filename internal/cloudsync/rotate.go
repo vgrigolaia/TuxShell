@@ -127,8 +127,12 @@ func (r *rotation) try(ctx context.Context, t *e2e.Team, old e2e.VaultKey) error
 			return fmt.Errorf("item %s: %w", it.ID, err)
 		}
 		if ask {
-			unseen++
-			if r.left != leftKeep || plain == nil {
+			// Nobody is asked about activity: what this computer has of it stays.
+			activity := kindOf(plain) == KindActivity
+			if !activity {
+				unseen++
+			}
+			if r.left != leftKeep || plain == nil || activity {
 				w, err := revert(e, it, plain)
 				if err != nil {
 					return err
@@ -248,11 +252,25 @@ func (r *rotation) open(e *Engine, it RemoteItem) (plain []byte, ask bool, err e
 	return plain, !taken, nil
 }
 
+// kindOf is the kind of an opened item, "" if it can't be read.
+func kindOf(plain []byte) string {
+	var env envelope
+	if json.Unmarshal(plain, &env) != nil {
+		return ""
+	}
+	return env.Kind
+}
+
 // revert is the write that replaces an item with what this computer has: its own record, or nothing.
 func revert(e *Engine, it RemoteItem, plain []byte) (pendingWrite, error) {
 	m, known, err := e.links().byItem(it.ID)
 	if err != nil {
 		return pendingWrite{}, err
+	}
+	if data := e.links().activityData(it.ID); known && m.Kind == KindActivity && data != nil {
+		m.Version = it.Version
+		sealed, err := e.seal(m.Kind, it.ID, it.Version+1, data)
+		return pendingWrite{m: m, hash: hashOf(data), sealed: sealed, activity: data}, err
 	}
 	if known {
 		recs, err := e.records(m.Kind)
@@ -262,7 +280,7 @@ func revert(e *Engine, it RemoteItem, plain []byte) (pendingWrite, error) {
 		if data := recs[m.LocalID]; data != nil {
 			m.Version = it.Version
 			sealed, err := e.seal(m.Kind, it.ID, it.Version+1, data)
-			return pendingWrite{m: m, hash: hashOf(data), sealed: sealed}, err
+			return pendingWrite{m: m, hash: hashOf(data), sealed: sealed, data: e.base(data)}, err
 		}
 	} else {
 		m.Kind = KindHost

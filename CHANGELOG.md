@@ -9,6 +9,11 @@ All notable changes to TuxShell are listed here. Versions follow
 
 - Serial consoles: a pause after each pasted line, because many switches lose text that arrives too fast. New hosts wait
   50 ms, hosts you already have send without one, as before; change it in the host's settings. Ctrl+C stops a paste.
+- Teams: *Activity* on the team's page shows who added, changed or deleted shared hosts, snippets and tunnels in the last
+  90 days, and who joined, left or got another role. It is encrypted like the hosts, and it never records connections,
+  commands or passwords. Everyone in the team needs this version for their changes to show.
+- Teams: handing a team over needs the new owner's consent. The owner offers it, the admin has 7 days to accept or decline,
+  and either side can still change their mind. Both need this version; an older one can't hand a team over any more.
 - Importing from PuTTY includes serial sessions, with their port, speed, data bits, parity and stop bits. Flow control isn't
   imported, because TuxShell doesn't have it.
 
