@@ -442,12 +442,13 @@
 
   const menuItems = (host: Host): MenuItem[] => [
     { label: 'Connect', run: () => onConnect(host) },
-    { label: 'Connect as…', run: () => onConnectAs(host) },
+    ...(host.protocol === 'serial' ? [] : [{ label: 'Connect as…', run: () => onConnectAs(host) }]),
     { label: 'Edit…', run: () => onEdit(host) },
     { label: 'Duplicate…', run: () => onDuplicate(host) },
     { label: picked.has(host.id) ? 'Unpick for tiles' : 'Pick for tiles', hint: 'Ctrl+click', run: () => pick(host, new MouseEvent('click')) },
     { label: 'Move to group…', run: () => (moveTo = host), disabled: hostStore.groups.find((g) => g.name === JUMP_GROUP)?.hosts.some((h) => h.id === host.id) },
-    ...(hostStore.writable.length
+    // A serial console is on this computer's own port, so a team can't use it.
+    ...(hostStore.writable.length && host.protocol !== 'serial'
       ? [
           { label: 'Share with team…', separator: true, run: () => sharing.start([host], false) },
           { label: 'Move to team…', run: () => sharing.start([host], true) },

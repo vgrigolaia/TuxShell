@@ -244,16 +244,24 @@ func copyItem(ctx context.Context, src side, fromDir string, dst side, toDir, na
 	sent := make(chan error, 1)
 	go func() {
 		err := src.send(ctx, fromDir, name, pw)
+		sent <- err            // first, so a receiver that fails because of it finds it there
 		pw.CloseWithError(err) // nil: the reader sees the end of the stream
-		sent <- err
 	}()
 	count := &countingReader{r: pr, progress: progress}
 	recvErr := dst.receive(ctx, toDir, name, tmp, replace, count)
-	if recvErr != nil {
-		cancel()
-		pr.CloseWithError(recvErr)
+	var sendErr error
+	if recvErr == nil {
+		sendErr = <-sent
+	} else {
+		select {
+		case sendErr = <-sent:
+		default:
+			// The receiver failed by itself. The sender only stops because of that, so its error says nothing.
+			cancel()
+			pr.CloseWithError(recvErr)
+			<-sent
+		}
 	}
-	sendErr := <-sent
 	progress(count.n.Load(), true)
 
 	if sendErr == nil && recvErr == nil {

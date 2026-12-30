@@ -19,7 +19,8 @@ finish-args:
   - --share=ipc
   - --socket=wayland
   - --socket=fallback-x11
-  - --device=dri
+  # The GPU, and serial ports for serial consoles; Flatpak has no narrower permission for those.
+  - --device=all
   # The terminal bell.
   - --socket=pulseaudio
   # SSH, RDP, tunnels and the host status ping.

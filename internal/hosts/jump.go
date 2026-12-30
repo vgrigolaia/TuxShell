@@ -37,7 +37,7 @@ func resolveJump(self, jump string, byName []map[string]Host, depth int) string 
 // findHop returns the first SSH host with that name, and the maps its own hops may be in (nil if there is no such host).
 func findHop(name string, byName []map[string]Host) (Host, []map[string]Host) {
 	for i, m := range byName {
-		if b, ok := m[strings.ToLower(name)]; ok && b.Protocol != ProtocolRDP && (b.Hostname != "" || b.Alias != "") {
+		if b, ok := m[strings.ToLower(name)]; ok && b.OverSSH() && (b.Hostname != "" || b.Alias != "") {
 			return b, byName[i:]
 		}
 	}

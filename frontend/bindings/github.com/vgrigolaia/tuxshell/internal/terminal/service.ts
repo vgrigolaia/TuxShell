@@ -64,6 +64,14 @@ export function Resize(id: string, cols: number, rows: number): $CancellableProm
 }
 
 /**
+ * SendBreak sends a break signal on a serial console: network devices use it to stop their start-up, e.g. to recover a
+ * password.
+ */
+export function SendBreak(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1319338022, id);
+}
+
+/**
  * SetVisible says whether a session's pane is on screen. A hidden session's
  * output is sent less often (see hiddenInterval).
  */

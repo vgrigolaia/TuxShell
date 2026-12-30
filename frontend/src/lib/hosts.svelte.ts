@@ -2,6 +2,7 @@ import * as HostService from '../../bindings/github.com/vgrigolaia/tuxshell/inte
 import * as TeamHostService from '../../bindings/github.com/vgrigolaia/tuxshell/internal/hosts/teamhostservice'
 import type { Host, Own, SharedHost, TeamHost, VaultInfo } from '../../bindings/github.com/vgrigolaia/tuxshell/internal/hosts/models'
 import { prefs } from './settings.svelte'
+import type { Source } from './tabs'
 
 export type { Host, TeamHost, VaultInfo }
 
@@ -347,8 +348,33 @@ export function errorMessage(e: unknown): string {
   return String(e)
 }
 
+/** Reached with ssh: not a remote desktop or a serial console. */
+export const overSSH = (h: { protocol: string }) => h.protocol !== 'rdp' && h.protocol !== 'serial'
+
+/** The host asks for a login name before connecting. */
+export const asksUser = (h: Host) => overSSH(h) && !h.user
+
+/** The saved host a tab is connected to over ssh, or undefined (a serial console has no files or shared connection). */
+export function sshHostId(s: Source | undefined): number | undefined {
+  if (s?.kind !== 'host') return undefined
+  const h = hostStore.get(s.hostId)
+  return h && !overSSH(h) ? undefined : s.hostId
+}
+
+type Serial = NonNullable<Host['serial']>
+
+/** Mirrors hosts.DefaultSerial. */
+export const defaultSerial = (): Serial => ({ port: '', baud: 9600, dataBits: 8, parity: 'none', stopBits: 1 })
+
+/** "8N1" */
+export const framing = (s: Serial) => `${s.dataBits}${(s.parity || 'none')[0].toUpperCase()}${s.stopBits}`
+
 /** "user@hostname:port" for display. */
 export function describe(h: Host): string {
+  if (h.protocol === 'serial') {
+    const s = h.serial ?? defaultSerial()
+    return `${s.port || 'USB'} · ${s.baud} ${framing(s)}`
+  }
   const host = h.hostname || h.alias
   const user = h.user ? `${h.user}@` : ''
   const port = h.port && h.port !== 22 ? `:${h.port}` : ''

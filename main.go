@@ -19,6 +19,7 @@ import (
 	"github.com/vgrigolaia/tuxshell/internal/backgrounds"
 	"github.com/vgrigolaia/tuxshell/internal/cliphist"
 	"github.com/vgrigolaia/tuxshell/internal/cloudsync"
+	"github.com/vgrigolaia/tuxshell/internal/console"
 	"github.com/vgrigolaia/tuxshell/internal/files"
 	"github.com/vgrigolaia/tuxshell/internal/hostio"
 	"github.com/vgrigolaia/tuxshell/internal/hostkeys"
@@ -32,6 +33,7 @@ import (
 	"github.com/vgrigolaia/tuxshell/internal/rdp"
 	"github.com/vgrigolaia/tuxshell/internal/recordings"
 	"github.com/vgrigolaia/tuxshell/internal/secrets"
+	"github.com/vgrigolaia/tuxshell/internal/serial"
 	"github.com/vgrigolaia/tuxshell/internal/settings"
 	"github.com/vgrigolaia/tuxshell/internal/sshcmd"
 	"github.com/vgrigolaia/tuxshell/internal/sshconfig"
@@ -287,6 +289,16 @@ func main() {
 		app.Event.Emit(name, data)
 	}, resolver, prefs.Shell)
 	terminal.SetAuth(terminals, logins)
+	terminal.SetSerial(terminals, func(id int64) (console.Console, error) {
+		h, err := allHosts.Get(id)
+		if err != nil || h.Protocol != hosts.ProtocolSerial {
+			return nil, nil // the resolver says what's wrong with a host that isn't there
+		}
+		if err := h.Validate(); err != nil {
+			return nil, err
+		}
+		return serial.Open(h.Serial)
+	})
 	recordingDir, err := recordings.DefaultDir()
 	if err != nil {
 		log.Fatal(err)
@@ -337,6 +349,7 @@ func main() {
 			application.NewService(logins.Service()),
 			application.NewService(hosts.NewService(store)),
 			application.NewService(hosts.NewTeamHostService(allHosts, logins.CopyPassword)),
+			application.NewService(&serial.Service{}),
 			application.NewService(osdetect.NewService(resolver)),
 			application.NewService(hostkeys.NewService(resolver)),
 			application.NewService(keygen.NewService(keyServers{files.NewAuthorizer(resolver), resolver})),

@@ -79,12 +79,12 @@ func copyOne(src side, from string, dst side, to, name string, replace bool) err
 // Every pair of ends must understand each other: this is how Windows talks to a server.
 func TestNativeCopy(t *testing.T) {
 	ends := map[string]func() side{"native": func() side { return &native{} }}
-	if gnuHost() {
+	if gnuTar() {
 		ends["script"] = func() side { return remote{shell{}} }
 	}
 	for sn, src := range ends {
 		for dn, dst := range ends {
-			if sn == "script" && dn == "script" {
+			if dn == "script" && (sn == "script" || !gnuHost()) {
 				continue
 			}
 			t.Run(sn+" to "+dn, func(t *testing.T) {

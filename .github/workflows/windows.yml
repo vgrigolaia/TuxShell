@@ -107,6 +107,6 @@ jobs:
             bin/TuxShell-*-setup.exe
             screenshot.png
             test.log
-            install.log
-            update.log
+            install-*.log
+            update-*.log
           if-no-files-found: warn

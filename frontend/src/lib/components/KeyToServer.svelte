@@ -4,7 +4,7 @@
   import type { Key, ServerResult } from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/keygen/models'
   import type { Location } from '../../../bindings/github.com/vgrigolaia/tuxshell/internal/files/models'
   import { workspace } from '../workspace.svelte'
-  import { hostStore } from '../hosts.svelte'
+  import { hostStore, sshHostId } from '../hosts.svelte'
 
   interface Props {
     sshKey: Key
@@ -22,9 +22,10 @@
     for (const p of workspace.panes) {
       if (p.exited || !p.session) continue
       let loc: Location, label: string
-      if (p.source.kind === 'host') {
-        loc = { kind: 'host', hostId: p.source.hostId, user: p.loginUser, target: '' }
-        label = (hostStore.get(p.source.hostId)?.name ?? p.title) + (p.loginUser ? ` (as ${p.loginUser})` : '')
+      const ssh = sshHostId(p.source)
+      if (ssh) {
+        loc = { kind: 'host', hostId: ssh, user: p.loginUser, target: '' }
+        label = (hostStore.get(ssh)?.name ?? p.title) + (p.loginUser ? ` (as ${p.loginUser})` : '')
       } else if (p.source.kind === 'target') {
         loc = { kind: 'target', hostId: 0, user: '', target: p.source.target }
         label = p.source.target
